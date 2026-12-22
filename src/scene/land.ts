@@ -213,11 +213,11 @@ export class Land {
             else idx.push(a, b, b + 1, a, b + 1, a + 1);
           }
     this.grid = createMesh(gl, [2], new Float32Array(v), new Uint32Array(idx));
-    this.terrain = createProgram(gl, "terrain", TERRAIN_VS, CLAY + TERRAIN_FS);
+    this.terrain = createProgram(gl, "terrain", TERRAIN_VS, TERRAIN_FS);
   }
 
   addCliffs(chunks: Chunk[]) {
-    this.cliffs = new Cliffs(this.gl, chunks, CLAY + TERRAIN_FS);
+    this.cliffs = new Cliffs(this.gl, chunks, TERRAIN_FS);
   }
 
   /** Normals, sun shadow and sky visibility, marched once over the heightfield. */
@@ -304,7 +304,6 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
   }
 }
 
-const CLAY = new URLSearchParams(location.search).has("clay") ? "#define CLAY\n" : "";
 const COMMON = `uniform vec3 uCam; uniform mat4 uVP; uniform float uTime;`;
 export const SHADOW = `
 uniform highp sampler2DShadow uShadow; uniform mat4 uShadowM;
@@ -354,7 +353,7 @@ void main(){
 const TERRAIN_FS = `in vec3 vRel; in float vHole; uniform sampler2D uCarved;
 #ifdef CARVED
 in vec3 vCarved; in vec2 vLight;
-vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .5)); }
+vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7)); }
 #endif
  out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade, uRock, uWall; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
 uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
@@ -555,12 +554,4 @@ void main(){
   float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(n,H)),60.);
   col += glint*SUNLIGHT*3.*cs;
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*cs, col));
-//CLAY
-#ifdef CLAY
-#ifdef CARVED
-  { vec3 c = carvedNormal(); o = vec4(vec3(.22,.21,.2)/PI*(SUNLIGHT*max(0.,dot(c,SUN))*vLight.x + SKYLIGHT*PI*.45*mix(.25,1.,vLight.y)*(.5+.5*c.y))*mix(.5,1.,vLight.y), .5); }
-#else
-  o = vec4(vec3(.05,.12,.25)*(.5+n.y), .5);
-#endif
-#endif
 }`;

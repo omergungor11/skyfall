@@ -15,7 +15,7 @@ const HEIGHTS = ["base.bin", "strip.bin", "far.bin", "crags.bin"];
 const PICTURES = ["base.jpg", "strip.jpg", "far.jpg", "scan0.jpg", "scan1.jpg", "scan2.jpg", "scan3.jpg", "scan4.jpg", "crag0.jpg", "crag1.jpg", "crag2.jpg", "crag3.jpg"];
 
 /** `ground` hears of the heights as soon as they are in, long before the pictures are. */
-export const loadWorld = async (progress: (p: number) => void, ground: (t: Terrain) => void): Promise<World> => {
+export const loadWorld = async (progress: (p: number) => void, ground: (t: Terrain, crags: Uint8Array) => void): Promise<World> => {
   let done = 0;
   const get = async (name: string) => {
     const r = await fetch(`${import.meta.env.BASE_URL}world/${name}`);
@@ -34,7 +34,7 @@ export const loadWorld = async (progress: (p: number) => void, ground: (t: Terra
   const pic = async (name: string) => createImageBitmap(await get(name), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   const heights = Promise.all(HEIGHTS.map(bin)).then((h) => {
     const terrain = assemble(h[0]!, h[1]!, h[2]!);
-    ground(terrain);
+    ground(terrain, h[3]!);
     return { terrain, rocks: h[3]! };
   });
   const [{ terrain, rocks }, p] = await Promise.all([heights, Promise.all(PICTURES.map(pic))]);

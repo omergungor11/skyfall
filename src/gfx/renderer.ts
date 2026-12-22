@@ -10,7 +10,7 @@ import { JITTER, RESOLVE } from "./taa";
 import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
 import { Chalets } from "../scene/chalets";
-import { Crags } from "../scene/crags";
+import { Crags, parseShapes } from "../scene/crags";
 import { Water } from "../scene/water";
 import { Hero } from "../scene/hero";
 import { Puff } from "../scene/puff";
@@ -125,7 +125,7 @@ export class Renderer {
     this.treeCount = this.trees.total;
     this.land.maps.uShade = this.trees.shade;
     this.rocks = new Rocks(gl, terrain, flight);
-    this.crags = new Crags(gl, world, flight);
+    this.crags = new Crags(gl, parseShapes(world.crags.mesh), world.crags.pics);
     this.chalets = new Chalets(gl, terrain);
     this.water = new Water(gl, terrain);
     this.grass = new Grass(gl);

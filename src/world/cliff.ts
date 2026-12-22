@@ -203,7 +203,7 @@ const BEND = ((): Float32Array => {
   }
   return out.map((f) => (8 * f * 95) / 255);
 })();
-const bedOf = (x: number, y: number, z: number) => {
+export const bedOf = (x: number, y: number, z: number) => {
   const u = ((x + z) / 620) * 32 - 0.5;
   const v = (y / 530) * 32 - 0.5;
   const i = Math.floor(u);
@@ -232,8 +232,8 @@ export const setback = (x: number, y: number, z: number, column = -1): number =>
   const b = bedOf(x, y, z);
   // broken walls and quiet ones
   const wild = 0.55 + 0.6 * smoothstep(-0.35, 0.45, noise2((x + z) / 46 + 9.1, y / 38 + 2.2));
-  const big = step(b, x, z, 11, 2, 0.6, 1, 0.5, 1.5, column);
-  const small = step(b, x, z, 4.4, 1, 0.5, 2, 0.4, 0.9, column);
+  const big = step(b, x, z, 11, 2, 0.6, 1, 0.5, 2.8, column);
+  const small = step(b, x, z, 4.4, 1, 0.5, 2, 0.4, 1.8, column);
   return Math.min(DEEPEST, LEAST + wild * (3.4 * smoothstep(0.05, 0.95, big) + 1.1 * Math.max(0, small)));
 };
 /** One size of block over beds, each made of `of` drawn ones; `edge` is half the height of the step from bed to bed. */
@@ -314,7 +314,7 @@ export const carve = (l: Lay) => {
       const ax = nx[k]! / 127, az = nz[k]! / 127;
       // a thin fin is not carved through from both sides, and a crest keeps its line
       const behind = h[k - Math.round(ax * 8) - Math.round(az * 8) * W]! - y;
-      const own = smoothstep(0.2, 0.8, m) * s * (0.3 + 0.7 * smoothstep(-4, 2.5, behind));
+      const own = smoothstep(0.2, 0.8, m) * s * (0.6 + 0.4 * smoothstep(-4, 1, behind));
       // most points are clear of the surface however far the rock is set back: the dear part is for the rest
       let g = soft(u + ax * LEAST * own, v + az * LEAST * own, y);
       if (g > -L && soft(u + ax * DEEPEST * own, v + az * DEEPEST * own, y) < L) {

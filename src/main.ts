@@ -14,6 +14,8 @@ import { loadWorld } from "./world/load";
 import { survey } from "./world/cliff";
 import type { Chunk, Lay } from "./world/cliff";
 import { carveCliffs } from "./scene/cliffs";
+import { parseShapes, placeApart } from "./scene/crags";
+import type { Crag } from "./scene/crags";
 import { heightAt, SEA } from "./world/terrain";
 import type { Terrain } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
@@ -34,18 +36,20 @@ const start = async () => {
   const gl = createContext(canvas);
   let flight!: Flight;
   let lay!: Lay;
-  let cliffs!: Promise<Chunk[]>;
-  // the walls are carved while the pictures are still coming in
-  const ground = (t: Terrain) => {
+  let walls!: Promise<[Chunk[], Crag[]]>;
+  // the walls are carved and hung with rocks while the pictures are still coming in
+  const ground = (t: Terrain, rocks: Uint8Array) => {
     flight = simulate(t);
     lay = survey(t, flight.samples.map((s) => s.p));
-    cliffs = carveCliffs(lay);
+    walls = Promise.all([carveCliffs(lay), placeApart(t, flight, parseShapes(rocks), lay)]);
   };
   const [world, body] = await Promise.all([loadWorld((p) => ($("sub").textContent = `Loading the mountain, ${Math.round(p * 100)}%`), ground), loadBody()]);
   const { terrain } = world;
   const director = new Director(flight, terrain);
   const r = new Renderer(gl, world, flight, body, lay);
-  r.land.addCliffs(await cliffs);
+  const [cliffs, crags] = await walls;
+  r.land.addCliffs(cliffs);
+  r.crags.stand(crags);
   const player = new Player(terrain, r.crags.boxes);
   player.near.off = q.has("plain"); // for before-and-after pictures by script
   const floor = heightAt(terrain, 450, -308);
