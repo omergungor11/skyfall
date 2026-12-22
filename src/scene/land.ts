@@ -425,7 +425,8 @@ void main(){
   F = vec3(normalize(F.xz + drawn.xz*.15 + 1e-4)*sqrt(max(0.,1.-upright*upright)), upright).xzy;
 #ifdef CARVED
   float mapped = lit_.y; // what the map makes of the place: under a wall that leans, the photograph shows the wall
-  { vec3 c = carvedNormal(); float k = smoothstep(.86,.72,min(N.y,c.y)); N = F = lit_ = normalize(mix(N, c, k)); drawn = N; sun = mix(sun, vLight.x, k); ao = mix(ao, .8, k)*mix(.25,1.,vLight.y); }
+  { vec3 c = carvedNormal(), s = normalize(vCarved); float k = smoothstep(.86,.72,min(N.y,s.y)); F = lit_ = normalize(mix(N, s, k)); N = normalize(mix(N, c, k)); drawn = N; // snow and beds by the smooth shape, light by the broken one
+    sun = mix(sun, vLight.x, k); ao = mix(ao, .8, k)*mix(.25,1.,vLight.y); }
 #endif
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
   // a second, rotated reading at an odd scale hides the tile

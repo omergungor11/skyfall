@@ -299,8 +299,8 @@ export const carve = (l: Lay) => {
     }
     return sum * 1.8;
   };
-  /** is there air on both sides, `d` samples away? */
-  const open = (k: number, d: number, y: number) => smoothstep(0, 3, y - Math.max(h[k - d]!, h[k + d]!));
+  /** is there air on both sides of a crest, `d` samples away? */
+  const open = (k: number, d: number, crest: number) => smoothstep(0, 3, crest - Math.max(h[k - d]!, h[k + d]!));
   /** at sample (i, j), or off it by less than one when `plain` was read between samples */
   const read = (k: number, u: number, v: number, y: number, plain: number, column: number): number => {
     const m = mask[k]! / 255;
@@ -322,9 +322,11 @@ export const carve = (l: Lay) => {
         g = soft(u + ax * c, v + az * c, y);
       }
       if (plain > 0 && g < L) {
-        // a fin only a few samples wide is air to the soft reading: there the measured rock stays, less its outer column
-        const thin = Math.max(open(k, 6, y), open(k, 6 * W, y), open(k, 4 * W + 4, y), open(k, 4 * W - 4, y));
-        if (thin > 0) g = Math.max(g, Math.min(h[k]!, h[k - 1]!, h[k + 1]!, h[k - W]!, h[k + W]!) - y + 0.2 - 6 * (1 - thin));
+        // a fin only a few samples wide is air to the soft reading: there the measured rock stays, less its outer column,
+        // and all the way down, or its top would hang in the air
+        const crest = Math.min(h[k]!, h[k - 1]!, h[k + 1]!, h[k - W]!, h[k + W]!);
+        const thin = Math.max(open(k, 6, crest), open(k, 6 * W, crest), open(k, 4 * W + 4, crest), open(k, 4 * W - 4, crest));
+        if (thin > 0.5 && g < L && soft(u, v, crest - 4) < 0) g = Math.max(g, Math.min(crest - y + 0.2, 5 * (thin - 0.5)));
       }
       // smoothing fills a notch: never further than a sample out of the measured rock, which is what a pilot collides with
       const most = Math.max(h[k]!, h[k - Math.round(ax) - Math.round(az) * W]!) - y + 0.2;
