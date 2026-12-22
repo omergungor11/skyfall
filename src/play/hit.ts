@@ -1,7 +1,7 @@
 // What looks solid is solid: scanned crags, boulders and tree trunks. The ground itself stays with heightAt.
 // The body is a flat cross of balls; each is followed from one physics tick to the next, so nothing is flown through.
 
-import { drawnPoint } from "../scene/crags";
+import { bounds, drawnPoint } from "../scene/crags";
 import type { Crag, Shape } from "../scene/crags";
 import { boulder, placeStone, SHAPES, SOLID } from "../scene/stones";
 import type { Stone } from "../scene/stones";
@@ -48,6 +48,8 @@ interface Solid {
   lay: () => Vec3[];
   /** a boulder, whose ball the camera is kept out of */
   stone?: boolean;
+  /** a crag's box, far tighter than its ball: axes and half widths */
+  box?: { mid: Vec3; axes: Vec3[]; e: Vec3 };
 }
 /** A trunk: a standing post. */
 interface Post { x: number; z: number; lo: number; hi: number; r: number }
@@ -127,7 +129,8 @@ export class Solids implements Obstacles {
       // the middle level of detail: within a few centimetres of the finest, a quarter of its triangles
       const { pos, idx } = s.lods[1]!;
       const size = k.size * Math.max(k.wide, 1 / k.wide);
-      this.add({ mid: k.c, r: size * 0.8 + 3, tris: null, lay: () => Array.from(idx, (i) => drawnPoint(k, s, pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!)) });
+      const b = bounds(k, s);
+      this.add({ mid: k.c, box: { mid: b.mid, axes: [k.t, k.b, k.n], e: b.e }, r: size * 0.8 + 3, tris: null, lay: () => Array.from(idx, (i) => drawnPoint(k, s, pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!)) });
     }
     for (const q of of.stones ?? []) {
       if (q.size < SOLID) continue;
@@ -163,6 +166,7 @@ export class Solids implements Obstacles {
     for (const s of this.solids.get(key(i, j)) ?? []) {
       const dx = x - s.mid[0], dy = y - s.mid[1], dz = z - s.mid[2];
       if (dx * dx + dy * dy + dz * dz > (s.r + all) ** 2) continue;
+      if (s.box && s.box.axes.some((a, k) => Math.abs((x - s.box!.mid[0]) * a[0] + (y - s.box!.mid[1]) * a[1] + (z - s.box!.mid[2]) * a[2]) > s.box!.e[k]! + all)) continue;
       const { t, balls } = (s.tris ??= pack(s.lay()));
       for (let o = 0, g = 0; o < t.length; o += T) {
         if (o === g * BUNCH * T) {
