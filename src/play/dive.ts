@@ -72,15 +72,16 @@ export const shutter = (s: Sample) => 1 / mix(150, 72, smoothstep(48, 78, len(s.
 
 /**
  * The chase camera has weight. When the pilot tips over it is left behind above them and catches up as speed settles;
- * when they pull out it sinks below and closes in.
+ * when they pull out it is pressed down behind them and closes in.
  */
 export const chaseDive = (cam: Camera, f: Flight, t: number, pilot: Vec3): Camera => {
   const h = feelAt(f, t);
   const back = norm(sub(cam.eye, pilot));
   const away = soft(h.surge * 0.45, 1.6) - 3.7 * smoothstep(45, 68, h.speed) - 0.3 * h.press;
-  // over the pilot's back while they dive, so the swept arms show
+  // over the pilot's back while they dive, so the swept arms show; a pull-out takes that height away again,
+  // but no more, or the wings thrown wide would be seen edge on
   const over = norm(addScaled([0, 1, 0], h.dir, -h.dir[1]));
-  const eye = add(add(addScaled(cam.eye, back, away * h.on), scale(over, 1.5 * h.tuck * h.on)), soft3(h.heave, -0.5 * h.on, h.heave[1] > 0 ? 1.5 : 2.2));
+  const eye = add(add(addScaled(cam.eye, back, away * h.on), scale(over, 1.5 * h.tuck * h.on)), soft3(h.heave, -0.5 * h.on, h.heave[1] > 0 ? 0.4 : 2.2));
   const target = add(cam.target, soft3(h.heave, -0.16 * h.on, h.heave[1] > 0 ? 0.6 : 1));
   for (let c = 0; c < 3; c++) target[c]! += 0.075 * buffet(h, t, 31 + c);
   const fov = cam.fov + h.on * (13 * smoothstep(48, 80, h.speed) + soft(Math.max(0, h.surge) * 1.2, 5) - 8 * h.press);
