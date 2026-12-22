@@ -8,6 +8,7 @@ import { Player, VIEWS } from "./play/player";
 import type { View } from "./play/player";
 import { Sound } from "./audio/sound";
 import type { BodyMesh } from "./scene/body";
+import { LIFE } from "./scene/spray";
 import { loadWorld } from "./world/load";
 import { heightAt, SEA } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
@@ -31,7 +32,7 @@ const start = async () => {
   const flight = simulate(terrain);
   const director = new Director(flight, terrain);
   const r = new Renderer(gl, world, flight, body);
-  const player = new Player(terrain);
+  const player = new Player(terrain, r.crags.boxes);
   const floor = heightAt(terrain, 450, -308);
 
   let film = 0;
@@ -108,7 +109,7 @@ const start = async () => {
     const sh = 1 / 150;
     const cam = player.camera(view, t, r.head);
     const hit = player.sim.outcome === "rock" || player.sim.outcome === "low";
-    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view }, true);
+    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view, near: { grip: player.near.at(f, t).grip, touches: player.near.touches(f, t, LIFE) } }, true);
     frameNo++;
     telemetry(s);
     return { s, near: len(sub(cam.eye, s.p)) };

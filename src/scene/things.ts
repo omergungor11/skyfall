@@ -536,7 +536,7 @@ const sampleAt = (f: Flight, t: number): Sample =>
 export class Flecks {
   private mesh: Mesh;
   private prog: Program;
-  private n = 1400;
+  private n = 3200; // the first 1400 are always there, the rest near the ground
   constructor(private gl: GL) {
     const r = rng(5);
     const buffer = gl.createBuffer();
@@ -544,24 +544,24 @@ export class Flecks {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Array.from({ length: this.n * 4 }, () => r())), gl.STATIC_DRAW);
     this.mesh = createMesh(gl, [2], new Float32Array([-1, 0, 1, 0, -1, 1, 1, 0, 1, 1, -1, 1]), undefined, { buffer, layout: [4] });
     this.prog = createProgram(gl, "flecks",
-      `layout(location=0) in vec2 aP; layout(location=1) in vec4 iR; ${COMMON}${DEPTH} uniform vec3 uCamVel; uniform vec2 uRes; out float vA; out vec2 vP;
+      `layout(location=0) in vec2 aP; layout(location=1) in vec4 iR; ${COMMON}${DEPTH} uniform vec3 uCamVel; uniform vec2 uRes; uniform float uNear; out float vA; out vec2 vP;
 void main(){
   const float B = 36.; vec3 p = mod(iR.xyz*B - uCam + vec3(-1.2,-.7,.6)*uTime, B) - B*.5;
   vec3 q = p + uCamVel*.012; vec4 a = uVP*vec4(p,1.), b = uVP*vec4(q,1.);
   if (a.w < .4 || b.w < .4) { gl_Position = vec4(2.); return; }
   vec2 d = (b.xy/b.w - a.xy/a.w)*uRes; float l = length(d); vec2 t = l > .5 ? d/l : vec2(0,1); vec2 s = vec2(-t.y,t.x);
-  float w = max(.7, (.004+.006*iR.w)*uRes.y/a.w); vec4 c = aP.y > .5 ? b : a; c.xy += (s*aP.x*w + t*(aP.y*2.-1.)*w)/uRes*c.w;
-  vP = aP; vA = smoothstep(18.,6.,a.w)*smoothstep(.5,2.5,a.w)*(.25+.75*iR.w)*min(1., 5./max(1.,l)+.12); gl_Position = logz(c);
+  float w = max(.7, (.004+.006*iR.w)*(1.+.5*uNear)*uRes.y/a.w); vec4 c = aP.y > .5 ? b : a; c.xy += (s*aP.x*w + t*(aP.y*2.-1.)*w)/uRes*c.w;
+  vP = aP; vA = smoothstep(18.,6.,a.w)*smoothstep(.5,2.5,a.w)*(.25+.75*iR.w)*min(1., 5./max(1.,l)+.12+.3*uNear); gl_Position = logz(c);
 }`,
       `in float vA; in vec2 vP; out vec4 o; uniform float uSunVis, uFleck; void main(){ float a = vA*(1.-vP.x*vP.x)*uFleck; o = vec4(vec3(1.2,1.15,1.05)*(.3+uSunVis)*a, a*.6); }`);
   }
-  draw(frame: U) {
+  draw(frame: U, near = 0) {
     const gl = this.gl;
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     use(gl, this.prog, frame);
-    drawMesh(gl, this.mesh, this.n);
+    drawMesh(gl, this.mesh, near > 0.1 ? this.n : 1400);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }

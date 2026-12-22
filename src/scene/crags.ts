@@ -452,6 +452,8 @@ export class Crags {
   private bins: { mesh: Mesh; buffer: WebGLBuffer; list: Float32Array; n: number }[] = [];
   private half: [number, number][];
   readonly count: number;
+  /** each crag and the box round it, for whoever flies past */
+  readonly boxes: { k: Crag; b: ReturnType<typeof bounds> }[] = [];
 
   constructor(private gl: GL, world: World, flight: Flight) {
     const shapes = parseShapes(world.crags.mesh);
@@ -464,6 +466,7 @@ export class Crags {
     all.forEach((k, i) => {
       this.data.set([...k.c, k.size, ...k.t, k.deep * k.mirror, ...k.n, k.wide, ...k.bend, 1], i * FLOATS);
       const b = bounds(k, shapes[k.shape]!);
+      this.boxes.push({ k, b });
       const key = k.c.map((v) => Math.floor(v / CELL)).join();
       let c = cells.get(key);
       if (!c) cells.set(key, (c = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], list: [] }));
