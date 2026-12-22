@@ -9,6 +9,8 @@ import { noise2 } from "../math/noise";
 import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { Near } from "./near";
+import type { Solids } from "./hit";
+import type { Obstacles } from "./hit";
 import type { Boxed } from "./near";
 
 export const VIEWS = ["Helmet", "Chase", "Free"] as const;
@@ -27,7 +29,7 @@ export class Player {
   /** how close the mountain is, and what that does to the camera */
   readonly near: Near;
 
-  constructor(private terrain: Terrain, crags: readonly Boxed[] = []) {
+  constructor(private terrain: Terrain, crags: readonly Boxed[] = [], private solids?: Obstacles & { push?: Solids["push"] }) {
     this.near = new Near(terrain, crags);
     this.restart();
   }
@@ -36,7 +38,7 @@ export class Player {
   }
   restart() {
     this.input.turn = this.input.pitch = 0;
-    this.sim = createSim(this.terrain, this.input);
+    this.sim = createSim(this.terrain, this.input, this.solids);
     this.clock = 0;
     this.advance(0);
   }
@@ -58,7 +60,9 @@ export class Player {
   }
 
   camera(view: View, t: number, head: Vec3): Camera {
-    return this.near.camera(view, this.follow(view, t, head), this.flight, t);
+    const cam = this.near.camera(view, this.follow(view, t, head), this.flight, t);
+    if (view === "Helmet" || !this.solids?.push) return cam;
+    return { ...cam, eye: this.solids.push(cam.eye) };
   }
   private follow(view: View, t: number, head: Vec3): Camera {
     const f = this.flight;
@@ -110,7 +114,7 @@ export class Player {
     const v = this.flight.samples.at(-1)!;
     const kmh = Math.round(len(v.v) * 3.6);
     switch (this.sim.outcome) {
-      case "rock": return ["You hit the mountain", `At ${kmh} km/h, after ${(this.clock - this.flight.events.exit).toFixed(0)} seconds in the air`];
+      case "rock": return [this.sim.struck === "tree" ? "You hit a tree" : "You hit the mountain", `At ${kmh} km/h, after ${(this.clock - this.flight.events.exit).toFixed(0)} seconds in the air`];
       case "low": return ["Opened too low", "The parachute needs about four seconds"];
       case "hard": return ["Hard landing", `Down at ${this.sim.touch.toFixed(1)} m/s. Hold S just above the grass`];
       case "landed": return [this.sim.touch < 2 ? "Perfect landing" : "Landed", `Down at ${this.sim.touch.toFixed(1)} m/s, ${this.flight.minClearance.toFixed(0)} m off the rock at the closest`];

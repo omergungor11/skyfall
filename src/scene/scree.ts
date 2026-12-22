@@ -1,0 +1,548 @@
+// What streams past close to the ground on the flown strip: scree, dry tufts, dwarf shrubs, wind-packed snow.
+// Laid out tile by tile as the camera comes near, from the place alone, so an instant always looks the same.
+// Nothing here stands higher than the ground check's own reach, so none of it is solid (boulders are: stones.ts).
+
+import type { Frustum, GL, Mesh, Program, UniformValue } from "../gfx/gl";
+import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
+import { ATMOS, DEPTH, HEIGHT } from "../gfx/glsl";
+import { CLOUDSHADE } from "./land";
+import { Chalets } from "./chalets";
+import { inStream } from "./water";
+import { boulder, SOLID } from "./stones";
+import type { Stone } from "./stones";
+import { keepOut } from "./keepout";
+import { couloir, EDGE_X, heightAt } from "../world/terrain";
+import type { Terrain } from "../world/terrain";
+import type { Flight } from "../physics/flight";
+import { fbm, noise2, rng } from "../math/noise";
+import { add, addScaled, clamp, norm, smoothstep } from "../math/vec";
+import type { Vec3 } from "../math/vec";
+
+type U = Record<string, UniformValue>;
+
+export const KINDS = ["pebble", "stone", "tuft", "shrub", "drift"] as const;
+export type Kind = (typeof KINDS)[number];
+/** Metres apart the places tried are, and metres from the camera the last of a kind is gone. */
+const SPEC: Record<Kind, { step: number; range: number }> = {
+  pebble: { step: 0.8, range: 42 },
+  stone: { step: 1.6, range: 130 },
+  tuft: { step: 0.7, range: 48 },
+  shrub: { step: 1.9, range: 135 },
+  drift: { step: 5, range: 200 },
+};
+export const TILE = 24;
+/** x, y, z, size, two draws */
+export const FLOATS = 6;
+/** Metres either side of the flown line that are dressed. */
+const WIDE = 80;
+
+/** The lie of the ground under a tile, on a coarse lattice: read once for all the kinds that grow there. */
+const G = 3;
+const N = TILE / G + 7;
+const lies = new WeakMap<Terrain, Map<number, Float32Array>>();
+const lie = (t: Terrain, i: number, k: number) => {
+  let m = lies.get(t);
+  if (!m) lies.set(t, (m = new Map()));
+  const id = (i + 2048) * 4096 + k + 2048;
+  let h = m.get(id);
+  if (!h) {
+    m.set(id, (h = new Float32Array(N * N)));
+    for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) h[b * N + a] = heightAt(t, i * TILE + (a - 3) * G, k * TILE + (b - 3) * G);
+  }
+  return h;
+};
+
+/** The instances of one kind in one tile. */
+export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number, clear: (x: number, y: number, z: number) => boolean): { data: Float32Array; lo: number; hi: number } => {
+  const none = { data: new Float32Array(0), lo: 0, hi: 0 };
+  const x0 = i * TILE;
+  const z0 = k * TILE;
+  const s0 = x0 - EDGE_X;
+  if (s0 < -TILE - 20 || s0 > 2600 || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2))) > WIDE + TILE) return none;
+  // how steep, how hollow, and whether a wall stands above
+  const h = lie(t, i, k);
+  const H = (x: number, z: number) => {
+    const u = clamp((x - x0) / G + 3, 0, N - 1.001);
+    const v = clamp((z - z0) / G + 3, 0, N - 1.001);
+    const [a, b] = [u | 0, v | 0];
+    const [p, q] = [u - a, v - b];
+    const o = b * N + a;
+    return (h[o]! * (1 - p) + h[o + 1]! * p) * (1 - q) + (h[o + N]! * (1 - p) + h[o + N + 1]! * p) * q;
+  };
+  const spec = SPEC[kind];
+  const out: number[] = [];
+  let lo = Infinity;
+  let hi = -Infinity;
+  const n = Math.round(TILE / spec.step);
+  const rand = rng(((i * 73856093) ^ (k * 19349663) ^ ((KINDS.indexOf(kind) + 1) * 83492791)) >>> 0 || 1);
+  for (let b = 0; b < n; b++)
+    for (let a = 0; a < n; a++) {
+      const x = x0 + ((a + rand()) / n) * TILE;
+      const z = z0 + ((b + rand()) / n) * TILE;
+      const [keep, big, r1, r2] = [rand(), rand(), rand(), rand()];
+      const s = x - EDGE_X;
+      if (s < -20 || s > 2600) continue;
+      const aside = Math.abs(z - couloir(Math.max(0, s)));
+      if (aside > WIDE) continue;
+      const gx = (H(x + 2, z) - H(x - 2, z)) / 4;
+      const gz = (H(x, z + 2) - H(x, z - 2)) / 4;
+      const g = Math.hypot(gx, gz);
+      const up = 1 / Math.sqrt(1 + g * g); // the ground normal's y
+      if (up < (kind === "drift" ? 0.72 : kind === "shrub" ? 0.7 : 0.6)) continue;
+      // a gully: the ground all round stands higher than here
+      const hollow = smoothstep(0.1, 1, (H(x + 6, z) + H(x - 6, z) + H(x, z + 6) + H(x, z - 6)) / 4 - H(x, z));
+      // under a wall: much higher a little way uphill
+      const under = g > 0.05 ? smoothstep(6, 16, H(x + (gx / g) * 9, z + (gz / g) * 9) - H(x, z) - g * 4) : 0;
+      const drift = fbm(x / 27 + 3.3, z / 27 - 1.7, 3) + 0.3 * noise2(x / 7, z / 7);
+      const edge = smoothstep(WIDE, WIDE - 30, aside);
+      let chance: number;
+      let size: number;
+      switch (kind) {
+        case "pebble":
+          chance = 0.16 + 0.75 * Math.max(under, hollow) + 1.1 * Math.max(0, drift);
+          size = 0.055 + 0.15 * big * big;
+          break;
+        case "stone":
+          // in fans and fields with bare ground between: a field reads from far off, a sprinkle does not
+          chance = 0.05 + 0.8 * under + 0.6 * hollow + 1.1 * smoothstep(0.02, 0.2, fbm(x / 19 - 5, z / 19 + 2, 3) + 0.2 * noise2(x / 6, z / 6));
+          size = 0.17 + 0.33 * big * big * (0.7 + 0.3 * Math.max(under, hollow)) + 0.05 * Math.max(0, drift);
+          break;
+        case "tuft":
+          chance = 0.62 + 1.3 * fbm(x / 11 - 9, z / 11 + 4, 3);
+          size = 0.85 + 0.9 * big * big;
+          break;
+        case "shrub":
+          // thickets
+          chance = 0.03 + 0.95 * smoothstep(0.0, 0.2, fbm(x / 17 + 11, z / 17 - 6, 3) + 0.2 * noise2(x / 5, z / 5)) + 0.15 * hollow;
+          size = 0.75 + 1.05 * big * big;
+          break;
+        case "drift":
+          chance = 0.4 + 1.2 * fbm(x / 40 - 2, z / 40 + 8, 2);
+          size = 0.8 + 1.2 * big * big;
+          break;
+      }
+      if (keep >= chance * edge) continue;
+      const y = heightAt(t, x, z);
+      if (Math.hypot(x - f.exit[0], z - f.exit[2]) < 8 || Chalets.blocks(x, z) || (y < 500 && inStream(x, z)) || clear(x, y, z)) continue;
+      out.push(x, y, z, size!, r1, r2);
+      lo = Math.min(lo, y);
+      hi = Math.max(hi, y);
+    }
+  return out.length ? { data: new Float32Array(out), lo, hi } : none;
+};
+
+// ------------------------------------------------------------ shapes ---
+/** Floats a corner: position, a tint 0..1 along the thing. */
+const tuftShape = (blades: number): Float32Array => {
+  const v: number[] = [];
+  const r = rng(12);
+  for (let i = 0; i < blades; i++) {
+    const a = r() * 6.2832;
+    const root = 0.11 * Math.sqrt(r());
+    const [cx, cz] = [Math.cos(a), Math.sin(a)];
+    const lean = 0.06 + 0.26 * r();
+    const h = 0.16 + 0.2 * r();
+    const w = (0.009 + 0.005 * r()) * Math.sqrt(20 / blades);
+    const p = (up: number, side: number) => {
+      const out = root + lean * up * up;
+      // gathered at the root, arching outwards and over
+      v.push(cx * out - cz * side * w, h * up * (1 - 0.3 * up * up * lean * 3), cz * out + cx * side * w, up);
+    };
+    p(0, -1.3), p(0, 1.3), p(0.55, -0.8);
+    p(0, 1.3), p(0.55, 0.8), p(0.55, -0.8);
+    p(0.55, -0.8), p(0.55, 0.8), p(1, 0);
+  }
+  return new Float32Array(v);
+};
+/** A low, ragged cushion: hundreds of small leaves over a dark heart. */
+const shrubShape = (leaves: number): Float32Array => {
+  const v: number[] = [];
+  const r = rng(31);
+  const dome = (a: number, e: number, k: number): Vec3 => [Math.cos(a) * Math.cos(e) * k, Math.sin(e) * 0.75 * k, Math.sin(a) * Math.cos(e) * k];
+  for (let i = 0; i < 8; i++) {
+    const [a, b] = [(i / 8) * 6.2832, ((i + 1) / 8) * 6.2832];
+    for (const p of [dome(a, -0.1, 0.42), dome(b, -0.1, 0.42), dome(0, 1.5708, 0.45)]) v.push(...p, 0);
+  }
+  const size = 0.072 * Math.sqrt(260 / leaves);
+  for (let i = 0; i < leaves; i++) {
+    const a = r() * 6.2832;
+    const e = Math.asin(r() * 1.05 - 0.08);
+    const lump = 0.75 + 0.35 * noise2(a * 2.2, e * 3) + 0.15 * r();
+    const c = dome(a, e, 0.5 * lump);
+    const tint = 0.25 + 0.75 * clamp((c[1] + 0.05) / 0.3, 0, 1) * (0.6 + 0.4 * r());
+    const u = norm([r() - 0.5, r() - 0.2, r() - 0.5]);
+    const w = norm([r() - 0.5, r() - 0.5, r() - 0.5]);
+    for (const [s, q] of [[1, 0], [-0.6, 0.55], [-0.6, -0.55]] as const) v.push(...add(c, addScaled([u[0] * s * size, u[1] * s * size, u[2] * s * size], w, q * size)), tint);
+  }
+  return new Float32Array(v);
+};
+/** A tongue of packed snow lying along x: a long back to windward, a sharp little lip in the lee. */
+const driftShape = (): Float32Array => {
+  const [N, M] = [12, 8];
+  const at = (i: number, j: number): number[] => {
+    const u = (i / N) * 2 - 1;
+    const w = (j / M) * 2 - 1;
+    const width = Math.pow(Math.max(0, 1 - u * u), 0.6) * (0.52 + 0.3 * noise2(u * 3.3, 5));
+    const across = w < 0.35 ? smoothstep(-1, 0.35, w) : smoothstep(1, 0.35, w) ** 0.45;
+    const tall = 0.19 * across * Math.pow(Math.max(0, 1 - u * u), 0.8) * (1 + 0.9 * noise2(u * 4.3 + 1, w * 2.5));
+    return [u * 1.1, tall - 0.04, w * width + 0.22 * noise2(u * 2.7, 2), across];
+  };
+  const v: number[] = [];
+  for (let i = 0; i < N; i++)
+    for (let j = 0; j < M; j++) v.push(...at(i, j), ...at(i + 1, j), ...at(i, j + 1), ...at(i + 1, j), ...at(i + 1, j + 1), ...at(i, j + 1));
+  return new Float32Array(v);
+};
+const stoneShape = (seed: number, detail: number): Float32Array => {
+  const m = boulder(seed, detail);
+  const v = new Float32Array((m.length / 3) * 4);
+  for (let i = 0; i < m.length / 3; i++) v.set([m[i * 3]!, m[i * 3 + 1]!, m[i * 3 + 2]!, 1], i * 4);
+  return v;
+};
+/** A round patch: centre and rim, the last float how dark. */
+const discShape = (): Float32Array => {
+  const v: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    const [a, b] = [(i / 8) * 6.2832, ((i + 1) / 8) * 6.2832];
+    v.push(0, 0, 0, 1, Math.cos(a), 0, Math.sin(a), 0, Math.cos(b), 0, Math.sin(b), 0);
+  }
+  return new Float32Array(v);
+};
+
+// ----------------------------------------------------------- shaders ---
+/**
+ * Where an instance stands: on the ground as it is drawn, with the colour and snow the terrain shader would give that spot.
+ * The push inwards repeats TERRAIN_VS in land.ts, and the snow rule follows TERRAIN_FS: change them together.
+ */
+const SEAT = `uniform vec3 uCam, uExit; uniform mat4 uVP; uniform float uTime; uniform sampler2D uDetail, uRock, uPhotoS;
+${DEPTH}${HEIGHT}
+struct Seat { vec3 p; vec3 n; vec3 ground; float snow; float sun; float ao; float green; };
+Seat seat(vec3 at){
+  Seat s; surface(at.xz, s.n, s.sun, s.ao);
+  s.p = at;
+  float far = max(abs(at.x-uCam.x), abs(at.z-uCam.z));
+  if (far < 420.) {
+    float rock = smoothstep(.86,.62,s.n.y), lod = log2(max(3.2, far/14.)*27.);
+    vec3 b = pow(abs(s.n), vec3(4.)); b /= b.x+b.y+b.z;
+    float d = textureLod(uRock,at.zy/41.,lod).b*b.x + textureLod(uRock,at.xz/41.,lod).b*b.y + textureLod(uRock,at.xy/41.,lod).b*b.z;
+    float amp = smoothstep(420.,150.,far)*smoothstep(5.,22.,distance(at.xz,uExit.xz));
+    s.p -= s.n*amp*(rock*min(2., max(0.,.74-d)*4.) + (1.-rock)*max(0.,.6-d)*.3);
+  }
+  vec2 uv = (at.xz-ST.xy)/ST.zw;
+  vec3 c = textureLod(uPhotoS, uv, 1.).rgb, soft = textureLod(uPhotoS, uv, 6.).rgb;
+  float lum = dot(c,vec3(.3,.55,.15)), gray = dot(soft,vec3(.3,.55,.15));
+  s.ground = c;
+  s.green = smoothstep(-.02,.12, (c.g-max(c.r,c.b)*.96)/max(.03,lum));
+  float n0 = textureLod(uDetail,at.xz/310.,0.).b, n1 = textureLod(uDetail,at.xz/47.,0.).b, n2 = textureLod(uDetail,at.xz/7.3,0.).b;
+  float alt = at.y + 260.*(n0-.5) + 70.*(n1-.5), line = smoothstep(1050.,2050.,alt), lit = clamp(lum/max(.03,gray)-1., -.7, .7);
+  float hold = s.n.y - .06*dot(s.n.xz, vec2(.944,-.330)) - .34*abs(lit) + .10*lit + .30*(n1-.5) + .22*(n2-.5) + .05;
+  float edge = mix(1.04,.70,line);
+  s.snow = smoothstep(edge-.05, edge+.07, hold)*smoothstep(0.,.12,line);
+  float white = smoothstep(.38,.60,lum)*smoothstep(.35,.12,(max(c.r,c.b)-min(c.r,c.b))/max(.05,lum))*smoothstep(150.,450.,at.y);
+  s.snow = max(s.snow, white);
+  return s;
+}
+/* most of what is laid out lies outside the picture or past its range: leave before the costly part */
+bool unseen(vec3 at, float range){
+  vec4 c = uVP*vec4(at-uCam,1.);
+  return distance(at,uCam) > range || c.w < -3. || abs(c.x) > c.w*1.1+4. || abs(c.y) > c.w*1.1+4.;
+}
+/* grows out of the ground as the camera comes, each at its own distance */
+float grown(vec3 at, float range, float draw_){ return smoothstep(range, range*.68, distance(at,uCam)*(1.+.4*draw_)); }
+mat2 spin(float a){ return mat2(cos(a),sin(a),-sin(a),cos(a)); }
+`;
+const HEAD = `layout(location=0) in vec4 aP; layout(location=1) in vec4 iP; layout(location=2) in vec2 iR;
+out vec3 vRel, vAlb, vN; out float vSun, vAo, vSnow, vT, vY;
+`;
+const LIGHT = `in vec3 vRel, vAlb, vN; in float vSun, vAo, vSnow, vT, vY; out vec4 o; uniform sampler2D uDetail, uRock; uniform vec3 uCam; uniform float uTime;
+${ATMOS}${CLOUDSHADE}
+const vec3 SNOW = vec3(.60,.64,.69);
+void shade(vec3 alb, vec3 n, float ao, float soft, float back){
+  float dist = length(vRel); vec3 V = -vRel/dist, P = vRel+uCam;
+  float sun = vSun*cloudShade(P);
+  float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.6+.4, soft);
+  float up = .5+.5*n.y;
+  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.085*ao*(1.-up*.6);
+  vec3 direct = alb/PI*SUNLIGHT*(nl + back*pow(max(0.,dot(-V,SUN)),3.))*sun;
+  vec3 col = direct + alb/PI*amb*PI*.45;
+  o = vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
+}`;
+
+const STONE_VS = (range: number) => `${HEAD}${SEAT}
+void main(){
+  if (unseen(iP.xyz, ${range.toFixed(1)})) { gl_Position = vec4(2.); return; }
+  Seat s = seat(iP.xyz); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.)) ;
+  vec3 p = aP.xyz; p.xy = spin((iR.y-.5)*.7)*p.xy; p.xz = spin(iR.x*6.28)*p.xz;
+  p.y *= .85 + .7*fract(iR.x*13.);
+  float sunk = .14 + .24*fract(iR.y*11.);
+  vec3 rel = p*iP.w*k;
+  /* laid to the slope, half in the ground */
+  rel.y -= dot(rel.xz, s.n.xz)/s.n.y*.8;
+  vec3 P = s.p + rel - vec3(0., sunk*iP.w*k, 0.);
+  vY = p.y - sunk; vT = step(.75, fract(iR.x*29.)); vSnow = s.snow; vSun = s.sun; vAo = s.ao; vN = s.n;
+  float l = dot(s.ground, vec3(.3,.55,.15));
+  vAlb = vec3(.202,.197,.184)*mix(vec3(1.), s.ground/max(.03,l), .35)*mix(.38,1.15,fract(iR.x*17.));
+  if (k <= 0.) { gl_Position = vec4(2.); return; }
+  vRel = P-uCam; gl_Position = logz(uVP*vec4(vRel,1.));
+}`;
+const STONE_FS = `${LIGHT}
+void main(){
+  float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(cross(dFdx(vRel),dFdy(vRel))); if (dot(N,V) < 0.) N = -N;
+  vec3 P = vRel+uCam;
+  vec3 w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z;
+  vec4 r = texture(uRock,P.zy/1.7)*w.x + texture(uRock,P.xz/1.7)*w.y + texture(uRock,P.xy/1.7)*w.z;
+  vec3 grit = texture(uDetail, P.xz/1.3 + P.y*.53).rgb - .5;
+  /* wet and dark where it stands out of snow */
+  vec3 alb = vAlb*(1.-.3*vSnow)*mix(.7,1.3,smoothstep(.2,.85,r.b))*(1.+.7*grit.z*exp(-dist/60.));
+  /* snow settles on top, and banks against the foot */
+  float cap = smoothstep(.66,.90, N.y + .6*grit.x + .45*(.5-r.b) + .15*vY);
+  float bank = smoothstep(.16,-.02, vY + .25*grit.z);
+  float sn = vSnow*max(cap*mix(.12, 1., vT), bank*.8);
+  alb = mix(alb, vec3(.62,.66,.71), sn);
+  vec3 n = normalize(mix(N, vN, max(.3*sn, .8*bank*vSnow)));
+  float ao = vAo*mix(mix(.4,1.,smoothstep(-.1,.45,vY)), 1., bank*vSnow);
+  shade(alb, n, ao, sn*.3, 0.);
+}`;
+
+const TUFT_VS = `${HEAD}${SEAT}
+void main(){
+  if (unseen(iP.xyz, ${SPEC.tuft.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
+  Seat s = seat(iP.xyz);
+  /* under deep snow only a few stalks get through */
+  float thick = smoothstep(.65,1.,s.snow);
+  float k = grown(iP.xyz, ${SPEC.tuft.range.toFixed(1)}, fract(iR.y*7.))*step(.62*thick, iR.x)*smoothstep(.68,.82,s.n.y)*smoothstep(360.,460.,iP.y);
+  if (k <= 0.) { gl_Position = vec4(2.); return; }
+  float d = distance(iP.xyz, uCam);
+  vec3 p = aP.xyz; p.xz = spin(iR.x*6.28)*p.xz;
+  float size = iP.w*k*(1.-.35*thick);
+  p.xz *= 1.+.5*smoothstep(10.,45.,d); /* further off a tuft is drawn broader, so that it does not break into sparks */
+  p *= size;
+  p.xz += vec2(-.05,.035)*aP.w*aP.w*size*(1.+.5*fract(iR.y*31.));
+  vec3 P = s.p + p; P.y -= dot(p.xz, s.n.xz)/s.n.y + .02;
+  vec3 straw = mix(vec3(.34,.21,.055), vec3(.44,.33,.13), fract(iR.y*13.));
+  float l = dot(s.ground, vec3(.3,.55,.15));
+  vec3 turf = mix(s.ground, l*vec3(1.35,1.05,.55), .6);
+  vAlb = mix(straw, turf*.9, .2 + .3*s.green*(1.-s.snow))*mix(.7,1.15,fract(iR.x*19.));
+  vT = aP.w; vY = p.y; vSnow = s.snow; vSun = s.sun; vAo = s.ao; vN = normalize(s.n + vec3(p.x,0.,p.z)*2.5);
+  vRel = P-uCam; gl_Position = logz(uVP*vec4(vRel,1.));
+}`;
+const TUFT_FS = `${LIGHT}
+void main(){
+  vec3 alb = vAlb*mix(.5,1.25,vT);
+  alb = mix(alb, vec3(.6,.64,.69), vSnow*.55*smoothstep(.25,.0,vT));
+  shade(alb, normalize(vN), vAo*mix(.45,1.,vT), .35, .9);
+}`;
+
+const SHRUB_VS = `${HEAD}${SEAT}
+void main(){
+  if (unseen(iP.xyz, ${SPEC.shrub.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
+  Seat s = seat(iP.xyz);
+  float k = grown(iP.xyz, ${SPEC.shrub.range.toFixed(1)}, fract(iR.y*7.))*(1.-.6*smoothstep(.6,.95,s.snow))*step(iR.x, .35 + .65*max(s.green, 1.-s.snow))*smoothstep(.68,.8,s.n.y);
+  if (k <= 0.) { gl_Position = vec4(2.); return; }
+  vec3 p = aP.xyz; p.xz = spin(iR.x*40.)*p.xz; p.xz *= vec2(1.+.6*fract(iR.y*3.), .9); p *= iP.w*k;
+  vec3 P = s.p + p; P.y -= dot(p.xz, s.n.xz)/s.n.y + .03*iP.w;
+  /* a thicket is mostly of one kind */
+  float h = fract(textureLod(uDetail, iP.xz/190.+.2, 0.).b*5. + fract(iR.y*13.)*.3);
+  /* alpine bilberry gone red, juniper, dry willow */
+  vAlb = h < .4 ? vec3(.17,.05,.022) : h < .75 ? vec3(.03,.052,.024) : vec3(.19,.12,.026);
+  vAlb *= .8+.5*fract(iR.x*23.);
+  vT = aP.w; vY = aP.y; vSnow = s.snow; vSun = s.sun; vAo = s.ao; vN = normalize(vec3(aP.x, aP.y*2.2+.1, aP.z));
+  vRel = P-uCam; gl_Position = logz(uVP*vec4(vRel,1.));
+}`;
+const SHRUB_FS = `${LIGHT}
+void main(){
+  vec3 P = vRel+uCam; float grit = texture(uDetail, P.xz*1.9 + P.y*2.3).b;
+  vec3 alb = vAlb*mix(.35,1.35,vT)*(.6+.8*grit);
+  float sn = vSnow*smoothstep(.15,.27,vY + .25*(grit-.5));
+  alb = mix(alb, vec3(.62,.66,.71), sn);
+  shade(alb, normalize(vN), vAo*mix(.35,1.,vT), .2+.2*sn, .5*(1.-sn));
+}`;
+
+const DRIFT_VS = `${HEAD}${SEAT}
+void main(){
+  if (unseen(iP.xyz, ${SPEC.drift.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
+  Seat s = seat(iP.xyz);
+  float k = grown(iP.xyz, ${SPEC.drift.range.toFixed(1)}, fract(iR.y*7.))*smoothstep(.55,.85,s.snow);
+  if (k <= 0.) { gl_Position = vec4(2.); return; }
+  /* all lie the way the wind blows, give or take */
+  float a = .40 + (iR.x-.5)*.5; mat2 m = spin(a);
+  vec3 p = aP.xyz; p.z *= .8+.9*fract(iR.y*5.); p.y *= .55 + .8*fract(iR.y*17.);
+  vec3 q = p*iP.w; q.xz = m*q.xz; q.y *= k; q.xz *= .6+.4*k;
+  vec3 P = s.p + q; P.y -= dot(q.xz, s.n.xz)/s.n.y + .05*(1.-k);
+  /* the slope of the shape, from how it was built */
+  float u = aP.x/1.1;
+  vec2 lee = m*vec2(0.,1.);
+  vN = normalize(s.n + (1.-aP.w)*vec3(-lee.x,0.,-lee.y)*(aP.z < .03 ? .4 : -.7) + aP.w*vec3(m[0].x,0.,m[0].y)*u*.25);
+  vT = aP.w; vY = aP.y; vSnow = s.snow; vSun = s.sun; vAo = s.ao; vAlb = vec3(fract(iR.x*11.), aP.z, 0.);
+  vRel = P-uCam; gl_Position = logz(uVP*vec4(vRel,1.));
+}`;
+const DRIFT_FS = `${LIGHT}
+void main(){
+  vec3 P = vRel+uCam;
+  float rip = texture(uDetail, vec2(P.x*.92+P.z*.39, P.z*.92-P.x*.39)*vec2(.11,.6)).b;
+  vec3 alb = vec3(.60,.64,.69)*mix(.90,1.08,rip)*mix(.93,1.04,vAlb.x);
+  /* the lee lip shades itself blue */
+  float lip = smoothstep(.0,.06,vAlb.y)*(1.-vT);
+  alb *= mix(vec3(1.), vec3(.72,.78,.87), lip);
+  shade(alb, normalize(vN + vec3(rip-.5,0.,(rip-.5)*1.5)*.35), vAo*mix(1.,.8,lip), 0., 0.);
+}`;
+
+const SHADE_VS = (range: number, wide: number, tall: number) => `layout(location=0) in vec4 aP; layout(location=1) in vec4 iP; layout(location=2) in vec2 iR;
+out float vK;
+${SEAT}
+const vec3 SUN_ = vec3(.317,.375,-.871);
+void main(){
+  if (unseen(iP.xyz, ${range.toFixed(1)})) { gl_Position = vec4(2.); return; }
+  Seat s = seat(iP.xyz); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.));
+  float r = iP.w*${wide.toFixed(2)}*k;
+  /* stretched away from the sun, as long as the thing is tall */
+  vec2 away = -normalize(SUN_.xz); float reach = iP.w*${tall.toFixed(2)}*k;
+  vec2 q = aP.x*away*(r+reach) + aP.z*vec2(-away.y,away.x)*r + away*reach;
+  vec3 P = s.p + vec3(q.x, .035 - dot(q, s.n.xz)/s.n.y, q.y);
+  vK = aP.w*s.sun*k;
+  if (k <= 0.) { gl_Position = vec4(2.); return; }
+  gl_Position = logz(uVP*vec4(P-uCam,1.));
+}`;
+const SHADE_FS = `in float vK; out vec4 o; void main(){ float k = min(1., vK*1.7); o = vec4(1.-vec3(.48,.41,.31)*k, 1.); }`;
+
+// ----------------------------------------------------------- drawing ---
+interface Tile { data: Float32Array; lo: number; hi: number }
+interface Batch { kind: Kind; prog: Program; mesh: Mesh; buffer: WebGLBuffer; from: number; to: number; list: Float32Array; n: number; shade?: { prog: Program; mesh: Mesh } }
+
+export class Scree {
+  private tiles = new Map<number, Tile>();
+  private batches: Batch[];
+  private clear: (x: number, y: number, z: number) => boolean;
+  /** the boulders' own shadows are cast here: where each meets the ground, its size and draws */
+  private cast: { list: Float32Array; x: Float32Array; prog: Program; mesh: Mesh; buffer: WebGLBuffer; n: number };
+  constructor(private gl: GL, private terrain: Terrain, private flight: Flight, stones: readonly Stone[]) {
+    this.clear = keepOut(terrain, flight);
+    const program = (name: string, vs: string, fs: string) => createProgram(gl, name, vs, fs);
+    const disc = discShape();
+    const batch = (kind: Kind, shape: Float32Array, prog: Program, room: number, from = 0, to = Infinity, shade?: Program): Batch => {
+      const buffer = gl.createBuffer();
+      const list = new Float32Array(room * FLOATS);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, list.byteLength, gl.DYNAMIC_DRAW);
+      const make = (data: Float32Array) => {
+        const m = createMesh(gl, [4], data, undefined, { buffer, layout: [4, 2] });
+        return m;
+      };
+      return { kind, prog, mesh: make(shape), buffer, from, to, list, n: 0, ...(shade && { shade: { prog: shade, mesh: make(disc) } }) };
+    };
+    const stoneNear = program("scree", STONE_VS(SPEC.stone.range), STONE_FS);
+    const stoneShade = program("screeShade", SHADE_VS(SPEC.stone.range, 1.3, 0.75), SHADE_FS);
+    const shrub = program("shrubs", SHRUB_VS, SHRUB_FS);
+    const shrubShade = program("shrubShade", SHADE_VS(SPEC.shrub.range, 0.55, 0.4), SHADE_FS);
+    const big = stones.filter((q) => q.size >= SOLID);
+    const x = new Float32Array(big.length * FLOATS);
+    big.forEach((q, i) => x.set([q.x, q.y + q.size * q.sunk, q.z, q.size, q.turn, q.tip], i * FLOATS));
+    {
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, x.byteLength, gl.DYNAMIC_DRAW);
+      this.cast = { x, list: new Float32Array(x.length), buffer, n: 0, prog: program("boulderShade", SHADE_VS(190, 1.25, 1.1), SHADE_FS), mesh: createMesh(gl, [4], disc, undefined, { buffer, layout: [4, 2] }) };
+    }
+    const pebble = program("pebbles", STONE_VS(SPEC.pebble.range), STONE_FS);
+    const tuft = program("tufts", TUFT_VS, TUFT_FS);
+    this.batches = [
+      batch("pebble", stoneShape(5, 1), pebble, 4000, 0, 16),
+      batch("pebble", stoneShape(5, 0), pebble, 12000, 16),
+      batch("stone", stoneShape(23, 2), stoneNear, 2000, 0, 24, stoneShade),
+      batch("stone", stoneShape(23, 1), stoneNear, 6000, 24, 60, stoneShade),
+      batch("stone", stoneShape(23, 0), stoneNear, 24000, 60, Infinity),
+      batch("tuft", tuftShape(18), tuft, 8000, 0, 20),
+      batch("tuft", tuftShape(7), tuft, 20000, 20),
+      batch("shrub", shrubShape(420), shrub, 1500, 0, 22, shrubShade),
+      batch("shrub", shrubShape(56), shrub, 5000, 22, 75, shrubShade),
+      batch("shrub", shrubShape(20), shrub, 14000, 75, Infinity),
+      batch("drift", driftShape(), program("drifts", DRIFT_VS, DRIFT_FS), 4000),
+    ];
+  }
+
+  private id(kind: Kind, i: number, k: number) {
+    return ((i + 2048) * 4096 + k + 2048) * 8 + KINDS.indexOf(kind);
+  }
+  private tile(kind: Kind, i: number, k: number): Tile {
+    const id = this.id(kind, i, k);
+    let t = this.tiles.get(id);
+    if (!t) this.tiles.set(id, (t = layTile(this.terrain, this.flight, kind, i, k, this.clear)));
+    return t;
+  }
+
+  /** What is in reach of the camera and in the picture, nearest tiles by distance into the finer of two shapes. */
+  private gather(cam: Vec3, see: Frustum) {
+    for (const b of this.batches) b.n = 0;
+    // tiles just out of reach are laid ahead, a little each frame, so that crossing a border never costs a whole row at once.
+    // Nothing of them shows until they are in reach, so the picture does not depend on it
+    let ahead = 1.2;
+    for (const kind of KINDS) {
+      const range = SPEC[kind].range;
+      const into = this.batches.filter((b) => b.kind === kind);
+      const reach = range + TILE;
+      for (let k = Math.floor((cam[2] - reach) / TILE); k <= Math.floor((cam[2] + reach) / TILE); k++)
+        for (let i = Math.floor((cam[0] - reach) / TILE); i <= Math.floor((cam[0] + reach) / TILE); i++) {
+          const x = i * TILE - cam[0];
+          const z = k * TILE - cam[2];
+          const flat = Math.hypot(Math.max(0, x, -x - TILE), Math.max(0, z, -z - TILE));
+          if (flat > range) {
+            if (flat <= reach && ahead > 0 && !this.tiles.has(this.id(kind, i, k))) {
+              const t0 = performance.now();
+              this.tile(kind, i, k);
+              ahead -= performance.now() - t0;
+            }
+            continue;
+          }
+          const t = this.tile(kind, i, k);
+          if (!t.data.length) continue;
+          const [lo, hi] = [t.lo - cam[1] - 4, t.hi - cam[1] + 3];
+          if (Math.hypot(flat, Math.max(0, lo, -hi)) > range || !see([x - 3, lo, z - 3], [x + TILE + 3, hi, z + TILE + 3])) continue;
+          const d = Math.hypot(flat, Math.max(0, lo, -hi));
+          const b = into.find((b) => d >= b.from && d < b.to)!;
+          const room = b.list.length - b.n * FLOATS;
+          const part = t.data.length <= room ? t.data : t.data.subarray(0, room);
+          b.list.set(part, b.n * FLOATS);
+          b.n += part.length / FLOATS;
+        }
+    }
+  }
+
+  draw(frame: U, maps: U, cam: Vec3, see: Frustum) {
+    const gl = this.gl;
+    this.gather(cam, see);
+    for (const b of this.batches) {
+      if (!b.n) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.list, 0, b.n * FLOATS);
+    }
+    const c = this.cast;
+    c.n = 0;
+    for (let o = 0; o < c.x.length; o += FLOATS)
+      if (Math.abs(c.x[o]! - cam[0]) < 190 && Math.abs(c.x[o + 2]! - cam[2]) < 190) c.list.set(c.x.subarray(o, o + FLOATS), c.n++ * FLOATS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, c.buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, c.list, 0, c.n * FLOATS);
+    gl.disable(gl.CULL_FACE);
+    // shadows first, on the bare ground: darkened, not painted over, and only where the sun reached
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ZERO, gl.SRC_COLOR, gl.ZERO, gl.ONE);
+    gl.depthMask(false);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-2, -4);
+    for (const b of this.batches) {
+      if (!b.n || !b.shade) continue;
+      use(gl, b.shade.prog, frame, maps);
+      drawMesh(gl, b.shade.mesh, b.n);
+    }
+    if (c.n) {
+      use(gl, c.prog, frame, maps);
+      drawMesh(gl, c.mesh, c.n);
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    for (const b of this.batches) {
+      if (!b.n) continue;
+      use(gl, b.prog, frame, maps);
+      drawMesh(gl, b.mesh, b.n);
+    }
+  }
+}
