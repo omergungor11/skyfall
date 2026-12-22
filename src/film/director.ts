@@ -26,6 +26,7 @@ export const sampleFlight = (f: Flight, t: number): Sample => {
     inflate: mix(a.inflate, b.inflate, k), chute: mix(a.chute, b.chute, k), brake: mix(a.brake, b.brake, k),
     canopyUp: norm(mix3(a.canopyUp, b.canopyUp, k)), g: mix(a.g, b.g, k), alpha: mix(a.alpha, b.alpha, k),
     bank: mix(a.bank, b.bank, k), agl: mix(a.agl, b.agl, k),
+    tuck: mix(a.tuck, b.tuck, k), flare: mix(a.flare, b.flare, k),
   };
 };
 
