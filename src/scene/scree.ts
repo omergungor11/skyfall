@@ -65,6 +65,22 @@ export const keepOut = (t: Terrain, f: Flight) => {
   return (x: number, y: number, z: number): boolean => !!cells.get(key(x, z))?.some(([a, b, c, r]) => Math.hypot(x - a, z - c) < r && y + 1 > b - r);
 };
 
+/** The lie of the ground under a tile, on a coarse lattice: read once for all the kinds that grow there. */
+const G = 3;
+const N = TILE / G + 7;
+const lies = new WeakMap<Terrain, Map<number, Float32Array>>();
+const lie = (t: Terrain, i: number, k: number) => {
+  let m = lies.get(t);
+  if (!m) lies.set(t, (m = new Map()));
+  const id = (i + 2048) * 4096 + k + 2048;
+  let h = m.get(id);
+  if (!h) {
+    m.set(id, (h = new Float32Array(N * N)));
+    for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) h[b * N + a] = heightAt(t, i * TILE + (a - 3) * G, k * TILE + (b - 3) * G);
+  }
+  return h;
+};
+
 /** The instances of one kind in one tile. */
 export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number, clear: (x: number, y: number, z: number) => boolean): { data: Float32Array; lo: number; hi: number } => {
   const none = { data: new Float32Array(0), lo: 0, hi: 0 };
@@ -72,11 +88,8 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
   const z0 = k * TILE;
   const s0 = x0 - EDGE_X;
   if (s0 < -TILE - 20 || s0 > 2600 || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2))) > WIDE + TILE) return none;
-  // the lie of the ground, on a coarse lattice: how steep, how hollow, and whether a wall stands above
-  const G = 3;
-  const N = TILE / G + 7;
-  const h = new Float32Array(N * N);
-  for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) h[b * N + a] = heightAt(t, x0 + (a - 3) * G, z0 + (b - 3) * G);
+  // how steep, how hollow, and whether a wall stands above
+  const h = lie(t, i, k);
   const H = (x: number, z: number) => {
     const u = clamp((x - x0) / G + 3, 0, N - 1.001);
     const v = clamp((z - z0) / G + 3, 0, N - 1.001);
@@ -139,7 +152,7 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
       }
       if (keep >= chance * edge) continue;
       const y = heightAt(t, x, z);
-      if (Math.hypot(x - f.exit[0], z - f.exit[2]) < 8 || Chalets.blocks(x, z) || inStream(x, z) || clear(x, y, z)) continue;
+      if (Math.hypot(x - f.exit[0], z - f.exit[2]) < 8 || Chalets.blocks(x, z) || (y < 500 && inStream(x, z)) || clear(x, y, z)) continue;
       out.push(x, y, z, size!, r1, r2);
       lo = Math.min(lo, y);
       hi = Math.max(hi, y);
@@ -449,8 +462,11 @@ export class Scree {
     ];
   }
 
+  private id(kind: Kind, i: number, k: number) {
+    return ((i + 2048) * 4096 + k + 2048) * 8 + KINDS.indexOf(kind);
+  }
   private tile(kind: Kind, i: number, k: number): Tile {
-    const id = ((i + 2048) * 4096 + k + 2048) * 8 + KINDS.indexOf(kind);
+    const id = this.id(kind, i, k);
     let t = this.tiles.get(id);
     if (!t) this.tiles.set(id, (t = layTile(this.terrain, this.flight, kind, i, k, this.clear)));
     return t;
@@ -459,15 +475,26 @@ export class Scree {
   /** What is in reach of the camera and in the picture, nearest tiles by distance into the finer of two shapes. */
   private gather(cam: Vec3, see: Frustum) {
     for (const b of this.batches) b.n = 0;
+    // tiles just out of reach are laid ahead, a little each frame, so that crossing a border never costs a whole row at once.
+    // Nothing of them shows until they are in reach, so the picture does not depend on it
+    let ahead = 1.2;
     for (const kind of KINDS) {
       const range = SPEC[kind].range;
       const into = this.batches.filter((b) => b.kind === kind);
-      for (let k = Math.floor((cam[2] - range) / TILE); k <= Math.floor((cam[2] + range) / TILE); k++)
-        for (let i = Math.floor((cam[0] - range) / TILE); i <= Math.floor((cam[0] + range) / TILE); i++) {
+      const reach = range + TILE;
+      for (let k = Math.floor((cam[2] - reach) / TILE); k <= Math.floor((cam[2] + reach) / TILE); k++)
+        for (let i = Math.floor((cam[0] - reach) / TILE); i <= Math.floor((cam[0] + reach) / TILE); i++) {
           const x = i * TILE - cam[0];
           const z = k * TILE - cam[2];
           const flat = Math.hypot(Math.max(0, x, -x - TILE), Math.max(0, z, -z - TILE));
-          if (flat > range) continue;
+          if (flat > range) {
+            if (flat <= reach && ahead > 0 && !this.tiles.has(this.id(kind, i, k))) {
+              const t0 = performance.now();
+              this.tile(kind, i, k);
+              ahead -= performance.now() - t0;
+            }
+            continue;
+          }
           const t = this.tile(kind, i, k);
           if (!t.data.length) continue;
           const [lo, hi] = [t.lo - cam[1] - 4, t.hi - cam[1] + 3];
