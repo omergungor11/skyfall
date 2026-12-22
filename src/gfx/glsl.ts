@@ -18,7 +18,7 @@ float viewZ(float d){ return exp2(d/LC) - 1.; }
 export const ATMOS = `
 const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
 const vec3 BR = vec3(5.8e-6, 13.5e-6, 33.1e-6);
-const float BM = 4.2e-5;
+const float BM = 3.0e-5;
 const float HR = 8000., HM = 1300.;
 const float PI = 3.14159265;
 const vec3 SUNLIGHT = vec3(1.0, .87, .71)*11.;
@@ -32,7 +32,7 @@ float depthExp(float h0, float dy, float dist, float H){
 vec3 scatter(vec3 dir){
   float c = dot(dir, SUN);
   float pr = .0597*(1.+c*c);
-  float g = .76, g2 = g*g;
+  float g = .73, g2 = g*g;
   float pm = .1194*(1.-g2)*(1.+c*c)/((2.+g2)*pow(max(1e-4,1.+g2-2.*g*c),1.5));
   return vec3(pr, pm, c);
 }
@@ -44,14 +44,16 @@ vec3 aerial(vec3 col, float h0, vec3 dir, float dist){
   vec3 tr = BR*dr; float tm = BM*dm;
   vec3 T = exp(-(tr + tm*1.1));
   vec3 s = scatter(dir);
-  const vec3 sun = vec3(.90,.92,1.)*17., low = vec3(1.12,.92,.66)*17.; // haze takes the colour of the low sun, air stays blue
+  // the longer the path, the bluer the air's own light: distant ridges step back in layers and the horizon stays pale blue, not grey
+  vec3 sun = mix(vec3(.92,.96,1.03), vec3(.70,.86,1.11), smoothstep(.05,.7,tr.b))*16.;
+  const vec3 low = vec3(1.07,.95,.80)*14.; // haze takes the colour of the low sun
   vec3 ins = (tr*s.x*1.25*sun + vec3(tm)*(s.y*low+.030*sun))/(tr + tm*1.1 + 1e-9);
   return col*T + ins*(1.-T);
 }
 vec3 sky(vec3 dir, float h0){
   vec3 d = normalize(vec3(dir.x, max(dir.y, .0)+.012, dir.z));
   float dist = min(160000., 42000./max(d.y,.05));
-  return aerial(vec3(0.), h0, d, dist);
+  return aerial(vec3(0.), h0, d, dist) + vec3(.045,.072,.10);
 }
 `;
 
@@ -111,5 +113,13 @@ vec3 photo(vec2 p, float blur){
   if (s > 0.) c = mix(c, texture(uPhotoS, (p-ST.xy)/ST.zw, blur+1.).rgb, s);
   if (k > 0.) c = mix(c, texture(uPhotoF, p/FS+.5, max(0.,blur-4.)).rgb*1.15, k);
   return c;
+}
+`;
+
+/** Where the cumulus deck has cloud (0..1), at a ground position already moved by the wind.
+ *  The clouds and their shadows on the ground both read this, so they stay under each other. Needs uDetail. */
+export const CLOUDCOVER = `
+float cloudCover(vec2 p){
+  return smoothstep(.43,.67, texture(uDetail, p/11000.+.13).b*.75 + texture(uDetail, p/3700.).b*.25);
 }
 `;

@@ -459,7 +459,7 @@ void main(){
 }
 
 // -------------------------------------------------------------- clouds ---
-/** Tileable volume: r = billowy (inverted Worley) fbm, g = fine erosion. */
+/** Tileable volume: r = billows (inverted Worley fbm joined by value noise), g = fine erosion. */
 export const cloudVolume = (gl: GL): Tex => {
   const n = 64;
   const r = rng(21);
@@ -487,10 +487,38 @@ export const cloudVolume = (gl: GL): Tex => {
     return out;
   };
   const [a, b, c] = [layer(4), layer(8), layer(16)];
-  const d = new Uint8Array(n ** 3 * 2);
+  // smooth value noise joins the billows together, so big clouds are bodies rather than a heap of balls
+  const value = (cells: number) => {
+    const g = Array.from({ length: cells ** 3 }, () => r());
+    const out = new Float32Array(n ** 3);
+    const at = (x: number, y: number, z: number) => g[((z % cells) * cells + (y % cells)) * cells + (x % cells)]!;
+    const s = (t: number) => t * t * (3 - 2 * t);
+    const mix = (p: number, q: number, t: number) => p + (q - p) * t;
+    for (let z = 0, k = 0; z < n; z++)
+      for (let y = 0; y < n; y++)
+        for (let x = 0; x < n; x++, k++) {
+          const u = (x / n) * cells, v = (y / n) * cells, w = (z / n) * cells;
+          const i = u | 0, j = v | 0, l = w | 0;
+          const fx = s(u - i), fy = s(v - j), fz = s(w - l);
+          const low = mix(mix(at(i, j, l), at(i + 1, j, l), fx), mix(at(i, j + 1, l), at(i + 1, j + 1, l), fx), fy);
+          const high = mix(mix(at(i, j, l + 1), at(i + 1, j, l + 1), fx), mix(at(i, j + 1, l + 1), at(i + 1, j + 1, l + 1), fx), fy);
+          out[k] = mix(low, high, fz);
+        }
+    return out;
+  };
+  const [v4, v8] = [value(4), value(8)];
+  const shape = new Float32Array(n ** 3);
+  const erosion = new Float32Array(n ** 3);
   for (let i = 0; i < n ** 3; i++) {
-    d[i * 2] = 255 * Math.min(1, a![i]! * 0.62 + b![i]! * 0.27 + c![i]! * 0.13);
-    d[i * 2 + 1] = 255 * Math.min(1, b![i]! * 0.45 + c![i]! * 0.55);
+    shape[i] = (a![i]! * 0.55 + b![i]! * 0.3 + c![i]! * 0.15) * 0.7 + (v4[i]! * 0.65 + v8[i]! * 0.35) * 0.5;
+    erosion[i] = b![i]! * 0.45 + c![i]! * 0.55;
   }
+  // stretch both to the full range, so the thresholds in the shader mean the same whatever the noise
+  const d = new Uint8Array(n ** 3 * 2);
+  [shape, erosion].forEach((f, ch) => {
+    const sorted = Float32Array.from(f).sort();
+    const lo = sorted[(f.length * 0.01) | 0]!, hi = sorted[(f.length * 0.99) | 0]!;
+    for (let i = 0; i < f.length; i++) d[i * 2 + ch] = 255 * Math.max(0, Math.min(1, (f[i]! - lo) / (hi - lo)));
+  });
   return texture3D(gl, n, d);
 };

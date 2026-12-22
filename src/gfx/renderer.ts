@@ -2,7 +2,10 @@ import type { GL, Program, Target, Tex, UniformValue } from "./gl";
 import {
   bind, createMsaa, createProgram, createTarget, freeTarget, frustum, fullscreen, FULLSCREEN, hdr, use,
 } from "./gl";
-import { ATMOS, DEPTH, FAR_PLANE, HEIGHT, NOISE, SUN, TONEMAP } from "./glsl";
+import { DEPTH, FAR_PLANE, NOISE, SUN, TONEMAP } from "./glsl";
+import { CLOUDS } from "./clouds";
+import { SKY_FS, SKY_VS } from "./sky";
+import { SMOOTH } from "./aa";
 import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
 import { Chalets } from "../scene/chalets";
@@ -71,6 +74,7 @@ export class Renderer {
   private cloud2!: Target;
   private ao2!: Target;
   private post!: Target;
+  private graded!: Target;
   private bloom: Target[] = [];
   private w = 0;
   private h = 0;
@@ -100,18 +104,7 @@ export class Renderer {
     this.shadow = createTarget(gl, 2048, 2048, null, "shadow");
     const mk = (n: string, fs: string) => createProgram(gl, n, FULLSCREEN, fs);
     this.p = {
-      sky: createProgram(gl, "sky",
-        `out vec3 vDir; uniform mat4 uInv; void main(){ vec2 p = vec2((gl_VertexID<<1)&2, gl_VertexID&2)*2.-1.;
-vec4 a = uInv*vec4(p,1.,1.); vDir = a.xyz/a.w; gl_Position = vec4(p,.9999999,1.); }`,
-        `in vec3 vDir; out vec4 o; uniform vec3 uCam; uniform sampler2D uDetail; ${ATMOS}
-void main(){
-  vec3 d = normalize(vDir); vec3 c = sky(d, uCam.y);
-  // thin cirrus, one flat sheet
-  if (d.y > .02) { vec2 q = d.xz/(d.y+.06); float n = texture(uDetail, q*vec2(.05,.022)+.2).b*.6 + texture(uDetail, q*vec2(.21,.07)).b*.3 + texture(uDetail,q*.6).b*.1;
-    float a = smoothstep(.50,.85,n)*.4*smoothstep(.02,.2,d.y); vec3 s = scatter(d); c = mix(c, c*.6+vec3(1.,.97,.93)*(4.4+18.*s.y), a); }
-  float m = dot(d,SUN); c += vec3(1.,.86,.68)*(smoothstep(.99994,.99997,m)*900. + 5.*pow(max(0.,m),2200.));
-  o = vec4(c,0.);
-}`),
+      sky: createProgram(gl, "sky", SKY_VS, SKY_FS),
       clouds: mk("clouds", CLOUDS),
       ao: mk("ao", OCCLUSION),
       calm: mk("calm", CALM),
@@ -122,13 +115,14 @@ for(int y=-1;y<=2;y++) for(int x=-1;x<=2;x++){ vec4 c = min(texture(uSrc, uv+(ve
 s += (texture(uSrc,uv+vec2(e.x,0))+texture(uSrc,uv-vec2(e.x,0))+texture(uSrc,uv+vec2(0,e.y))+texture(uSrc,uv-vec2(0,e.y)))*2.;
 s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+texture(uSrc,uv-vec2(e.x,-e.y)); o = s/16.; }`),
       final: mk("final", FINAL),
+      smooth: mk("smooth", SMOOTH),
     };
   }
 
   resize(w: number, h: number) {
     if (w === this.w && h === this.h) return;
     const gl = this.gl;
-    for (const t of [this.scene, this.cloud, this.ao, this.cloud2, this.ao2, this.post, ...this.bloom]) if (t) freeTarget(gl, t);
+    for (const t of [this.scene, this.cloud, this.ao, this.cloud2, this.ao2, this.post, this.graded, ...this.bloom]) if (t) freeTarget(gl, t);
     if (this.msaa) gl.deleteFramebuffer(this.msaa.fbo);
     this.w = w;
     this.h = h;
@@ -139,6 +133,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.cloud2 = createTarget(gl, w >> 1, h >> 1, hdr(gl));
     this.ao2 = createTarget(gl, w >> 1, h >> 1, { internal: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE });
     this.post = createTarget(gl, w, h, hdr(gl));
+    this.graded = createTarget(gl, w, h, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE });
     this.bloom = Array.from({ length: BLOOM }, (_, i) => createTarget(gl, Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)), hdr(gl)));
   }
 
@@ -209,18 +204,19 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const inv = invert4(vp);
     const src = { uScene: this.scene.color!, uDepth: this.scene.depth!, uInv: inv };
     bind(gl, this.cloud);
-    use(gl, this.p.clouds!, frame, this.land.maps, src, { uVol: this.volume, uSeed: f.grainSeed % 64 });
+    use(gl, this.p.clouds!, frame, this.land.maps, src, { uVol: this.volume });
     fullscreen(gl);
 
     const zoom = 1 / Math.tan((f.cam.fov * Math.PI) / 360);
     bind(gl, this.ao);
-    use(gl, this.p.ao!, frame, src, { uZoom: zoom, uSeed: f.grainSeed % 64 });
+    use(gl, this.p.ao!, frame, src, { uZoom: zoom });
     fullscreen(gl);
 
     // the marches above are dithered; average each pattern away without crossing an edge in depth
-    for (const [from, to] of [[this.cloud, this.cloud2], [this.ao, this.ao2]] as const) {
+    // clouds get the narrower filter: a wide one rubs their edges off
+    for (const [from, to, wide] of [[this.cloud, this.cloud2, 0], [this.ao, this.ao2, 1]] as const) {
       bind(gl, to);
-      use(gl, this.p.calm!, { uSrc: from.color!, uDepth: this.scene.depth! });
+      use(gl, this.p.calm!, { uSrc: from.color!, uDepth: this.scene.depth!, uWide: wide });
       fullscreen(gl);
     }
 
@@ -254,72 +250,22 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       const k = m[3]! * SUN[0] + m[7]! * SUN[1] + m[11]! * SUN[2];
       return k > 0 ? [x / k, y / k, 1] : [0, 0, 0];
     })();
-    bind(gl, null, w, h);
+    bind(gl, this.graded);
     use(gl, this.p.final!, {
-      uSrc: this.post.color!, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip, uFade: clamp(f.fade, 0, 1),
+      uSrc: this.post.color!, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip,
       uExpo: 1.16 - 0.64 * smoothstep(450, 1500, cam[1]), // the operator opens up as snow gives way to forest
-      uBars: f.bars, uAspect: w / h, uSeed: f.grainSeed % 997,
+      uAspect: w / h,
     });
+    fullscreen(gl);
+
+    bind(gl, null, w, h);
+    use(gl, this.p.smooth!, { uSrc: this.graded.color!, uFade: clamp(f.fade, 0, 1), uBars: f.bars, uAspect: w / h, uSeed: f.grainSeed % 997 });
     fullscreen(gl);
   }
 }
 
 const REL = `vec3 rel(vec2 uv, float z){ vec4 a = uInv*vec4(uv*2.-1.,1.,1.); vec3 d = normalize(a.xyz/a.w); vec4 f = uInv*vec4(0.,0.,1.,1.);
 return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
-
-// Jitter scales with the step, so long far steps cannot band.
-const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail, uSunH; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime, uSeed;
-${DEPTH}${ATMOS}${HEIGHT}${NOISE}${REL}
-const float Y0 = 1650., Y1 = 2380.;
-const vec3 PUFF = vec3(-1560., 1930., -52.); // one small cloud sits right on the line
-float dens(vec3 p, bool fine){
-  float a = (p.y-Y0)/(Y1-Y0); vec3 q = p + vec3(-6.,0.,3.)*uTime;
-  float cov = texture(uDetail, q.xz/11000.+.13).b*.75 + texture(uDetail, q.xz/3700.).b*.25;
-  // keep the flown face and the air in front of it mostly open
-  float lane = smoothstep(700.,1900., abs(p.z-40.) + max(0.,p.x-600.)*.55);
-  float d = 0.;
-  if (a > 0. && a < 1.) {
-    float shape = smoothstep(0.,.12,a)*smoothstep(1.,.35,a);
-    d = max(0., texture(uVol, q/1500.).r*.9 + shape*.55 - 1.34 + smoothstep(.38,.66,cov)*.62)*lane;
-  }
-  vec3 e = (p-PUFF)/vec3(62.,40.,70.); float r = dot(e,e);
-  if (r < 1.) d = max(d, (1.-r)*.9 - .75 + .75*texture(uVol, p/210.).r);
-  if (d <= 0.) return 0.;
-  if (fine) d -= (1.-texture(uVol, q/190.).g)*.30*(1.-min(1.,d*1.8));
-  return max(0.,d);
-}
-void main(){
-  float z = viewZ(texture(uDepth,uv).r); vec3 R = rel(uv,z); float D = length(R); vec3 d = normalize(R);
-  if (z > 60000.) D = 60000.;
-  float jj = fract(ign(gl_FragCoord.xy)+uSeed*.618034); vec3 dark = vec3(0.);
-  { float L = min(D, 6500.), a0 = 0.; float ph = scatter(d).y+.035;
-    for(int i=0;i<18;i++){ float a1 = L*pow(float(i+1)/18.,1.7), t = mix(a0,a1,jj), dt = a1-a0; a0 = a1; vec3 p = uCam+d*t;
-      if (max(abs(p.x),abs(p.z)) > SZ*.5) break; float s = texture(uSunH, p.xz/SZ+.5).r; float shade = smoothstep(12.,-25.,p.y-s);
-      float m = BM*exp(-max(p.y,-200.)/HM); dark += shade*m*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph; }
-    dark *= vec3(1.12,.92,.66)*17.*.8; }
-  float t0 = 0., t1 = min(D, 26000.);
-  if (abs(d.y) > 1e-4) { float a = (Y0-uCam.y)/d.y, b = (Y1-uCam.y)/d.y; t0 = max(t0, min(a,b)); t1 = min(t1, max(a,b)); }
-  else if (uCam.y < Y0 || uCam.y > Y1) t1 = 0.;
-  if (t1 <= t0) { o = vec4(-dark,1.); return; }
-  float T = 1.; vec3 C = vec3(0.); float tm = 0., tw = 0.;
-  float s = scatter(d).y*4.; float c = dot(d,SUN);
-  float j = fract(ign(gl_FragCoord.xy)+uSeed*.618034), t = t0;
-  for (int i=0;i<46;i++){
-    float dt = clamp((t-t0)*.09 + 11., 11., 460.); if (t > t1 || T < .02) break;
-    vec3 p = uCam + d*(t + j*dt); float k = dens(p,true);
-    if (k > 0.) {
-      float l = 0.; float ls = 26.; for(int m=0;m<4;m++){ l += dens(p+SUN*ls,false)*ls; ls *= 2.1; }
-      float a = k*.030*dt; float e = exp(-a);
-      float light = exp(-l*.020) + .35*exp(-l*.005);
-      float powder = 1.-exp(-k*9.);
-      vec3 S = SUNLIGHT*.62*light*(.16+.8*s+.05*c)*mix(powder,1.,.4) + SKYLIGHT*(.35+.45*clamp((p.y-Y0)/(Y1-Y0),0.,1.));
-      C += T*(1.-e)*S; tm += T*(1.-e)*t; tw += T*(1.-e); T *= e;
-    }
-    t += dt;
-  }
-  if (tw > 0.) { vec3 lit = aerial(C/max(1e-4,1.-T), uCam.y, d, tm/tw); C = lit*(1.-T); }
-  o = vec4(C - dark*T, T);
-}`;
 
 // Horizon-based ambient occlusion, half resolution: seats boulders, trees and limbs on what they touch.
 const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uInv, uVP; uniform vec2 uRes; uniform float uZoom, uSeed;
@@ -345,17 +291,17 @@ void main(){
   o.r = mix(1., clamp(1.-occ*.42,0.,1.), smoothstep(260.,120.,z));
 }`;
 
-const CALM = `out vec4 o; uniform sampler2D uSrc, uDepth; ${DEPTH}
-void main(){ ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uSrc,0)-1; float z = viewZ(texelFetch(uDepth,p*2,0).r); vec4 s = vec4(0.); float w = 0.;
-  for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){ ivec2 q = clamp(p+ivec2(x,y),ivec2(0),m); float d = viewZ(texelFetch(uDepth,q*2,0).r);
-    float k = exp(-float(x*x+y*y)*.16)*max(1e-4, 1.-abs(d-z)/(z*.04+.05)); s += texelFetch(uSrc,q,0)*k; w += k; } o = s/w; }`;
+const CALM = `out vec4 o; uniform sampler2D uSrc, uDepth; uniform float uWide; ${DEPTH}
+void main(){ int R = uWide > .5 ? 2 : 1; float fall = uWide > .5 ? .16 : .55; ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uSrc,0)-1; float z = viewZ(texelFetch(uDepth,p*2,0).r); vec4 s = vec4(0.); float w = 0.;
+  for(int y=-R;y<=R;y++) for(int x=-R;x<=R;x++){ ivec2 q = clamp(p+ivec2(x,y),ivec2(0),m); float d = viewZ(texelFetch(uDepth,q*2,0).r);
+    float k = exp(-float(x*x+y*y)*fall)*max(1e-4, 1.-abs(d-z)/(z*.04+.05)); s += texelFetch(uSrc,q,0)*k; w += k; } o = s/w; }`;
 
 const COMPOSITE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uDepth, uCloud, uAO; uniform mat4 uInv, uPrev; uniform vec3 uCamD, uHero, uHeroD; uniform vec2 uRes;
 uniform float uFocusD, uBlur, uHeroR, uSeed;
 ${DEPTH}${NOISE}${REL}
 vec3 grab(vec2 p){
-  vec2 e = .75/vec2(textureSize(uCloud,0));
-  vec4 c = (texture(uCloud,p+e)+texture(uCloud,p-e)+texture(uCloud,p+vec2(e.x,-e.y))+texture(uCloud,p+vec2(-e.x,e.y)))*.25;
+  vec2 e = .75/vec2(textureSize(uAO,0));
+  vec4 c = texture(uCloud,p);
   vec2 a = (texture(uAO,p+e).rg+texture(uAO,p-e).rg+texture(uAO,p+vec2(e.x,-e.y)).rg+texture(uAO,p+vec2(-e.x,e.y)).rg)*.25;
   vec4 s = texture(uScene,p); float sun = clamp(s.a,0.,1.); // occlusion dims the sky's light, shadow removes the sun's
   float k = sun*a.y*mix(1.,a.x,.35) + (1.-sun)*a.x;
@@ -382,7 +328,7 @@ void main(){
   o = vec4(c,1.);
 }`;
 
-const FINAL = `in vec2 uv; out vec4 o; uniform sampler2D uSrc, uBloom, uDepth; uniform vec3 uSunP; uniform float uExpo, uFade, uBars, uAspect, uSeed;
+const FINAL = `in vec2 uv; out vec4 o; uniform sampler2D uSrc, uBloom, uDepth; uniform vec3 uSunP; uniform float uExpo, uAspect;
 ${TONEMAP}${NOISE}
 void main(){
   vec2 c = uv-.5; float r2 = dot(c,c);
@@ -394,14 +340,12 @@ void main(){
     for(int i=1;i<5;i++){ float k = float(i)*.42; vec2 g = (uv - mix(s, vec2(1.)-s, k*.8))*vec2(uAspect,1.); float R = .02+.028*fract(k*3.7);
       x += vis*.045*mix(vec3(.4,.8,1.),vec3(1.,.5,.25),fract(k*2.3))*smoothstep(R,R*.86,length(g)); }
   }
-  x *= uExpo; x = aces(x);
+  x *= uExpo*vec3(.975,1.,1.035); x = aces(x); // a little cooler than the sun, as a camera would be set on snow
+  x = x*.996+.0035; // the toe: shaded forest keeps its shapes
   float l = dot(x, vec3(.2126,.7152,.0722));
-  x = mix(x, x*mix(vec3(.93,1.01,1.05), vec3(1.04,1.,.95), smoothstep(.06,.6,l)), .8); // cool shadows, warm lights
-  x = mix(vec3(l), x, 1.14); x = mix(x, x*x*(3.-2.*x), .22);
+  x = mix(x, x*mix(vec3(.94,1.01,1.05), vec3(1.012,1.,.985), smoothstep(.06,.6,l)), .8); // cool shadows, barely warm lights
+  x = mix(vec3(l), x, 1.12); x = mix(x, x*x*(3.-2.*x), .15);
   x *= 1. - r2*.32;
   x = mix(x*12.92, 1.055*pow(max(x,vec3(.0031308)),vec3(1./2.4))-.055, step(.0031308,x));
-  float g = hash12(gl_FragCoord.xy+uSeed*vec2(17.3,9.1))+hash12(gl_FragCoord.xy*1.3+uSeed*7.7)-1.; x += g*.022*(1.-l*.6);
-  x *= uFade;
-  if (uBars > 0.) x *= smoothstep(0., .0015, .5*uAspect/uBars - abs(c.y));
-  o = vec4(x,1.);
+  o = vec4(x, dot(x, vec3(.299,.587,.114))); // alpha: brightness, for the edge pass
 }`;

@@ -2,7 +2,7 @@ import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import {
   bind, createMesh, createProgram, createTarget, fullscreen, FULLSCREEN, hdr, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
-import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO } from "../gfx/glsl";
+import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
 import { FAR_N, SIZE, STRIP } from "../world/terrain";
 import type { World } from "../world/load";
 import { rng } from "../math/noise";
@@ -225,11 +225,10 @@ float heroShadow(vec3 rel, float bias){
 }`;
 
 /** Soft patches of shadow under the cloud deck, from the same coverage the clouds use. */
-export const CLOUDSHADE = `
+export const CLOUDSHADE = `${CLOUDCOVER}
 float cloudShade(vec3 P){
   if (P.y > 1700.) return 1.; vec3 q = P + SUN*((1950.-P.y)/SUN.y); float lane = smoothstep(700.,1900., abs(q.z-40.) + max(0.,q.x-600.)*.55); q += vec3(-6.,0.,3.)*uTime;
-  float cov = texture(uDetail, q.xz/11000.+.13).b*.75 + texture(uDetail, q.xz/3700.).b*.25;
-  return 1.-.62*smoothstep(.50,.66,cov)*lane; }`;
+  return 1.-.62*smoothstep(.30,.85,cloudCover(q.xz)*lane); }`;
 
 const TERRAIN_VS = `layout(location=0) in vec2 aG; uniform vec4 uLevel; uniform vec3 uExit;
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uRock;
