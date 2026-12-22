@@ -362,7 +362,7 @@ const start = async () => {
         if (!paused) player.advance(dt);
         const d = drawFlight();
         const o = player.sim.outcome;
-        sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over);
+        sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over, { close: player.near.at(player.flight, player.clock), passes: player.near.passes(player.flight) });
         text("hint", paused ? "Paused. P to go on" : player.hint(floor));
         const show = player.over || (o !== "" && player.clock > player.flight.events.land + 4);
         if (show && $("end").hidden) {

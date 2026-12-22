@@ -1,6 +1,8 @@
 import { clamp, len, smoothstep } from "../math/vec";
 import type { Flight, Sample } from "../physics/flight";
 import { DiveSound } from "../play/dive";
+import type { Close, Pass } from "../play/near";
+import { WallSound } from "./wall";
 
 /** Everything is synthesised: wind from filtered noise, a pulse and a drone under it. */
 export class Sound {
@@ -13,6 +15,7 @@ export class Sound {
   private padF = this.ctx.createBiquadFilter();
   private noise: AudioBuffer;
   private dive: DiveSound;
+  private wall: WallSound;
   private beat = -1;
   private shot = -1;
   private opened = false;
@@ -23,7 +26,15 @@ export class Sound {
     const c = this.ctx;
     this.master.gain.value = 0.7;
     const lim = c.createDynamicsCompressor();
-    this.master.connect(lim).connect(c.destination);
+    // what still gets past the limiter is rounded off, not cut
+    const round = c.createWaveShaper();
+    round.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+      const x = (i / 2048 - 1) * 2;
+      return Math.sign(x) * (Math.min(Math.abs(x), 0.7) + 0.27 * Math.tanh(Math.max(0, Math.abs(x) - 0.7) / 0.27));
+    });
+    const half = c.createGain();
+    half.gain.value = 0.5;
+    this.master.connect(lim).connect(half).connect(round).connect(c.destination);
     this.noise = c.createBuffer(1, c.sampleRate * 4, c.sampleRate);
     const d = this.noise.getChannelData(0);
     let b = 0;
@@ -38,6 +49,7 @@ export class Sound {
     hp.frequency.value = 2600;
     src.connect(hp).connect(this.hiss).connect(this.master);
     this.dive = new DiveSound(c, src, this.master);
+    this.wall = new WallSound(c, src, this.master);
     src.start();
     this.wind.gain.value = this.hiss.gain.value = this.pad.gain.value = 0;
     this.padF.type = "lowpass";
@@ -77,12 +89,12 @@ export class Sound {
     n.start(t, Math.random() * 3, dur);
   }
 
-  /** near: metres from camera to pilot. */
-  update(s: Sample, film: number, shot: number, rate: number, near: number, playing: boolean) {
+  /** near: metres from camera to pilot. rock: how close the mountain is, in a flight of your own. */
+  update(s: Sample, film: number, shot: number, rate: number, near: number, playing: boolean, rock: { close: Close; passes: readonly Pass[] } | null = null) {
     const t = this.ctx.currentTime;
     const v = len(s.v);
     const ev = this.f.events;
-    const hush = this.dive.update(s, rate, 0.35 + 0.65 * smoothstep(90, 4, near), playing);
+    const hush = this.dive.update(s, rate, 0.35 + 0.65 * smoothstep(90, 4, near), playing) * this.wall.update(rock?.close ?? null, rock?.passes ?? [], s, playing);
     const a = playing ? (Math.pow(clamp(v / 75, 0, 1), 1.5) * (0.35 + 0.65 * smoothstep(90, 4, near)) + 0.05) * hush : 0;
     this.wind.gain.setTargetAtTime(a * 0.9, t, 0.08);
     this.windF.frequency.setTargetAtTime((160 + v * 22) * (0.45 + 0.55 * rate), t, 0.1);
