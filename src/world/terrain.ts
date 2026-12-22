@@ -62,25 +62,26 @@ export const assemble = (base: Uint8Array, strip: Uint8Array, far: Uint8Array): 
     h: unpack(base, BASE_N, BASE_N), strip: unpack(strip, STRIP.w, STRIP.d), far: unpack(far, FAR_N, FAR_N),
   };
   t.exit = findExit(t);
-  // trodden platform behind the lip
+  // trodden platform behind the lip, rounded snow in front of it
   const [ex, ey, ez] = t.exit;
-  for (let j = -12; j <= 12; j++)
-    for (let i = -12; i <= 12; i++) {
+  for (let j = -16; j <= 16; j++)
+    for (let i = -16; i <= 16; i++) {
       const v = Math.floor(ez - STRIP.z) + j;
       const u = Math.floor(ex - STRIP.x) + i;
-      const back = -((u + 0.5 + STRIP.x - ex) * LEAP[0] + (Math.floor(ez - STRIP.z) + j + 0.5 + STRIP.z - ez) * LEAP[2]);
-      if (back < -0.5) {
-        // loose teeth in front of the lip would only block the way
-        const k = v * STRIP.w + u;
-        const w = 1 - smoothstep(5, 11.5, Math.hypot(u + 0.5 + STRIP.x - ex, v + 0.5 + STRIP.z - ez));
-        // a rounded snow lip: the raw samples step down in one-metre teeth along a diagonal edge
-        if (back > -2.6) t.strip[k] = mix(Math.min(t.strip[k]!, ey), ey - 0.3 * back * back, w);
-        else if (back > -10) t.strip[k] = Math.min(t.strip[k]!, ey + 1.4 * back);
+      const dx = u + 0.5 + STRIP.x - ex, dz = v + 0.5 + STRIP.z - ez;
+      const ahead = dx * LEAP[0] + dz * LEAP[2];
+      const r = Math.hypot(dx, dz);
+      const k = v * STRIP.w + u;
+      if (r > 16) continue;
+      if (ahead <= 0.5) {
+        t.strip[k] = mix(t.strip[k]!, ey + Math.max(0, -ahead) * 0.06, 1 - smoothstep(5, 11.5, r));
         continue;
       }
-      const w = 1 - smoothstep(5, 11.5, Math.hypot(u + 0.5 + STRIP.x - ex, v + 0.5 + STRIP.z - ez));
-      const k = v * STRIP.w + u;
-      t.strip[k] = mix(t.strip[k]!, ey + Math.max(0, back) * 0.06, w);
+      // the raw edge is sheer and runs diagonally: sampled every metre it stands as a row of boxes.
+      // Fill it out to one smooth lip, so that the steps end up below the crest, out of sight
+      const lip = ahead < 2 ? ey - 0.3 * ahead * ahead : ey - 1.2 - 2.4 * (ahead - 2);
+      if (ahead < 10) t.strip[k] = Math.min(t.strip[k]!, lip);
+      t.strip[k] = mix(t.strip[k]!, Math.max(t.strip[k]!, lip), (1 - smoothstep(10.5, 14.5, r)) * (1 - smoothstep(2.8, 4.3, ahead)));
     }
   t.exit[1] = heightAt(t, ex, ez);
   return t;
