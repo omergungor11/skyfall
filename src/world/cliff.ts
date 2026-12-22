@@ -373,6 +373,7 @@ export const carve = (l: Lay) => {
       const ahead = h[k + Math.round((nx[k]! / 127) * 5) + Math.round((nz[k]! / 127) * 5) * W]! - y;
       s += (deep[k]! / 255 - s) * smoothstep(1, 4, plain) * smoothstep(-2, -6, ahead);
     }
+    s *= smoothstep(0.4, 0.85, m); // as measured where the grid takes over, or there would be a step between the two
     // where the grid takes over it lies just above, then dives under
     plain += 0.05 - Math.max(0, 0.5 - m) * 1.6;
     let f = plain;
