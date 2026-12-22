@@ -274,6 +274,38 @@ vec4 scan(vec3 p, vec3 w, float size, float layer){
   if (w.z > .02) { t = textureGrad(uScan,vec3(p.x,-p.y,layer),vec2(dx.x,-dx.y),vec2(dy.x,-dy.y)).rgb; t.xy = t.xy*2.-1.; s += vec4(t.x,t.y,0.,t.z*2.)*w.z; }
   return s;
 }
+// noise laid out along a wall, never across the map: along z where it faces x, along x where it faces z
+vec4 along(vec3 p, vec2 k, vec2 off, float wx){
+  vec4 a = textureGrad(uDetail, p.zy*k+off, gX.zy*k, gY.zy*k), b = textureGrad(uDetail, p.xy*k+off, gX.xy*k, gY.xy*k);
+  return mix(b, a, wx);
+}
+// weathered limestone: grey by patch and bed, ochre seeps, pale scars where a slab came off, dark water streaks under ledges, lichen
+vec3 limestone(vec3 p, float bed, vec3 F){
+  float wx = smoothstep(.3,.7, abs(F.x)/max(1e-3, abs(F.x)+abs(F.z)));
+  vec4 a = along(p, vec2(1./170.,1./110.), vec2(.17,.53), wx), b = along(p, vec2(1./47.,1./33.), vec2(.61,.29), wx);
+  float layer = textureGrad(uDetail, vec2(bed/61., .71), vec2(gX.y/61., 0.), vec2(gY.y/61., 0.)).b;
+  float upr = smoothstep(.74,.48,F.y); // on a slab these are contour lines
+  vec3 c = mix(vec3(.128,.129,.130), vec3(.238,.229,.208), smoothstep(.36,.66, a.b*.45 + b.b*.25 + layer*.30));
+  float ochre = smoothstep(.55,.70, a.a*.12 + b.b*.38 + layer*.50)*(.35+.65*upr);
+  c = mix(c, vec3(.250,.178,.100), ochre*.75);
+  c = mix(c, vec3(.180,.095,.046), ochre*smoothstep(.55,.70, along(p, vec2(1./17.,1./12.), vec2(.4,.8), wx).b)*.6);
+  c = mix(c, vec3(.335,.300,.240), smoothstep(.63,.68, along(p, vec2(1./73.,1./52.), vec2(.83,.11), wx).b + .12*(b.b-.5))*.8);
+  float drop = fract(bed/23. + 1.3*a.b); // 1 just below the ledge the water comes off, gone further down
+  float run = along(p, vec2(1./23.,1./300.), vec2(.05,.37), wx).b*.65 + along(p, vec2(1./7.,1./150.), vec2(.55,.91), wx).b*.35;
+  c = mix(c, vec3(.042,.044,.047), smoothstep(.50,.60, run)*smoothstep(.0,.6,drop)*smoothstep(1.,.95,drop)*upr*.85);
+  c = mix(c, vec3(.110,.110,.082), smoothstep(.57,.72, along(p, vec2(1./10.,1./8.), vec2(.29,.66), wx).b)*smoothstep(.45,.65,a.b)*.4);
+  return c;
+}
+// the middle scale of a wall: ribs, gullies and hanging blocks taller than wide, with the shadows they throw on each other.
+// xy = slope along the wall and up, z = how far out it stands, w = in the shadow of a neighbour
+vec4 ribs(vec2 q, vec2 dx, vec2 dy, vec2 toSun){
+  const vec2 k = 1./vec2(26.,47.);
+  vec4 t = textureGrad(uRock, q*k, dx*k, dy*k);
+  // shadows are read coarse: the sharp steps between blocks would cast shards
+  float h0 = textureGrad(uRock, q*k, dx*k*6., dy*k*6.).b;
+  float a = textureGrad(uRock, (q+toSun*1.4)*k, dx*k*6., dy*k*6.).b - h0, b = textureGrad(uRock, (q+toSun*3.6)*k, dx*k*6., dy*k*6.).b - h0;
+  return vec4(t.rg-.5, t.b, max(smoothstep(.0,.12, a-.03), smoothstep(.0,.18, b-.08)));
+}
 // fractured limestone, triplanar with flattened beds: xyz = slope in world space, h = height of the block face, c = joints
 void stone(vec3 p, float bed, vec3 w, vec2 size, out vec3 G, out float h, out float c){
   G = vec3(0.); h = 0.; c = 0.;
@@ -301,6 +333,13 @@ void main(){
     F = normalize(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y));
     F = normalize(mix(F, N, smoothstep(900.,2500.,dist)));
   }
+  // at the crest and foot of a wall one sample of the map calls it half flat while what is drawn hangs: believe the drawing.
+  // Otherwise the photograph's turf runs down the face and the rock is projected from above
+  vec3 drawn = normalize(cross(gX, gY)); if (drawn.y < 0.) drawn = -drawn;
+  // Only the steepness is taken from the triangle: which way the wall faces, and its light, stay smooth, or every facet shows
+  vec3 lit_ = F;
+  float upright = mix(F.y, drawn.y, smoothstep(.72,.45,drawn.y)*smoothstep(.05,.30,F.y-drawn.y)*smoothstep(1400.,700.,dist));
+  F = vec3(normalize(F.xz + drawn.xz*.15 + 1e-4)*sqrt(max(0.,1.-upright*upright)), upright).xzy;
   vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.1,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
   // a second, rotated reading at an odd scale hides the tile
@@ -314,6 +353,13 @@ void main(){
   flat_ = vec3(min(flat_.r,flat_.g*1.07), flat_.g, min(flat_.b,flat_.g*.93)); soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); // no violet left from lifted shadows
   float gray = dot(soft, vec3(.3,.55,.15));
   vec3 wall = mix(vec3(.202,.197,.184), soft*vec3(1.01,1.,.92)*(.21/max(.05,gray)), .45);
+  // beds bend slowly, and along the wall itself: noise laid out on the map would smear down a cliff into zigzags
+  float bed = P.y + .16*P.x - .09*P.z + 14.*(textureLod(uDetail, vec2((P.x+P.z)/520., P.y/430.), 4.).b-.5);
+  // close by, a wall's colour is all rock: the photograph saw it edge on and only lends how light this side of the valley is
+  if (steep > 0. && dist < 1800.) {
+    float tone = clamp(dot(photo(P.xz, 6.5), vec3(.3,.55,.15))/.12, .85, 1.15);
+    wall = mix(limestone(P, bed, F)*tone, wall, smoothstep(800.,1800.,dist));
+  }
   float lum = dot(flat_, vec3(.3,.55,.15));
   // shadows the camera caught are not paint: lift them towards the colour around
   vec3 open = mix(flat_, soft*clamp(lum/max(.02,gray), .55, 1.), smoothstep(.075,.02,lum)*.85); open = max(open, vec3(.035,.038,.034));
@@ -340,8 +386,6 @@ void main(){
   float rocky = smoothstep(.84,.62,F.y)*(1.-green*.8), far_ = smoothstep(1000.,400.,dist), ledge = 0., under = 0., bumpUp = 0., blockH = .5;
   vec3 RG = vec3(0.);
   if (rocky*far_ > .06) {
-    // beds bend slowly, and along the wall itself: noise laid out on the map would smear down a cliff into zigzags
-    float bed = P.y + .16*P.x - .09*P.z + 14.*(textureLod(uDetail, vec2((P.x+P.z)/520., P.y/430.), 4.).b-.5);
     vec3 g1_, g2_; float h1, h2, c1, c2;
     stone(P, bed, w, vec2(34.,19.), g1_, h1, c1);
     float m2 = smoothstep(340.,90.,dist); // small blocks further out only weave a pattern
@@ -354,17 +398,27 @@ void main(){
     under = smoothstep(.70,.99,L)*smoothstep(1.,.99-aa,L)*keep;
     float wally = smoothstep(.78,.50,F.y);
     float tone = textureLod(uDetail, vec2(bed/47., (P.x-P.z)/1400.), 1.5).b, thin = textureLod(uDetail, vec2(bed/11.+.3, (P.x+P.z)/600.), 1.5).b;
-    vec3 stain = mix(vec3(1.), vec3(1.09,1.0,.88), smoothstep(.54,.74,textureLod(uDetail, vec2((P.x+P.z)/61., bed/29.)+.31, 1.5).b));
     blockH = mix(h1, h2, .4*m2);
     float shade_ = mix(1., mix(.55,1.45,smoothstep(.22,.82,h1)), .75) * mix(1., mix(.65,1.35,smoothstep(.22,.82,h2)), .7*m2)
       * mix(.86,1.,smoothstep(.6,1.,c1)) * mix(1., mix(.80,1.,smoothstep(.55,1.,c2)), m2)
-      * mix(1., mix(.72,1.28,smoothstep(.3,.7,tone)) * mix(.85,1.15,smoothstep(.35,.65,thin)), wally) * (1.-.45*under) * (1.+.2*ledge) // bed colours only where beds crop out: on gentle ground they are contour lines
-      * (1.-.3*smoothstep(.56,.74,textureLod(uDetail, vec2((P.x+P.z)/27.+n1.b*.6, P.y/120.+n0.b), 1.5).b)*(1.-ledge)*wally);
+      * mix(1., mix(.72,1.28,smoothstep(.3,.7,tone)) * mix(.85,1.15,smoothstep(.35,.65,thin)), wally) * (1.-.45*under) * (1.+.2*ledge); // bed colours only where beds crop out: on gentle ground they are contour lines
     float amt = max(0., rocky*far_-.06)/.94; // starts from nothing where the branch does
-    alb *= mix(vec3(1.), stain*shade_, amt);
+    alb *= mix(1., shade_, amt);
     RG = (g1_*1.5 + g2_*1.3*m2 + vec3(0., under*.9 - ledge*1.3, 0.))*amt;
     bumpUp = normalize(F - RG).y - F.y;
     if (near > .03) { vec4 r3 = scan(P, w, 1.6, 1.); alb *= mix(1., clamp(r3.w,.4,1.7), .7*near*rocky); RG -= r3.xyz*.6*near*rocky; }
+  }
+  float cast_ = 0.;
+  float tall = steep*smoothstep(.74,.50,F.y)*smoothstep(420.,200.,dist);
+  if (tall > 0.) {
+    vec2 h = normalize(F.xz + 1e-4);
+    float wx = smoothstep(.3,.7, abs(h.x)/(abs(h.x)+abs(h.y))), facing = max(.3, dot(h, SUN.xz)/length(vec2(1.,SUN.y)));
+    vec4 a = wx > 0. ? ribs(P.zy, gX.zy, gY.zy, SUN.zy/facing) : vec4(0.), b = wx < 1. ? ribs(P.xy+17., gX.xy, gY.xy, SUN.xy/facing) : vec4(0.);
+    vec3 lean_ = vec3(b.x*(1.-wx), a.y*wx + b.y*(1.-wx), a.x*wx);
+    RG += lean_*.9*tall;
+    float out_ = a.z*wx + b.z*(1.-wx);
+    alb *= mix(1., mix(.82,1.14,smoothstep(.2,.8,out_)), tall);
+    cast_ = (a.w*wx + b.w*(1.-wx))*tall;
   }
   // autumn: grass has gone tawny up high
   float alt = P.y + 260.*(n0.b-.5) + 70.*(n1.b-.5);
@@ -377,7 +431,7 @@ void main(){
   float lit = clamp(lum/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
   float lean = dot(N.xz, normalize(vec2(1.,-.35)));
   // a sheer wall is one or two samples wide on the map, so a sample can call it flat: what is drawn there knows better
-  float face = abs(normalize(cross(gX, gY)).y);
+  float face = drawn.y;
   float hold = min(F.y, mix(face + .06, 1., smoothstep(300.,700.,dist))) + (ledge*.34*smoothstep(.44,.60,n2.b) + clamp(bumpUp,-.4,.4)*.22 + (blockH-.5)*.16)*rocky - .06*lean - .34*abs(lit) + .10*lit + .30*(n1.b-.5) + .22*(n2.b-.5) + .20*(1.-r0.w)*bare + .20*(1.-r1.w)*bare*wide + .16*(1.-r2.w)*mid + .12*(1.-g0.w)*mid;
   hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.45,.75,F.y); // rime over the lip, not on the flanks below it
   float edge = mix(1.04, .70, line);
@@ -390,16 +444,16 @@ void main(){
   // wind works the snow into long drifts and sharp little ridges lying across it
   vec2 dr = texture(uDetail, vec2(P.x*.92+P.z*.39, P.z*.92-P.x*.39)*vec2(.023,.11) + n1.b*.05, 1.6).rg - .5;
   vec2 dg = vec2(dr.x*.45*.92 - dr.y*1.2*.39, dr.x*.45*.39 + dr.y*1.2*.92);
-  G = mix(G + RG*(1.-snow), s0.xyz*.55*mid + s1.xyz*.5*near + vec3(dg.x,0.,dg.y)*wide*.7 + vec3(rip-.5,0.,(rip-.5)*1.6)*.3*wide + RG*.18, snow);
+  G = mix(G - RG*(1.-snow), s0.xyz*.55*mid + s1.xyz*.5*near + vec3(dg.x,0.,dg.y)*wide*.7 + vec3(rip-.5,0.,(rip-.5)*1.6)*.3*wide - RG*.18, snow);
   // on rock the light follows the true slope, not the softened one
-  vec3 B = normalize(mix(N, F, .8*steep*smoothstep(700.,250.,dist)*(1.-snow*.7)));
+  vec3 B = normalize(mix(N, lit_, .8*steep*smoothstep(700.,250.,dist)*(1.-snow*.7)));
   G -= B*dot(G,B);
   vec3 n = normalize(B + G);
 
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
   float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
   sun *= 1.-.85*shade*smoothstep(.45,.7,n.y); ao *= 1.-.35*shade;
-  sun *= cloudShade(P);
+  sun *= cloudShade(P)*(1.-.6*cast_*(1.-snow));
   ao *= mix(1., clamp(.55+.45*r1.w,.5,1.05), bare*wide*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
