@@ -20,7 +20,7 @@ Open the printed address in a desktop browser with WebGL2 and choose **Fly it yo
 | Key | Flying | Film |
 |---|---|---|
 | Space | jump, then open the parachute | play / pause |
-| A, D | turn | |
+| A, D | turn; tap to steer finely, hold for a full bank | |
 | W | dive; under the parachute, speed up | |
 | S | pull up; under the parachute, brake and flare | |
 | C | camera: helmet, chase, free (drag and scroll) | camera: film, chase, helmet, orbit |
@@ -42,7 +42,7 @@ Arrow keys work too. The camera you pick on the title screen is remembered. Some
 - **Body pitch** has inertia and is only as controllable as the airflow allows.
 - **The parachute** opens over about four seconds, then flies as a ram-air wing with brakes and a landing flare.
 
-In the film a small autopilot plays the pilot. It chooses angle of attack and bank to follow the terrain; it never sets position or speed directly. When you fly, your keys give the same two commands to the same simulation, and they answer weakly until the suit has speed.
+In the film a small autopilot plays the pilot. It chooses angle of attack and bank to follow the terrain; it never sets position or speed directly. When you fly, your keys give the same two commands to the same simulation, and they answer weakly until the suit has speed. A short tap banks gently, holding the key banks all the way, and a hard turn loads the suit to about 1.5 g and costs speed.
 
 What is simplified: the pilot is a point mass with pitch and bank states, not a full six-degree-of-freedom body. Coefficients are tuned to believable published figures, not to wind tunnel data. The canopy's collapse on the ground is animated.
 
@@ -52,19 +52,21 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 
 - measured terrain: one height per metre along the flight, four metres across the 8 km around it, 32 m out to a 49 km horizon, drawn as nested grids
 - aerial photographs with their sunlight and shadows divided out, so the engine can light them again
-- cliffs, which a photograph from above cannot show, are covered with scanned rock tinted by the photograph
+- cliffs, which a photograph from above cannot show, carry bedded, jointed rock drawn per pixel over scanned stone, tinted by the photograph
 - fresh snow by altitude, slope and the ledges visible in the photograph
-- 176,000 spruces, standing where the photograph shows forest; the farm at the landing stands where it really is
+- about 183,000 trees of five kinds, standing where the photograph shows forest; the farm at the landing stands where it really is
+- 27 streams found from the heights and the photograph, with flow, foam and gravel banks
+- meadows with mown fields, seed heads and flowers
 - closed-form atmospheric scattering shared by sky and haze
 - the pilot is modelled as a volume: distance functions for body, harness, gloves, boots and helmet are turned into one 190,000-triangle mesh at load, then skinned on the GPU
 - wings are evaluated in the vertex shader from the joints: pressurised cells, seams, air inlets, flutter
 - cloth with fibre sheen and light passing through it, clear-coated helmet, reflective visor
-- small rock relief pushed into the terrain along its normal, plus scattered boulders on the flown line
+- broad rock relief pushed into the terrain along its normal, plus split boulders with snow caps on the flown line
 - a parachute shaped in the vertex shader: 22 cells with open mouths, ribs and seams, cascaded lines, a slider that rides down them, risers and a pilot chute, 68,000 triangles
 - sun shadows marched through the depth buffer, so every tree, boulder and ledge on screen casts one; they remove only the direct sunlight from a pixel
 - horizon-based ambient occlusion, tree and cloud shadows, and shafts of light marched through the valley haze
-- ray-marched volumetric clouds and instanced grass
-- 4x MSAA in HDR, per-object motion blur, depth of field, bloom and filmic grading
+- ray-marched volumetric clouds with several orders of scattering, high cirrus, and instanced grass
+- 4x MSAA in HDR with an edge-smoothing pass, exposure that closes towards the sun, per-object motion blur, depth of field, bloom and filmic grading
 - logarithmic depth, from the helmet to the horizon
 
 The film's flight is computed before the first frame, so `src/film/director.ts` can place cameras where the pilot is about to be, and time can be slowed or scrubbed freely.
@@ -85,11 +87,20 @@ The files in `public/world` are ready to use. To make them again from the origin
 ```bash
 uv run scripts/world/build.py <cache folder>
 uv run scripts/world/scans.py <cache folder>
+uv run scripts/world/river.py
 ```
 
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
 ## Versions
+
+**v0.5** (22 December 2026)
+- quicker controls: the suit rolls and pitches about twice as fast, levels out when you let go, and answers a tap with a gentle turn
+- suit loads up in turns; parachute turns and brakes faster
+- valley: flowing streams, five kinds of trees in autumn colour, meadows with flowers, a detailed farm
+- sky: structured clouds, cirrus, clearer air with ridges fading in layers, less yellow snow
+- rock: layered and jointed cliffs, split boulders, wind-shaped snow, a smooth snow lip at the exit
+- smoother edges and less flicker
 
 **v0.4** (22 December 2026)
 - fly it yourself: Space to jump and to open the parachute, WASD to fly and land
@@ -123,7 +134,8 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 **Next**
 - temporal anti-aliasing
 - sharper rock on the walls outside the flown strip
-- broadleaf trees and flowers in the valley
+- water that looks deep from close by
+- houses, fences and water that you can touch
 
 ## License
 

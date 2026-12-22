@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+## D-008: Kumanda hızlandı, film aynı kaldı (2026-12-22)
+**Karar**: Yatış ve burun tepkisi yaklaşık iki kat hızlı; kısa basış yarım, basılı tutma tam yatış. Ayarlar yalnız `input` verildiğinde geçerli, film otopilotu eski değerlerle uçar.
+**Gerekçe**: Kullanıcı "daha hassas ama gerçekçi" istedi. Dönüş hâlâ kuvvetlerden doğar ve dönüşte yük artar.
+**Etki**: Zaman geçmişi (TAA) hâlâ yok; kenarlar MSAA + tek karelik kenar geçişiyle yumuşar, titreşim deseni ekrana sabittir. Su, zemine serilmiş görsel şerittir, `heightAt` değişmez.
+
 ## D-007: Hem oyun hem film, aynı simülasyon (2026-12-22)
 **Karar**: `createSim` tek adım ilerler. Film otopilotla baştan koşar (`simulate`), oyuncu aynı çekirdeği tuşlarla uçurur (`src/play/player.ts`). D-001'in yerine geçer, D-003 yalnız film için geçerli.
 **Gerekçe**: Kullanıcı atlamayı, uçuşu ve paraşütü kendi yönetmek istedi.

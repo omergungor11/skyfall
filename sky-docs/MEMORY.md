@@ -14,3 +14,9 @@
 - Yarım çözünürlük geçişleri derinliği `texelFetch` ile okumalı; piksel kenarından okumak çizgi çizgi bozulma yapar.
 - Malzemeler alfa kanalına "bu pikselin ne kadarı doğrudan güneş" yazar (`sunShare`); ekran gölgesi yalnız o payı siler. Yeni malzeme eklerken alfayı 1 bırakma.
 - `perf` sonucu makine yüküne çok duyarlı: önce `uptime` bak, eski sürümle dönüşümlü ölç.
+- Harita düzleminden (xz) okunan gürültüyle dik duvarda desen bükme: aşağı uzar, zikzak olur. Duvar boyunca (x+z, y) oku.
+- Dik duvar haritada 1-2 örnek genişliktedir; "çevresi düz mü" sorusunu bake'ten değil çizilen yüzeyin normalinden (`cross(gX,gY)`) sor.
+- Birkaç hücreden ince mesh kabartması sivri piramitlere katlanır; ince ayrıntı fragment shader'a.
+- Katman deseni yumuşak eğimde kontur çizgisi gibi görünür, dikliğe bağla.
+- Bulut kapsaması yalnız `CLOUDCOVER` içinde değişir; bulut ve yerdeki gölgesi oradan okur.
+- `uTime`'ı yüzeyde değişen bir hızla çarpma, doku çizgi çizgi kayar.
