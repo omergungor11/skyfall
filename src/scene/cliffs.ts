@@ -1,0 +1,85 @@
+import type { Frustum, GL, Program, UniformValue } from "../gfx/gl";
+import { createProgram, use } from "../gfx/gl";
+import { DEPTH } from "../gfx/glsl";
+import { columns, STRIDE, UNIT } from "../world/cliff";
+import type { Chunk, Lay } from "../world/cliff";
+import type { Vec3 } from "../math/vec";
+
+/** Metres over which the fine surface settles onto the coarse one. */
+const [NEAR, FAR] = [70, 110];
+
+/** Carve every wall near the flight, off the main thread. */
+export const carveCliffs = (lay: Lay): Promise<Chunk[]> => {
+  const jobs = columns(lay);
+  const n = Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 2));
+  const run = (k: number) =>
+    new Promise<Chunk[]>((ok, no) => {
+      const w = new Worker(new URL("../world/cliff.worker.ts", import.meta.url), { type: "module" });
+      w.onmessage = (e: MessageEvent<Chunk[]>) => (ok(e.data), w.terminate());
+      w.onerror = (e) => no(new Error(e.message));
+      w.postMessage({ lay, jobs: jobs.filter((_, i) => i % n === k) });
+    });
+  return Promise.all(Array.from({ length: n }, (_, k) => run(k))).then((l) => l.flat());
+};
+
+/** The carved walls, drawn with the ground's own fragment shader in place of its grid. */
+export class Cliffs {
+  private list: { at: Vec3; lo: Vec3; hi: Vec3; vao: WebGLVertexArrayObject; fine: number; coarse: number }[];
+  private prog: Program;
+  bytes = 0;
+
+  constructor(private gl: GL, chunks: Chunk[], ground: string) {
+    this.prog = createProgram(gl, "cliffs", VS, "#define CARVED\n" + ground);
+    this.list = chunks.map((k) => {
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, k.v, gl.STATIC_DRAW);
+      for (const [loc, size, type, at] of [[0, 4, gl.SHORT, 0], [1, 4, gl.SHORT, 8], [2, 4, gl.BYTE, 16]] as const) {
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, type, loc === 2, STRIDE, at);
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, k.i, gl.STATIC_DRAW);
+      this.bytes += k.v.byteLength + k.i.byteLength;
+      return { at: k.at, lo: k.lo, hi: k.hi, vao, fine: k.fine, coarse: k.i.length - k.fine };
+    });
+    gl.bindVertexArray(null);
+  }
+
+  draw(frame: Record<string, UniformValue>, maps: Record<string, UniformValue>, cam: Vec3, see: Frustum) {
+    const gl = this.gl;
+    const seen = [];
+    for (const c of this.list) {
+      const lo = [c.lo[0] - cam[0], c.lo[1] - cam[1], c.lo[2] - cam[2]] as const;
+      const hi = [c.hi[0] - cam[0], c.hi[1] - cam[1], c.hi[2] - cam[2]] as const;
+      if (see(lo, hi)) seen.push({ c, d: Math.hypot(...lo.map((v, k) => Math.max(0, v, -hi[k]!))) });
+    }
+    if (!seen.length) return;
+    seen.sort((a, b) => a.d - b.d); // near first: they hide the rest
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    use(gl, this.prog, frame, maps);
+    const at = this.prog.uniforms.get("uAt")!.loc;
+    for (const { c, d } of seen) {
+      gl.uniform3f(at, c.at[0] - cam[0], c.at[1] - cam[1], c.at[2] - cam[2]);
+      gl.bindVertexArray(c.vao);
+      if (d < FAR) gl.drawElements(gl.TRIANGLES, c.fine, gl.UNSIGNED_SHORT, 0);
+      else gl.drawElements(gl.TRIANGLES, c.coarse, gl.UNSIGNED_SHORT, c.fine * 2);
+    }
+    gl.disable(gl.CULL_FACE);
+  }
+}
+
+const VS = `layout(location=0) in vec4 aP; layout(location=1) in vec4 aQ; layout(location=2) in vec4 aN;
+uniform vec3 uAt; uniform mat4 uVP; ${DEPTH}
+out vec3 vRel, vCarved; out vec2 vLight; out float vHole;
+vec3 oct(vec2 e){ vec3 n = vec3(e.x, 1.-abs(e.x)-abs(e.y), e.y); float t = max(-n.y, 0.); n.xz -= t*vec2(n.x < 0. ? -1. : 1., n.z < 0. ? -1. : 1.); return normalize(n); }
+vec2 two(float w){ int v = int(w) & 65535; return vec2(v & 255, v >> 8)/255.; }
+void main(){
+  vec3 p = aP.xyz/${UNIT}. + uAt, q = aQ.xyz/${UNIT}. + uAt;
+  // far off, every vertex has slid onto the coarse surface before that is drawn instead
+  float k = smoothstep(${NEAR}., ${FAR}., length(p));
+  vRel = mix(p, q, k); vCarved = mix(oct(aN.xy), oct(aN.zw), k); vLight = mix(two(aP.w), two(aQ.w), k); vHole = 1e3;
+  gl_Position = logz(uVP*vec4(vRel,1.));
+}`;

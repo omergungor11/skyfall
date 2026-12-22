@@ -18,6 +18,7 @@ import { Spray } from "../scene/spray";
 import type { Touch } from "../play/near";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
 import type { World } from "../world/load";
+import type { Lay } from "../world/cliff";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
@@ -68,7 +69,7 @@ export const viewProj = (c: Camera, aspect: number): { vp: Mat4; fwd: Vec3 } => 
 };
 
 export class Renderer {
-  private land: Land;
+  readonly land: Land;
   private hero: Hero;
   private trees: Trees;
   private rocks: Rocks;
@@ -115,10 +116,10 @@ export class Renderer {
   private terrain: Terrain;
   /** the flight on screen: the film's, or the player's */
   flight: Flight;
-  constructor(private gl: GL, world: World, flight: Flight, body: BodyMesh) {
+  constructor(private gl: GL, world: World, flight: Flight, body: BodyMesh, lay: Lay) {
     const terrain = (this.terrain = world.terrain);
     this.flight = flight;
-    this.land = new Land(gl, world);
+    this.land = new Land(gl, world, lay);
     this.hero = new Hero(gl, body);
     this.trees = new Trees(gl, world, flight);
     this.treeCount = this.trees.total;

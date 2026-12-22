@@ -11,6 +11,8 @@ import { Sound } from "./audio/sound";
 import type { BodyMesh } from "./scene/body";
 import { LIFE } from "./scene/spray";
 import { loadWorld } from "./world/load";
+import { survey } from "./world/cliff";
+import { carveCliffs } from "./scene/cliffs";
 import { heightAt, SEA } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
@@ -32,7 +34,10 @@ const start = async () => {
   const { terrain } = world;
   const flight = simulate(terrain);
   const director = new Director(flight, terrain);
-  const r = new Renderer(gl, world, flight, body);
+  const lay = survey(terrain, flight.samples.map((s) => s.p));
+  const cliffs = carveCliffs(lay);
+  const r = new Renderer(gl, world, flight, body, lay);
+  r.land.addCliffs(await cliffs);
   const player = new Player(terrain, r.crags.boxes);
   player.near.off = q.has("plain"); // for before-and-after pictures by script
   const floor = heightAt(terrain, 450, -308);
