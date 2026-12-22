@@ -468,7 +468,7 @@ void main(){
 #ifdef CARVED
   lies += .26*smoothstep(.22,.40,lies); // beds drawn round a slope that is no wall run like contour lines, and it looks molten: there it is broken slabs
 #endif
-  float hang = smoothstep(.62,.50, lies + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
+  float hang = smoothstep(.62,.50, lies + .10*(n1.b-.5)), sheer = smoothstep(.62,.50, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
   vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
   float bed = steep > 0. ? bedAt(P) : 0.;
   if (steep > 0.) {
@@ -535,10 +535,10 @@ void main(){
   float lit = clamp(fl/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
   float lean = dot(N.xz, normalize(vec2(1.,-.35)));
   float apart = smoothstep(.47,.61, n0.b*.55+n1.b*.45); // broken ground here, a clean field of snow there
-  float shelf = mix(mix(F.y, smooth_, .65), normalize(F - RG).y*.92 - ragged, hang);
-  float hold = shelf - .5*smoothstep(.50,.28,drawn.y)*smoothstep(600.,300.,dist)*(1.-hang) - .06*lean - .16*abs(lit) + .12*lit + .22*(n1.b-.5) + .16*(n0.b-.5) + .05*(n2.b-.5);
+  float shelf = mix(mix(F.y, smooth_, .65), normalize(F - RG).y*.92 - ragged, sheer);
+  float hold = shelf - .5*smoothstep(.50,.28,drawn.y)*smoothstep(600.,300.,dist)*(1.-sheer) - .06*lean - .16*abs(lit) + .12*lit + .22*(n1.b-.5) + .16*(n0.b-.5) + .05*(n2.b-.5);
   hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.55,.80,min(F.y,drawn.y)); // rime over the lip, not on the flanks below it
-  float deep = (hold - mix(1.04, .67, line))*mix(6.,3.,hang) - (slab-.42)*mix(.5,4.,apart)*bare*(1.-hang)*smoothstep(.95,.78,smooth_);
+  float deep = (hold - mix(1.04, .67, line))*mix(6.,3.,sheer) - (slab-.42)*mix(.5,4.,apart)*bare*(1.-sheer)*smoothstep(.95,.78,smooth_);
   deep = mix(deep - 1.2*forest, 1., white);
   float soft_ = min(1.4, fwidth(deep)*.7); float snow = smoothstep(-.05-soft_,.08+soft_,deep)*smoothstep(0.,.12,line); snow = max(snow, white);
   // the edge has a thickness: it rounds off towards the rock, and shades what lies behind it

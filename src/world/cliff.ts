@@ -370,10 +370,11 @@ export const carve = (l: Lay) => {
     let s = steep[k]! / 255;
     if (plain > 1 && deep[k]) {
       // only by a drop: under an open slope there would be a hollow below a crust, and the coarse mesh falls through it
-      const ahead = h[k + Math.round((nx[k]! / 127) * 5) + Math.round((nz[k]! / 127) * 5) * W]! - y;
+      const r = 5 / (Math.hypot(nx[k]!, nz[k]!) || 1);
+      const ahead = h[k + Math.round(nx[k]! * r) + Math.round(nz[k]! * r) * W]! - y;
       s += (deep[k]! / 255 - s) * smoothstep(1, 4, plain) * smoothstep(-2, -6, ahead);
     }
-    s *= smoothstep(0.4, 0.85, m); // as measured where the grid takes over, or there would be a step between the two
+    s *= smoothstep(0.42, 0.58, m); // as measured where the grid takes over, or there would be a step between the two
     // where the grid takes over it lies just above, then dives under
     plain += 0.05 - Math.max(0, 0.5 - m) * 1.6;
     let f = plain;
