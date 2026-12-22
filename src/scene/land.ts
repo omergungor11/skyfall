@@ -381,10 +381,12 @@ void main(){
   if (dist < 1500.) {
     vec2 f = textureLod(uBake, P.xz/SZ+.5, .6).xy;
     if (strip > 0.) f = mix(f, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8).xy, strip);
-    vec2 g = textureLod(uBake, P.xz/SZ+.5, 1.5).xy;
-    if (strip > 0.) g = mix(g, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4).xy, strip);
+    vec4 g = textureLod(uBake, P.xz/SZ+.5, 1.5);
+    if (strip > 0.) g = mix(g, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4), strip);
     float k = smoothstep(700.,1500.,dist);
-    F = normalize(mix(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y), N, k)); smooth_ = mix(sqrt(max(.01,1.-dot(g,g))), N.y, k);
+    F = normalize(mix(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y), N, k)); smooth_ = mix(sqrt(max(.01,1.-dot(g.xy,g.xy))), N.y, k);
+    // the same columns stand in the baked shadow of a wall as long dark bars
+    float c = smoothstep(.80,.62,smooth_)*(1.-k); sun = mix(sun, g.z, c); ao = mix(ao, g.w, c);
   }
   // at the crest and foot of a wall the map calls it half flat while what is drawn hangs: believe the drawing.
   // Only the steepness is taken from the triangle: which way the wall faces, and its light, stay smooth, or every facet shows
@@ -491,12 +493,13 @@ void main(){
   if (snow > 0.) {
     vec4 s0 = mid > .03 ? flatScan(P, gX, gY, 9., 4.) : vec4(0.,0.,0.,1.);
     float rip = texture(uDetail, vec2(P.x*.9+P.z*.42+P.y*.7, P.z*.9-P.x*.42+P.y*.5)*vec2(.035,.16) + n2.b*.12).b; // wind crust
+    float worked = mix(.35, 1.25, smoothstep(.40,.60, n1.b*.6+n0.b*.4)); // scoured here, a smooth pillow there
     // wind works the snow into long drifts and sharp little ridges lying across it
     vec2 dr = texture(uDetail, vec2(P.x*.92+P.z*.39, P.z*.92-P.x*.39)*vec2(.023,.11) + n1.b*.05, 1.6).rg - .5;
     vec2 dg = vec2(dr.x*.45*.92 - dr.y*1.2*.39, dr.x*.45*.39 + dr.y*1.2*.92);
-    vec3 sG = s0.xyz*.5*mid + vec3(dg.x,0.,dg.y)*wide*.7 + vec3(rip-.5,0.,(rip-.5)*1.6)*.3*wide - toDeep*.9*smoothstep(.75,.05,deep);
+    vec3 sG = s0.xyz*.5*mid + vec3(dg.x,0.,dg.y)*wide*1.5*worked + vec3(rip-.5,0.,(rip-.5)*1.6)*.55*wide*worked + vec3(n1.r-.5,0.,n1.g-.5)*-.55 - toDeep*.9*smoothstep(.75,.05,deep);
     if (near > .03) { vec4 s1 = flatScan(Q, qX, qY, 1.9, 4.); sG += vec3(s1.x*.79+s1.z*.61, 0., s1.z*.79-s1.x*.61)*.45*near; }
-    alb = mix(alb*mix(1.,.72,smoothstep(-.35,0.,deep)), vec3(.60,.64,.69)*mix(.90,1.04,clamp(n1.b*.5+rip*.5,0.,1.))*mix(1.,s0.w,.3*mid), snow);
+    alb = mix(alb*mix(1.,.72,smoothstep(-.35,0.,deep)), vec3(.585,.63,.69)*mix(.78,1.06,smoothstep(.25,.75, n1.b*.35+rip*.65))*mix(1.,s0.w,.3*mid), snow);
     G = mix(G - RG, sG, snow);
   } else G -= RG;
   cast_ = max(cast_, (1.-snow)*smoothstep(-.55,0.,deep)*smoothstep(.0,.35, dot(toDeep,SUN))*line);
