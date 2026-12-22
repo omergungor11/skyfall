@@ -308,9 +308,11 @@ void main(){
       `in vec3 vRel, vL, vTint, vGround; in float vSun, vAo, vH, vUp, vSize; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
   float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(cross(dFdx(vRel),dFdy(vRel))); if (dot(N,V) < 0.) N = -N;
-  vec3 P = vRel+uCam, w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z; vec3 q = vL/max(1.2, vSize*1.9) + P/37.;
+  vec3 P = vRel+uCam, w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z; vec3 q = vL/1.15 + P/37.;
   vec4 x = texture(uRock,q.zy), y = texture(uRock,q.xz), z = texture(uRock,q.xy); vec4 r = x*w.x+y*w.y+z*w.z;
-  vec3 G = vec3(0.,x.y-.5,x.x-.5)*w.x + vec3(y.x-.5,0.,y.y-.5)*w.y + vec3(z.x-.5,z.y-.5,0.)*w.z; vec3 n = normalize(N - 1.3*G*exp(-dist/90.));
+  vec3 G = vec3(0.,x.y-.5,x.x-.5)*w.x + vec3(y.x-.5,0.,y.y-.5)*w.y + vec3(z.x-.5,z.y-.5,0.)*w.z; /* the grain again at the size of a hand, near by */
+  vec3 H = texture(uRock, (q.xz + q.y*.7)*4.3).rgb - .5;
+  vec3 n = normalize(N - 1.3*G*exp(-dist/90.) - vec3(H.x, 0., H.y)*1.1*exp(-dist/30.));
   vec3 fine = texture(uDetail, P.xz/2.3 + P.y*.31).rgb - .5;
   // the same grey limestone as the walls they broke from
   vec3 alb = vTint*vec3(.202,.197,.184)*mix(.6,1.35,smoothstep(.2,.85,r.b))*mix(.55,1.,smoothstep(.55,1.,r.a))*(1.+.5*fine.z*exp(-dist/60.));

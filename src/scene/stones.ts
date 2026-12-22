@@ -28,13 +28,18 @@ export interface Stone {
 /** Unit boulder: a broken block, a sphere cleaved flat by random planes, a few of them deep. Three floats a corner. */
 export const boulder = (seed: number, detail: number): Float32Array => {
   const r = rng(seed);
-  const cuts = Array.from({ length: 17 }, (_, i) => ({ n: norm([r() - 0.5, r() - 0.5, r() - 0.5]), d: i < 5 ? 0.34 + 0.2 * r() : 0.55 + 0.35 * r() }));
+  const cut = (_: unknown, i: number) => ({ n: norm([r() - 0.5, r() - 0.5, r() - 0.5]), d: i < 5 ? 0.34 + 0.2 * r() : i < 17 ? 0.55 + 0.35 * r() : 0.74 + 0.2 * r() });
+  const cuts = Array.from({ length: 17 }, cut);
   const sq: Vec3 = [1.15, 0.55 + 0.35 * r(), 0.65 + 0.45 * r()];
+  // and many shallow ones, on their own draws, which break the broad faces up
+  cuts.push(...Array.from({ length: 22 }, (_, i) => cut(_, i + 17)));
   const f = (v: Vec3): Vec3 => {
     let p = norm(v);
     for (const c of cuts) {
       const d = p[0] * c.n[0] + p[1] * c.n[1] + p[2] * c.n[2];
-      if (d > c.d) p = sub(p, scale(c.n, d - c.d));
+      // the edge of a cut is worn round
+      const over = d - c.d + 0.05;
+      if (over > 0) p = sub(p, scale(c.n, over < 0.1 ? (over * over) / 0.2 : over - 0.05));
     }
     p = scale(p, 1.1 + 0.16 * noise2(p[0] * 2.3 + seed, p[1] * 2.3 + p[2] * 1.7) + 0.09 * noise2(p[0] * 6 - seed, p[2] * 6 + p[1] * 5));
     return [p[0] * sq[0], p[1] * sq[1], p[2] * sq[2]];
@@ -89,18 +94,23 @@ export const placeStones = (t: Terrain, f: Flight): Stone[] => {
     const a = rand() * 6.283, d = 14 + 260 * Math.sqrt(rand());
     put(land[0] + Math.cos(a) * d, land[2] + Math.sin(a) * d, 0.12 / Math.pow(1 - rand() * 0.99, 0.5), 0.8, rand);
   }
-  // fields of larger blocks on the open slopes beside the line, on their own draws so that the rest stay where they were
+  // clusters of larger blocks beside the line, one big one with its pieces round it, on their own draws so that the rest
+  // stay where they were. Never nearer the low line than a few metres: no wall across it
   const more = rng(29);
   const clear = keepOut(t, f);
-  for (let i = 0; i < 230; i++) {
+  for (let i = 0; i < 170; i++) {
     const s = 450 + 1900 * more();
-    const off = (more() < 0.5 ? -1 : 1) * (4 + 42 * more() ** 1.4);
+    const off = (more() < 0.5 ? -1 : 1) * (6 + 32 * more() ** 1.3);
     const [x, z] = [EDGE_X + s, couloir(s) + off];
-    for (let n = 2 + Math.floor(6 * more()); n > 0; n--) {
-      const [px, pz, size] = [x + 14 * (more() - 0.5), z + 9 * (more() - 0.5), 0.62 + 0.85 * more() ** 2];
+    for (let n = 4 + Math.floor(5 * more()), lead = true; n > 0; n--, lead = false) {
+      const a = more() * 6.283;
+      const d = lead ? 0 : 1.4 + 3.2 * more();
+      const [px, pz] = [x + Math.cos(a) * d * 1.6, z + Math.sin(a) * d * 0.8];
+      const size = lead ? 0.85 + 0.45 * more() : 0.28 + 0.5 * more() ** 2;
+      if (Math.abs(pz - couloir(Math.max(0, px - EDGE_X))) < 4) continue;
       // not on the film's flight nor before its cameras
       const y = heightAt(t, px, pz);
-      if ([-2, 0, 2].some((d) => clear(px + d * size, y + size, pz) || clear(px, y + size, pz + d * size))) continue;
+      if ([-2, 0, 2].some((e) => clear(px + e * size, y + size, pz) || clear(px, y + size, pz + e * size))) continue;
       put(px, pz, size, 0.7, more);
     }
   }
