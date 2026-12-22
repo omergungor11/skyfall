@@ -377,17 +377,20 @@ void main(){
   float cliff = smoothstep(.72,.45,N.y)*(1.-strip*.6);
   if (cliff > 0. && farMix(P.xz) <= 0.) { vec4 c = textureLod(uBake, P.xz/SZ+.5, 2.6); N = normalize(mix(N, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); }
   // which way the ground lies, over a few metres: single samples of the map would turn the pattern at every step and melt the rock
-  vec3 F = N;
+  vec3 F = N; float smooth_ = N.y; // smooth_: over ten metres or so, which is what snow levels out to
   if (dist < 1500.) {
     vec2 f = textureLod(uBake, P.xz/SZ+.5, .6).xy;
     if (strip > 0.) f = mix(f, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8).xy, strip);
-    F = normalize(mix(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y), N, smoothstep(700.,1500.,dist)));
+    vec2 g = textureLod(uBake, P.xz/SZ+.5, 1.5).xy;
+    if (strip > 0.) g = mix(g, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4).xy, strip);
+    float k = smoothstep(700.,1500.,dist);
+    F = normalize(mix(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y), N, k)); smooth_ = mix(sqrt(max(.01,1.-dot(g,g))), N.y, k);
   }
   // at the crest and foot of a wall the map calls it half flat while what is drawn hangs: believe the drawing.
   // Only the steepness is taken from the triangle: which way the wall faces, and its light, stay smooth, or every facet shows
   vec3 drawn = normalize(cross(gX, gY)); if (drawn.y < 0.) drawn = -drawn;
   vec3 lit_ = F;
-  float upright = mix(F.y, drawn.y, smoothstep(.72,.45,drawn.y)*smoothstep(.05,.30,F.y-drawn.y)*smoothstep(600.,300.,dist)); // further off, the photograph's snow and gullies say more than one facet
+  float upright = mix(F.y, drawn.y, smoothstep(.56,.34,drawn.y)*smoothstep(.10,.32,F.y-drawn.y)*smoothstep(600.,300.,dist)); // further off, the photograph's snow and gullies say more than one facet
   F = vec3(normalize(F.xz + drawn.xz*.15 + 1e-4)*sqrt(max(0.,1.-upright*upright)), upright).xzy;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
   // a second, rotated reading at an odd scale hides the tile
@@ -405,7 +408,9 @@ void main(){
   float leaf = smoothstep(1.02,1.3, open.g/max(.01,max(open.r,open.b))); open = mix(open, dot(open,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), leaf*.55);
   float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
   float forest = green*smoothstep(.085,.045,lum);
-  float white = smoothstep(.38,.60,lum)*smoothstep(.35,.12,(max(flat_.r,flat_.b)-min(flat_.r,flat_.b))/max(.05,lum))*(1.-steep)*mix(smoothstep(.2,.5,drawn.y), 1., smoothstep(300.,700.,dist));
+  // snow lies in fields metres across, not in single pixels of the photograph
+  vec3 field = dist < 900. ? photo(P.xz, 3.2*smoothstep(900.,250.,dist)) : flat_; float fl = dot(field, vec3(.3,.55,.15));
+  float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep);
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
   float bare = max(steep, (1.-green)*.75);
 
@@ -460,12 +465,13 @@ void main(){
 
   // fresh snow, as a depth: it fills what lies flat, thins out downhill, and rock stands through where the slope or a block rises above it
   float line = smoothstep(1050., 2050., alt);
-  float lit = clamp(lum/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
+  float lit = clamp(fl/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
   float lean = dot(N.xz, normalize(vec2(1.,-.35)));
-  float shelf = mix(F.y, normalize(F - RG).y*.92 - ragged, hang);
-  float hold = shelf - .06*lean - .30*abs(lit) + .10*lit + .34*(n1.b-.5) + .20*(n0.b-.5) + .07*(n2.b-.5);
+  float apart = smoothstep(.47,.61, n0.b*.55+n1.b*.45); // broken ground here, a clean field of snow there
+  float shelf = mix(mix(F.y, smooth_, .65), normalize(F - RG).y*.92 - ragged, hang);
+  float hold = shelf - .06*lean - .16*abs(lit) + .12*lit + .22*(n1.b-.5) + .16*(n0.b-.5) + .05*(n2.b-.5);
   hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.55,.80,min(F.y,drawn.y)); // rime over the lip, not on the flanks below it
-  float deep = (hold - mix(1.04, .70, line))*mix(6.,3.,hang) - (slab-.45)*2.4*bare*(1.-hang)*smoothstep(.92,.76,F.y);
+  float deep = (hold - mix(1.04, .67, line))*mix(6.,3.,hang) - (slab-.42)*mix(.5,4.,apart)*bare*(1.-hang)*smoothstep(.95,.78,smooth_);
   deep = mix(deep - 1.2*forest, 1., white);
   float soft_ = min(.5, fwidth(deep)*.6); float snow = smoothstep(-.05-soft_,.08+soft_,deep)*smoothstep(0.,.12,line); snow = max(snow, white);
   // the edge has a thickness: it rounds off towards the rock, and shades what lies behind it
