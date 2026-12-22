@@ -11,15 +11,21 @@ const [NEAR, FAR] = [110, 160];
 /** Carve every wall near the flight, off the main thread. */
 export const carveCliffs = (lay: Lay): Promise<Chunk[]> => {
   const jobs = columns(lay);
-  const n = Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 2));
-  const run = (k: number) =>
-    new Promise<Chunk[]>((ok, no) => {
+  const out: Chunk[][] = [];
+  let next = 0;
+  // each worker takes the next column when it is done with the last, so slow cores hold nobody up
+  const run = () =>
+    new Promise<void>((ok, no) => {
       const w = new Worker(new URL("../world/cliff.worker.ts", import.meta.url), { type: "module" });
-      w.onmessage = (e: MessageEvent<Chunk[]>) => (ok(e.data), w.terminate());
+      let k = -1;
+      const more = () => (next < jobs.length ? w.postMessage(jobs[(k = next++)]) : (w.terminate(), ok()));
+      w.onmessage = (e: MessageEvent<Chunk[]>) => ((out[k] = e.data), more());
       w.onerror = (e) => no(new Error(e.message));
-      w.postMessage({ lay, jobs: jobs.filter((_, i) => i % n === k) });
+      w.postMessage(lay);
+      more();
     });
-  return Promise.all(Array.from({ length: n }, (_, k) => run(k))).then((l) => l.flat());
+  const n = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 2));
+  return Promise.all(Array.from({ length: n }, run)).then(() => out.flat());
 };
 
 /** The carved walls, drawn with the ground's own fragment shader in place of its grid. */
@@ -64,7 +70,7 @@ export class Cliffs {
     for (const { c, d } of seen) {
       gl.uniform3f(at, c.at[0] - cam[0], c.at[1] - cam[1], c.at[2] - cam[2]);
       gl.bindVertexArray(c.vao);
-      if (d < FAR) gl.drawElements(gl.TRIANGLES, c.fine, gl.UNSIGNED_SHORT, 0);
+      if (d < FAR && c.fine) gl.drawElements(gl.TRIANGLES, c.fine, gl.UNSIGNED_SHORT, 0);
       else gl.drawElements(gl.TRIANGLES, c.coarse, gl.UNSIGNED_SHORT, c.fine * 2);
     }
     gl.disable(gl.CULL_FACE);

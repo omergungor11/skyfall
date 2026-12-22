@@ -12,6 +12,8 @@ import type { Vec3 } from "../math/vec";
 // ever taken away from it, bar a few decimetres.
 
 const [W, D] = [STRIP.w, STRIP.d];
+/** Metres from the flight line where the fine surface has given way to the coarse one for good. */
+const COARSE = [50, 70] as const;
 /** Metres from the flight within which walls are carved. */
 export const REACH = 120;
 /** Edge of a chunk in cells of one metre; even, so that the coarse level's 2x2x2 cells never straddle one. */
@@ -35,7 +37,8 @@ export interface Lay {
   nz: Int8Array;
   /** 0 grid only .. 255 carved rock only; the grid is dropped above half */
   mask: Uint8Array;
-  exit: Vec3;
+  /** metres to the flight line on the map, every eight metres */
+  aside: Float32Array;
 }
 
 /** Separable triangle-ish blur: two box passes of 2r+1. */
@@ -74,17 +77,22 @@ export const survey = (t: Terrain, path: readonly Vec3[]): Lay => {
   // how far the flight is, on a coarse grid
   const G = 8;
   const [gw, gd] = [Math.ceil(W / G), Math.ceil(D / G)];
-  const far = new Float32Array(gw * gd).fill(1e9);
+  const far = new Float32Array(gw * gd);
+  const aside = new Float32Array(gw * gd);
   for (let j = 0; j < gd; j++)
     for (let i = 0; i < gw; i++) {
       const [x, z] = [STRIP.x + (i + 0.5) * G, STRIP.z + (j + 0.5) * G];
       const y = h[Math.min(D - 1, j * G + 4) * W + Math.min(W - 1, i * G + 4)]!;
       let m = 1e9;
+      let a = 1e9;
       for (let k = 0; k < path.length; k += 24) {
         const p = path[k]!;
         const dy = p[1] - y;
-        m = Math.min(m, (p[0] - x) ** 2 + (p[2] - z) ** 2 + dy * dy * 0.25);
+        const flat = (p[0] - x) ** 2 + (p[2] - z) ** 2;
+        if (flat < a) a = flat;
+        if (flat + dy * dy * 0.25 < m) m = flat + dy * dy * 0.25;
       }
+      aside[j * gw + i] = Math.sqrt(a);
       far[j * gw + i] = Math.sqrt(m);
     }
   // steepness, spread a little so that the lip above and the foot below a wall belong to it
@@ -95,7 +103,7 @@ export const survey = (t: Terrain, path: readonly Vec3[]): Lay => {
       if (far[(j >> 3) * gw + (i >> 3)]! > REACH + 40) continue;
       const a = Math.max(Math.abs(h[k + 1]! - h[k]!), Math.abs(h[k]! - h[k - 1]!));
       const b = Math.max(Math.abs(h[k + W]! - h[k]!), Math.abs(h[k]! - h[k - W]!));
-      g[k] = smoothstep(0.9, 1.9, Math.hypot(a, b));
+      g[k] = smoothstep(1.15, 2.1, Math.hypot(a, b));
     }
   const wide_ = blur(g, 1);
   const steep = new Uint8Array(n);
@@ -103,19 +111,18 @@ export const survey = (t: Terrain, path: readonly Vec3[]): Lay => {
   for (let k = 0; k < n; k++) {
     if (!wide_[k]) continue;
     steep[k] = 255 * smoothstep(0.12, 0.6, wide_[k]!);
-    want[k] = wide_[k]! > 0.12 ? 1 : 0;
+    const [i, j] = [k % W, (k / W) | 0];
+    want[k] = wide_[k]! > 0.12 && i > 40 && j > 40 && i < W - 41 && j < D - 41 && far[((j / G) | 0) * gw + ((i / G) | 0)]! < REACH ? 1 : 0;
   }
   // the carved part reaches a few metres past every wall, onto ground gentle enough for both drawings to agree
   const spread = blur(want, 3);
   const mask = new Uint8Array(n);
   const deep = new Uint8Array(n);
   for (let k = 0; k < n; k++) if (spread[k]) deep[k] = 255 * smoothstep(0.02, 0.2, spread[k]!);
-  for (let j = 32; j < D - 32; j++)
-    for (let i = 32; i < W - 32; i++) {
-      const k = j * W + i;
-      if (!spread[k]) continue;
-      mask[k] = 255 * Math.min(smoothstep(0, 0.16, spread[k]!), smoothstep(REACH + 12, REACH - 12, far[(j >> 3) * gw + (i >> 3)]!));
-    }
+  for (let k = 0; k < n; k++) {
+    if (!spread[k]) continue;
+    mask[k] = Math.max(1, 255 * smoothstep(0, 0.22, spread[k]!)); // from 1 up it is meshed: the two overlap for some metres
+  }
   const soft = blur(h, 3);
   const nx = new Int8Array(n);
   const nz = new Int8Array(n);
@@ -132,7 +139,7 @@ export const survey = (t: Terrain, path: readonly Vec3[]): Lay => {
     }
   const wide = new Float32Array(1024 * 1024);
   for (let j = 0; j < 1024; j++) for (let i = 0; i < 1024; i++) wide[j * 1024 + i] = t.h[j * 2 * t.n + i * 2]!;
-  return { h, wide, steep, deep, nx, nz, mask, exit: t.exit };
+  return { h, wide, steep, deep, nx, nz, mask, aside };
 };
 
 const hash = (a: number, b: number, c: number) => {
@@ -250,6 +257,8 @@ export const carve = (l: Lay) => {
     }
     return sum * 1.8;
   };
+  /** is there air on both sides, `d` samples away? */
+  const open = (k: number, d: number, y: number) => smoothstep(0, 3, y - Math.max(h[k - d]!, h[k + d]!));
   /** at sample (i, j), or off it by less than one when `plain` was read between samples */
   const read = (k: number, u: number, v: number, y: number, plain: number, column: number): number => {
     const m = mask[k]! / 255;
@@ -260,7 +269,7 @@ export const carve = (l: Lay) => {
     plain += 0.05 - Math.max(0, 0.5 - m) * 1.6;
     let f = plain;
     if (s > 0) {
-      const [ax, az] = [nx[k]! / 127, nz[k]! / 127];
+      const ax = nx[k]! / 127, az = nz[k]! / 127;
       // a thin fin is not carved through from both sides, and a crest keeps its line
       const behind = h[k - Math.round(ax * 8) - Math.round(az * 8) * W]! - y;
       const own = smoothstep(0.2, 0.8, m) * s * (0.3 + 0.7 * smoothstep(-4, 2.5, behind));
@@ -270,6 +279,11 @@ export const carve = (l: Lay) => {
         const c = setback(u + STRIP.x + 0.5, y, v + STRIP.z + 0.5, column) * own;
         g = soft(u + ax * c, v + az * c, y);
       }
+      if (plain > 0 && g < L) {
+        // a fin only a few samples wide is air to the soft reading: there the measured rock stays, less its outer column
+        const thin = Math.max(open(k, 6, y), open(k, 6 * W, y), open(k, 4 * W + 4, y), open(k, 4 * W - 4, y));
+        if (thin > 0) g = Math.max(g, Math.min(h[k]!, h[k - 1]!, h[k + 1]!, h[k - W]!, h[k + W]!) - y + 0.2 - 6 * (1 - thin));
+      }
       f = s < 1 ? (plain > L ? L : plain < -L ? -L : plain) * (1 - s) + g * s : g;
     }
     return f > L ? L : f < -L ? -L : f;
@@ -277,10 +291,10 @@ export const carve = (l: Lay) => {
   const any = (x: number, y: number, z: number): number => {
     const u = x - STRIP.x - 0.5;
     const v = z - STRIP.z - 0.5;
-    const [i, j, a, b] = [Math.round(u), Math.round(v), Math.floor(u), Math.floor(v)];
+    const i = Math.round(u), j = Math.round(v), a = Math.floor(u), b = Math.floor(v);
     if (i < 14 || j < 14 || i > W - 15 || j > D - 15) return -L;
     const q = b * W + a;
-    const [fx, fz] = [u - a, v - b];
+    const fx = u - a, fz = v - b;
     return read(j * W + i, u, v, y, (h[q]! * (1 - fx) + h[q + 1]! * fx) * (1 - fz) + (h[q + W]! * (1 - fx) + h[q + W + 1]! * fx) * fz - y, -1);
   };
   return { any, at: (i: number, j: number, y: number, column: number) => read(j * W + i, i, j, y, h[j * W + i]! - y, column) };
@@ -294,7 +308,7 @@ export interface Chunk {
   hi: Vec3;
   /** per vertex 20 bytes: position, light; position and light one level coarser; both normals */
   v: ArrayBuffer;
-  /** triangles, fine then coarse */
+  /** triangles, fine (none away from the flight line) then coarse */
   i: Uint16Array;
   fine: number;
 }
@@ -309,7 +323,7 @@ export const columns = (l: Lay): [number, number][] => {
     for (let a = 0; a * N < W; a++) {
       let any = false;
       for (let j = c * N; j < Math.min(D, (c + 1) * N) && !any; j++)
-        for (let i = a * N; i < Math.min(W, (a + 1) * N) && !any; i++) any = l.mask[j * W + i]! > 25;
+        for (let i = a * N; i < Math.min(W, (a + 1) * N) && !any; i++) any = l.mask[j * W + i]! > 0;
       if (any) out.push([a, c]);
     }
   return out;
@@ -356,16 +370,16 @@ const window_ = (l: Lay, i0: number, j0: number) => {
 export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
   const F = carve(l);
   const { mask, deep, h } = l;
-  const [i0, j0] = [a * N - 2, c * N - 2];
+  const i0 = a * N - 2, j0 = c * N - 2;
   const win = window_(l, i0, j0);
   // rock below lo and air above hi, column by column, without asking
   const lo = new Float32Array(S * S).fill(NaN);
   const hi = new Float32Array(S * S);
-  let [bottom, top] = [1e9, -1e9];
+  let bottom = 1e9, top = -1e9;
   for (let q = 0; q < S; q++)
     for (let p = 0; p < S; p++) {
-      const [i, j] = [i0 + p, j0 + q];
-      if (i < 14 || j < 14 || i > W - 15 || j > D - 15 || mask[j * W + i]! < 10) continue;
+      const i = i0 + p, j = j0 + q;
+      if (i < 14 || j < 14 || i > W - 15 || j > D - 15 || !mask[j * W + i]) continue;
       const k = j * W + i;
       const g = q * S + p;
       lo[g] = h[k]! - 1 - L;
@@ -373,7 +387,7 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
       if (deep[k]) {
         // the reading is moved out by up to four metres
         const e = (q + PAD) * E_ + p + PAD;
-        const [x, z] = [l.nx[k]! / 127, l.nz[k]! / 127];
+        const x = l.nx[k]! / 127, z = l.nz[k]! / 127;
         hi[g] = Math.max(hi[g]!, win.hi[e]! + T, win.hi[e + Math.round(5 * x) + Math.round(5 * z) * E_]! + T);
         for (let d = 0; d <= 5; d += 2.5) lo[g] = Math.min(lo[g]!, win.lo[e + Math.round(d * x) + Math.round(d * z) * E_]! - T);
       }
@@ -399,11 +413,11 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
       for (let q = 0; q < B; q++)
         for (let p = 0; p < B; p++) {
           const k = at(2 * p, 2 * q, 2 * r);
-          let [some, none] = [false, false];
+          let some = false, none = false;
           for (let v = 0; v < 8; v++) {
             const x = f[k + (v & 1 ? 2 : 0) + (v & 2 ? 2 * S : 0) + (v & 4 ? 2 * S * S : 0)]!;
-            if (x > -L * 0.97) some = true;
-            if (x < L * 0.97) none = true;
+            if (x > -L) some = true;
+            if (x < L) none = true;
           }
           if (some && none) {
             live.push(k);
@@ -420,7 +434,7 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
     for (const k of live) whole[k] = 1;
     for (let e = 0; e < live.length; e++) {
       const o = live[e]!;
-      const [p, q, r] = [o % S, ((o / S) | 0) % S, (o / (S * S)) | 0];
+      const p = o % S, q = ((o / S) | 0) % S, r = (o / (S * S)) | 0;
       for (const [d, along, u, v] of [[1, p, S, S * S], [S, q, 1, S * S], [S * S, r, 1, S]] as const)
         for (const side of [0, 1]) {
           if (side ? along + 4 > S - 1 : along < 2) continue;
@@ -444,13 +458,13 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
     for (const o of live)
       for (let w = 0; w < 8; w++) {
         const k = o + (w & 1) + (w & 2 ? S : 0) + (w & 4 ? S * S : 0);
-        const [g0, g1, g2, g3] = [f[k]!, f[k + 1]!, f[k + S]!, f[k + S + 1]!];
+        const g0 = f[k]!, g1 = f[k + 1]!, g2 = f[k + S]!, g3 = f[k + S + 1]!;
         const u = k + S * S;
-        const [g4, g5, g6, g7] = [f[u]!, f[u + 1]!, f[u + S]!, f[u + S + 1]!];
+        const g4 = f[u]!, g5 = f[u + 1]!, g6 = f[u + S]!, g7 = f[u + S + 1]!;
         const up = +(g0 > 0) + +(g1 > 0) + +(g2 > 0) + +(g3 > 0) + +(g4 > 0) + +(g5 > 0) + +(g6 > 0) + +(g7 > 0);
         const all = g0 + g1 + g2 + g3 + g4 + g5 + g6 + g7;
         if (up === 0 || up === 8 || all !== all || n >= MOST) continue;
-        let [x, y, z, m] = [0, 0, 0, 0];
+        let x = 0, y = 0, z = 0, m = 0;
         if (g0 > 0 !== g1 > 0) (x += g0 / (g0 - g1)), m++;
         if (g2 > 0 !== g3 > 0) (x += g2 / (g2 - g3)), z++, m++;
         if (g4 > 0 !== g5 > 0) (x += g4 / (g4 - g5)), y++, m++;
@@ -483,8 +497,8 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
     let t = 0;
     const far2 = (m: number, k: number) => (pos[m * 3]! - pos[k * 3]!) ** 2 + (pos[m * 3 + 1]! - pos[k * 3 + 1]!) ** 2 + (pos[m * 3 + 2]! - pos[k * 3 + 2]!) ** 2;
     const quad = (k: number, da: number, db: number, flip: boolean) => {
-      const [A, C] = [id[k - da - db]!, id[k]!];
-      let [P, Q] = [id[k - db]!, id[k - da]!];
+      const A = id[k - da - db]!, C = id[k]!;
+      let P = id[k - db]!, Q = id[k - da]!;
       if (A < 0 || P < 0 || C < 0 || Q < 0 || t > MOST * 9 - 6) return;
       if (flip) [P, Q] = [Q, P];
       // split along the shorter diagonal: ledges keep their edges
@@ -499,7 +513,7 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
         if (s !== s || p < 2 || p >= N + 2 || k < 2 * S * S || k >= (N + 2) * S * S) continue;
         const q = ((k / S) | 0) % S;
         if (q < 2 || q >= N + 2) continue;
-        const [x, z, y] = [f[k + 1]!, f[k + S]!, f[k + S * S]!];
+        const x = f[k + 1]!, z = f[k + S]!, y = f[k + S * S]!;
         if (x === x && s > 0 !== x > 0) quad(k, S, S * S, s > 0);
         if (z === z && s > 0 !== z > 0) quad(k, S * S, 1, s > 0);
         if (y === y && s > 0 !== y > 0) quad(k, 1, S, s > 0);
@@ -515,14 +529,14 @@ const [SX, SZ_] = [SUN[0] / Math.hypot(SUN[0], SUN[2]), SUN[2] / Math.hypot(SUN[
 const sunAt = (l: Lay, x: number, y: number, z: number): number => {
   let sh = 1;
   for (let t = 7; t < 2500 && sh > 0; t += Math.max(2, t * 0.08)) {
-    const [px, pz] = [x + SX * t, z + SZ_ * t];
+    const px = x + SX * t, pz = z + SZ_ * t;
     const y1 = y + t * TAN;
     if (y1 > 3500) break;
-    const [i, j] = [Math.round(px - STRIP.x - 0.5), Math.round(pz - STRIP.z - 0.5)];
+    const i = Math.round(px - STRIP.x - 0.5), j = Math.round(pz - STRIP.z - 0.5);
     let g: number;
     if (i >= 0 && j >= 0 && i < W && j < D) g = l.h[j * W + i]!;
     else {
-      const [a, b] = [Math.floor((px + SIZE / 2) / 8), Math.floor((pz + SIZE / 2) / 8)];
+      const a = Math.floor((px + SIZE / 2) / 8), b = Math.floor((pz + SIZE / 2) / 8);
       if (a < 0 || b < 0 || a > 1023 || b > 1023) break;
       g = l.wide[b * 1024 + a]!;
     }
@@ -535,15 +549,16 @@ const sunAt = (l: Lay, x: number, y: number, z: number): number => {
 const light = new Float32Array(MOST * 2);
 const sums = new Float32Array(B * B * B * 9);
 const used = new Int32Array(MOST);
+const settled = new Float32Array(MOST);
 const first = new Int32Array(B * B * B);
 /** Drop what the chunk does not use, add light and the coarser level, and squeeze it all into bytes. */
 const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, n: number, tris: number): Chunk => {
   // the volume near a point: from the lattice where it reaches, or worked out afresh
   const rock = (x: number, y: number, z: number): number => {
-    const [a, b, c] = [x + 2, y + 2, z + 2];
+    const a = x + 2, b = y + 2, c = z + 2;
     if (a < 0 || b < 0 || c < 0 || a >= S - 1 || b >= S - 1 || c >= S - 1) return F(at[0] + x, at[1] + y, at[2] + z);
-    const [p, r, q] = [a | 0, b | 0, c | 0];
-    const [u, w, v] = [a - p, b - r, c - q];
+    const p = a | 0, r = b | 0, q = c | 0;
+    const u = a - p, w = b - r, v = c - q;
     const k = (r * S + q) * S + p;
     const lower = (f[k]! * (1 - u) + f[k + 1]! * u) * (1 - v) + (f[k + S]! * (1 - u) + f[k + S + 1]! * u) * v;
     const m = k + S * S;
@@ -559,7 +574,7 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
   let was = -1;
   let wide = 0;
   for (let v = 0; v < n; v++) {
-    const [x, y, z, a, b, c] = [pos[v * 3]!, pos[v * 3 + 1]!, pos[v * 3 + 2]!, nor[v * 3]!, nor[v * 3 + 1]!, nor[v * 3 + 2]!];
+    const x = pos[v * 3]!, y = pos[v * 3 + 1]!, z = pos[v * 3 + 2]!, a = nor[v * 3]!, b = nor[v * 3 + 1]!, c = nor[v * 3 + 2]!;
     const k = (cell[v] = block(v));
     // the vertices of a coarse cell come one after another; the far horizon is the same for all of them
     if (k !== was) (was = k), (wide = sunAt(l, at[0] + x + a, at[1] + y + b, at[2] + z + c));
@@ -573,9 +588,9 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     light[v * 2] = sh * sh * (3 - 2 * sh);
     // open to the sky: how much rock stands round the place, felt for a few metres out in front of it
     let shut = 0;
-    const [tx, tz] = [-c, a]; // along the wall
+    const tx = -c, tz = a; // along the wall
     for (let i = 0; i < 6; i++) {
-      const [out, up, side] = [FEEL[i * 3]!, FEEL[i * 3 + 1]!, FEEL[i * 3 + 2]!];
+      const out = FEEL[i * 3]!, up = FEEL[i * 3 + 1]!, side = FEEL[i * 3 + 2]!;
       shut += smoothstep(-1.5, 1.2, rock(x + a * out + tx * side, y + b * out + up, z + c * out + tz * side));
     }
     light[v * 2 + 1] = 1 - shut / 6;
@@ -584,6 +599,32 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     sums[s + 6]! += light[v * 2]!;
     sums[s + 7]! += light[v * 2 + 1]!;
     sums[s + 8]!++;
+  }
+  // away from the flight line the fine surface lies on the coarse one from the start, and is not kept where all of it does
+  const gw = Math.ceil(W / 8);
+  const gone = (v: number) => {
+    const a = (at[0] + pos[v * 3]! - STRIP.x) / 8 - 0.5, b = (at[2] + pos[v * 3 + 2]! - STRIP.z) / 8 - 0.5;
+    const i = Math.floor(a), j = Math.floor(b);
+    const u = a - i, w = b - j;
+    const k = j * gw + i;
+    return smoothstep(...COARSE, (l.aside[k]! * (1 - u) + l.aside[k + 1]! * u) * (1 - w) + (l.aside[k + gw]! * (1 - u) + l.aside[k + gw + 1]! * u) * w);
+  };
+  let fine = false;
+  for (let v = 0; v < n; v++) {
+    const g = (settled[v] = gone(v));
+    if (g < 1) fine = true;
+  }
+  first.fill(-1);
+  if (!fine) {
+    // one vertex stands for each coarse cell
+    let m = 0;
+    for (let t = 0; t < tris; t += 3) {
+      const p = tri[t]!, q = tri[t + 1]!, r = tri[t + 2]!;
+      if (cell[p] === cell[q] || cell[q] === cell[r] || cell[p] === cell[r]) continue;
+      for (const v of [p, q, r]) tri[m++] = first[cell[v]!]! < 0 ? (first[cell[v]!] = v) : first[cell[v]!]!;
+    }
+    tris = m;
+    first.fill(-1);
   }
   used.fill(-1, 0, n);
   const order: number[] = [];
@@ -596,7 +637,7 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
   const hi: Vec3 = [-1e9, -1e9, -1e9];
   const oct = (x: number, y: number, z: number, o: number) => {
     const s = 127 / (Math.abs(x) + Math.abs(y) + Math.abs(z) || 1);
-    const [a, b] = [x * s, z * s];
+    const a = x * s, b = z * s;
     s8[o] = Math.round(y >= 0 ? a : (127 - Math.abs(b)) * (a < 0 ? -1 : 1));
     s8[o + 1] = Math.round(y >= 0 ? b : (127 - Math.abs(a)) * (b < 0 ? -1 : 1));
   };
@@ -604,31 +645,34 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     const v = order[k]!;
     const s = cell[v]! * 9;
     const w = sums[s + 8]!;
+    const g = settled[v]!;
     for (let a = 0; a < 3; a++) {
-      const [p, q] = [pos[v * 3 + a]!, sums[s + a]! / w];
+      const q = sums[s + a]! / w;
+      const p = pos[v * 3 + a]! + (q - pos[v * 3 + a]!) * g;
       s16[k * 10 + a] = Math.round(p * UNIT);
       s16[k * 10 + 4 + a] = Math.round(q * UNIT);
       lo[a] = Math.min(lo[a]!, at[a]! + Math.min(p, q));
       hi[a] = Math.max(hi[a]!, at[a]! + Math.max(p, q));
     }
-    u8[k * STRIDE + 6] = Math.round(light[v * 2]! * 255);
-    u8[k * STRIDE + 7] = Math.round(light[v * 2 + 1]! * 255);
+    u8[k * STRIDE + 6] = Math.round((light[v * 2]! + (sums[s + 6]! / w - light[v * 2]!) * g) * 255);
+    u8[k * STRIDE + 7] = Math.round((light[v * 2 + 1]! + (sums[s + 7]! / w - light[v * 2 + 1]!) * g) * 255);
     u8[k * STRIDE + 14] = Math.round((sums[s + 6]! / w) * 255);
     u8[k * STRIDE + 15] = Math.round((sums[s + 7]! / w) * 255);
-    oct(nor[v * 3]!, nor[v * 3 + 1]!, nor[v * 3 + 2]!, k * STRIDE + 16);
+    const c = Math.hypot(sums[s + 3]!, sums[s + 4]!, sums[s + 5]!) || 1;
+    const turn = (a: number) => nor[v * 3 + a]! + (sums[s + 3 + a]! / c - nor[v * 3 + a]!) * g;
+    oct(turn(0), turn(1), turn(2), k * STRIDE + 16);
     oct(sums[s + 3]!, sums[s + 4]!, sums[s + 5]!, k * STRIDE + 18);
   }
-  first.fill(-1);
   const rep = (v: number) => (first[cell[v]!]! < 0 ? (first[cell[v]!] = used[v]!) : first[cell[v]!]!);
   const i = new Uint16Array(tris * 2);
-  let m = tris;
+  let m = fine ? tris : 0;
   for (let t = 0; t < tris; t += 3) {
-    const [p, q, r] = [tri[t]!, tri[t + 1]!, tri[t + 2]!];
-    (i[t] = used[p]!), (i[t + 1] = used[q]!), (i[t + 2] = used[r]!);
+    const p = tri[t]!, q = tri[t + 1]!, r = tri[t + 2]!;
+    if (fine) (i[t] = used[p]!), (i[t + 1] = used[q]!), (i[t + 2] = used[r]!);
     if (cell[p] === cell[q] || cell[q] === cell[r] || cell[p] === cell[r]) continue;
     (i[m++] = rep(p)), (i[m++] = rep(q)), (i[m++] = rep(r));
   }
-  return { at, lo, hi, v: buf, i: i.slice(0, m), fine: tris };
+  return { at, lo, hi, v: buf, i: i.slice(0, m), fine: fine ? tris : 0 };
 };
 const FEEL = [1.4, 0.6, 0, 2, 2.6, 0, 1.6, 1, 2.4, 1.6, 1, -2.4, 3, 3.6, 0, 1.8, -1.6, 0];
 const REACHES = [1.2, 2.4, 4, 6];

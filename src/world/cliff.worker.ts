@@ -1,7 +1,10 @@
 import { mesh } from "./cliff";
-import type { Chunk, Lay } from "./cliff";
-onmessage = (e: MessageEvent<{ lay: Lay; jobs: [number, number][] }>) => {
-  const out: Chunk[] = [];
-  for (const [a, c] of e.data.jobs) out.push(...mesh(e.data.lay, a, c));
-  postMessage(out, { transfer: out.flatMap((k) => [k.v, k.i.buffer as ArrayBuffer]) });
+import type { Lay } from "./cliff";
+
+// first the ground, then one column of chunks at a time
+let lay: Lay;
+onmessage = (e: MessageEvent<Lay | [number, number]>) => {
+  if (!Array.isArray(e.data)) return void (lay = e.data);
+  const out = mesh(lay, ...e.data);
+  postMessage(out, { transfer: out.flatMap((c) => [c.v, c.i.buffer as ArrayBuffer]) });
 };

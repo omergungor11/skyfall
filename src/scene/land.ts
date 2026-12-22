@@ -372,6 +372,7 @@ void main(){
   float upright = mix(F.y, drawn.y, smoothstep(.72,.45,drawn.y)*smoothstep(.05,.30,F.y-drawn.y)*smoothstep(600.,300.,dist)); // further off, the photograph's snow and gullies say more than one facet
   F = vec3(normalize(F.xz + drawn.xz*.15 + 1e-4)*sqrt(max(0.,1.-upright*upright)), upright).xzy;
 #ifdef CARVED
+  float mapped = lit_.y; // what the map makes of the place: under a wall that leans, the photograph shows the wall
   { vec3 c = carvedNormal(); float k = smoothstep(.86,.72,min(N.y,c.y)); N = F = lit_ = normalize(mix(N, c, k)); drawn = N; sun = mix(sun, vLight.x, k); ao = mix(ao, .8, k)*mix(.25,1.,vLight.y); }
 #endif
   vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.1,0.); w /= w.x+w.y+w.z;
@@ -405,6 +406,9 @@ void main(){
   float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
   float forest = green*smoothstep(.085,.045,lum);
   float white = smoothstep(.38,.60,lum)*smoothstep(.35,.12,(max(flat_.r,flat_.b)-min(flat_.r,flat_.b))/max(.05,lum))*(1.-steep)*mix(smoothstep(.2,.5,abs(normalize(cross(gX, gY)).y)), 1., smoothstep(300.,700.,dist));
+#ifdef CARVED
+  white *= smoothstep(.35,.7,mapped);
+#endif
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
 
   // relief and grain from the scans

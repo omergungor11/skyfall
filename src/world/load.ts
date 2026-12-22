@@ -14,7 +14,8 @@ export interface World {
 const HEIGHTS = ["base.bin", "strip.bin", "far.bin", "crags.bin"];
 const PICTURES = ["base.jpg", "strip.jpg", "far.jpg", "scan0.jpg", "scan1.jpg", "scan2.jpg", "scan3.jpg", "scan4.jpg", "crag0.jpg", "crag1.jpg", "crag2.jpg", "crag3.jpg"];
 
-export const loadWorld = async (progress: (p: number) => void): Promise<World> => {
+/** `ground` hears of the heights as soon as they are in, long before the pictures are. */
+export const loadWorld = async (progress: (p: number) => void, ground: (t: Terrain) => void): Promise<World> => {
   let done = 0;
   const get = async (name: string) => {
     const r = await fetch(`${import.meta.env.BASE_URL}world/${name}`);
@@ -31,7 +32,12 @@ export const loadWorld = async (progress: (p: number) => void): Promise<World> =
     return new Uint8Array(await new Response(s).arrayBuffer());
   };
   const pic = async (name: string) => createImageBitmap(await get(name), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-  const [h, p] = await Promise.all([Promise.all(HEIGHTS.map(bin)), Promise.all(PICTURES.map(pic))]);
+  const heights = Promise.all(HEIGHTS.map(bin)).then((h) => {
+    const terrain = assemble(h[0]!, h[1]!, h[2]!);
+    ground(terrain);
+    return { terrain, rocks: h[3]! };
+  });
+  const [{ terrain, rocks }, p] = await Promise.all([heights, Promise.all(PICTURES.map(pic))]);
   const read = (b: ImageBitmap) => {
     const c = new OffscreenCanvas(b.width, b.height).getContext("2d", { willReadFrequently: true })!;
     c.drawImage(b, 0, 0);
@@ -43,10 +49,10 @@ export const loadWorld = async (progress: (p: number) => void): Promise<World> =
     return [(d.data[k]! / 255) ** 2.2, (d.data[k + 1]! / 255) ** 2.2, (d.data[k + 2]! / 255) ** 2.2];
   };
   return {
-    terrain: assemble(h[0]!, h[1]!, h[2]!),
+    terrain,
     photo: { base: p[0]!, strip: p[1]!, far: p[2]! },
     scans: p.slice(3, 8),
-    crags: { mesh: h[3]!, pics: p.slice(8) },
+    crags: { mesh: rocks, pics: p.slice(8) },
     colour: (x, z) => {
       const u = (x - STRIP.x) / STRIP.w;
       const v = (z - STRIP.z) / STRIP.d;

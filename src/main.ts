@@ -2,7 +2,7 @@ import { createContext } from "./gfx/gl";
 import { Renderer } from "./gfx/renderer";
 import type { Camera } from "./gfx/renderer";
 import { simulate } from "./physics/flight";
-import type { Sample } from "./physics/flight";
+import type { Flight, Sample } from "./physics/flight";
 import { Director, sampleFlight } from "./film/director";
 import { Player, VIEWS } from "./play/player";
 import type { View } from "./play/player";
@@ -12,8 +12,10 @@ import type { BodyMesh } from "./scene/body";
 import { LIFE } from "./scene/spray";
 import { loadWorld } from "./world/load";
 import { survey } from "./world/cliff";
+import type { Chunk, Lay } from "./world/cliff";
 import { carveCliffs } from "./scene/cliffs";
 import { heightAt, SEA } from "./world/terrain";
+import type { Terrain } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,12 +32,18 @@ const loadBody = () =>
 const start = async () => {
   const canvas = $<HTMLCanvasElement>("view");
   const gl = createContext(canvas);
-  const [world, body] = await Promise.all([loadWorld((p) => ($("sub").textContent = `Loading the mountain, ${Math.round(p * 100)}%`)), loadBody()]);
+  let flight!: Flight;
+  let lay!: Lay;
+  let cliffs!: Promise<Chunk[]>;
+  // the walls are carved while the pictures are still coming in
+  const ground = (t: Terrain) => {
+    flight = simulate(t);
+    lay = survey(t, flight.samples.map((s) => s.p));
+    cliffs = carveCliffs(lay);
+  };
+  const [world, body] = await Promise.all([loadWorld((p) => ($("sub").textContent = `Loading the mountain, ${Math.round(p * 100)}%`), ground), loadBody()]);
   const { terrain } = world;
-  const flight = simulate(terrain);
   const director = new Director(flight, terrain);
-  const lay = survey(terrain, flight.samples.map((s) => s.p));
-  const cliffs = carveCliffs(lay);
   const r = new Renderer(gl, world, flight, body, lay);
   r.land.addCliffs(await cliffs);
   const player = new Player(terrain, r.crags.boxes);
