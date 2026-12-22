@@ -132,7 +132,7 @@ void main(){
   const float B = 52.; vec2 w = vec2(5.5,-2.6)*mix(.6,1.3,aS.w);
   vec2 q = mod(aS.xy*vec2(1.,1.)*B + aS.zw*vec2(37.,0.) + w*uTime - uCam.xz, B) - B*.5, g = q + uCam.xz;
   float d = length(q); vec3 n; float sun, ao; surface(g, n, sun, ao);
-  float line = smoothstep(1050.,2050.,uCam.y), snow = smoothstep(mix(1.02,.68,line)-.12, mix(1.02,.68,line)+.05, n.y)*smoothstep(0.,.15,line);
+  float line = smoothstep(1050.,2050.,uCam.y), snow = smoothstep(mix(1.02,.68,line)-.12, mix(1.02,.68,line)+.05, n.y)*smoothstep(.3,.6,line);
   float y = heightAt(g, false), up = mix(.10,.8,aS.z*aS.z);
   float a = uGrip*snow*(.35+.65*sun)*mix(.30,.12,aS.z)*smoothstep(B*.5,B*.28,d);
   card(vec3(g.x, y+up, g.y), normalize(vec3(-q.y,0.,q.x)), vec2(mix(.8,2.1,aS.w), mix(.22,.5,aS.z)), a, aS.z*5.+aS.w, vec3(.88,.92,.97));

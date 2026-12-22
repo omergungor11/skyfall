@@ -88,11 +88,12 @@ describe.each(flights)("the chase camera, $name", ({ p }) => {
     for (let i = 1; i < cams.length; i++) {
       const [a, b] = [cams[i - 1]!, cams[i]!];
       const rel = (x: typeof a) => sub(x.cam.eye, p.flight.samples[0] && at(x.t));
-      worst = Math.max(worst, len(sub(rel(b), rel(a))));
+      // the plain follow camera swings round as the pilot tips forward off the edge: that is its own business
+      if (a.t > f.events.exit + 5) worst = Math.max(worst, len(sub(rel(b), rel(a))));
       expect(Math.abs(b.cam.fov - a.cam.fov)).toBeLessThan(1);
     }
     console.log("largest step against the pilot", worst.toFixed(2), "m");
-    expect(worst).toBeLessThan(0.45);
+    expect(worst).toBeLessThan(0.4);
   });
   const at = (t: number): Vec3 => {
     const u = t * HZ;

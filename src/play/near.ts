@@ -30,15 +30,17 @@ export interface Close {
   wall: number;
   /** what the camera is thrown by when something goes past, metres in world axes */
   kick: Vec3;
-  /** from the pilot to the nearest surface */
-  toward: Vec3;
+  /** the way to the surface, settled: length 1 when hard on it. The camera leans this way */
+  lean: Vec3;
+  /** and by this many metres */
+  sink: number;
 }
 /** Something went past within a few metres. */
 export interface Pass { t: number; side: number; strength: number }
 /** Where air pressed down by the suit meets the surface. */
 export interface Touch { t: number; p: Vec3; n: Vec3; v: Vec3; lift: number; snow: number }
 
-interface Entry extends Close { raw: number; string: number; detour: Vec3; kickV: Vec3; touch: Touch }
+interface Entry extends Close { raw: number; string: number; detour: Vec3; toward: Vec3; kickV: Vec3; touch: Touch }
 
 const REACH = [1.6, 3.4, 6, 10, 17, 30];
 const DIRS = 10;
@@ -51,7 +53,7 @@ export const gripOf = (dist: number, speed: number) =>
 
 export class Near {
   private grid = new Map<number, Boxed[]>();
-  private known = new WeakMap<Flight, { list: Entry[]; passes: Pass[]; high: number; low: number; at: Close | null }>();
+  private known = new WeakMap<Flight, { list: Entry[]; passes: Pass[]; high: number; low: number; at: Entry | null }>();
 
   constructor(private terrain: Terrain, crags: readonly Boxed[] = []) {
     for (const c of crags) {
@@ -171,7 +173,7 @@ export class Near {
     const now = gripOf(dist, v) * airborne;
     const [gl, gr] = [gripOf(left_, v) * airborne, gripOf(right_, v) * airborne];
     const dt = 1 / HZ;
-    const follow = (key: "grip" | "hold" | "side" | "wall", to: number, up: number, down: number) => mix(was?.[key] ?? 0, to, damp(1 / (to > (was?.[key] ?? 0) ? up : down), dt));
+    const follow = (key: "grip" | "hold" | "side" | "wall" | "sink", to: number, up: number, down: number) => mix(was?.[key] ?? 0, to, damp(1 / (to > (was?.[key] ?? 0) ? up : down), dt));
     const grip = follow("grip", now, 0.07, 0.3);
     // what the last second held on to and the air has now let go of
     const relief = clamp(mix(was ? was.relief : 0, 0, damp(1.1, dt)) + Math.max(0, (was?.grip ?? 0) - grip) * 1.5 - Math.max(0, grip - (was?.grip ?? 0)), 0, 1);
@@ -179,6 +181,8 @@ export class Near {
     let [kick, kickV]: [Vec3, Vec3] = [was?.kick ?? [0, 0, 0], was?.kickV ?? [0, 0, 0]];
     kickV = add(kickV, scale(add(scale(kick, -24 * 24), scale(kickV, -13)), dt));
     kick = addScaled(kick, kickV, dt);
+    const hold = follow("hold", now, 0.22, 0.65);
+    const lean = mix3(was?.lean ?? [0, 0, 0], scale(norm(toward), hold), damp(1 / 0.16, dt));
     const n = normalAt(this.terrain, s.p[0], s.p[2], 1.5);
     const y = heightAt(this.terrain, s.p[0], s.p[2]);
     // the same rule of thumb the ground shader follows: high up it holds on slopes, lower down only on the flat
@@ -186,8 +190,8 @@ export class Near {
     const edge = mix(1.04, 0.7, line);
     const p: Vec3 = [s.p[0] + toward[0], s.p[1] + toward[1], s.p[2] + toward[2]];
     return {
-      raw, dist, string, toward, detour, grip, relief, kick, kickV,
-      hold: follow("hold", now, 0.22, 0.65),
+      raw, dist, string, toward, detour, hold, lean, grip, relief, kick, kickV,
+      sink: follow("sink", Math.min(2.2, 0.42 * dist), 0.2, 0.2),
       side: follow("side", (gr - gl) / Math.max(0.12, gr + gl), 0.1, 0.1),
       wall: follow("wall", Math.max(gl, gr), 0.08, 0.35),
       touch: { t: s.t, p, n: norm(scale(toward, -1)), v: s.v, lift: airborne * smoothstep(7, 2.2, raw) * smoothstep(20, 45, v), snow: smoothstep(edge - 0.1, edge + 0.04, n[1]) * smoothstep(0, 0.12, line) },
@@ -227,8 +231,8 @@ export class Near {
     const u = clamp(t * f.hz, 0, list.length - 1.001);
     const i = Math.floor(u);
     const [a, b, k] = [list[i]!, list[i + 1] ?? list[i]!, u - i];
-    const m = (key: "dist" | "grip" | "hold" | "relief" | "side" | "wall") => mix(a[key], b[key], k);
-    return { dist: m("dist"), grip: m("grip"), hold: m("hold"), relief: m("relief"), side: m("side"), wall: m("wall"), kick: mix3(a.kick, b.kick, k), toward: mix3(a.toward, b.toward, k) };
+    const m = (key: "dist" | "grip" | "hold" | "relief" | "side" | "wall" | "sink") => mix(a[key], b[key], k);
+    return { dist: m("dist"), grip: m("grip"), hold: m("hold"), relief: m("relief"), side: m("side"), wall: m("wall"), sink: m("sink"), kick: mix3(a.kick, b.kick, k), lean: mix3(a.lean, b.lean, k) };
   }
   passes(f: Flight): readonly Pass[] {
     return this.read(f).passes;
@@ -252,7 +256,7 @@ export class Near {
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch
-      const look = add(addScaled(addScaled(fwd, norm(c.toward), 0.2 * c.hold * reach), shake, tremble), scale(c.kick, 0.5 * reach));
+      const look = add(addScaled(addScaled(fwd, c.lean, 0.2 * reach), shake, tremble), scale(c.kick, 0.5 * reach));
       const eye = addScaled(cam.eye, c.kick, 0.35);
       return { ...cam, eye, target: add(eye, look), fov: cam.fov + 7 * c.hold - 3 * c.relief };
     }
@@ -263,9 +267,8 @@ export class Near {
     // and back out past where it was once the ground is gone
     const off = sub(eye, s.p);
     const open = 1 + 0.22 * c.relief * (1 - c.hold);
-    const sink = c.hold * Math.min(2.2, 0.42 * len(c.toward));
-    eye = addScaled(add(s.p, scale(off, mix(1, 0.56, c.hold) * open)), norm(c.toward), sink);
-    target = add(addScaled(addScaled(target, shake, tremble), norm(c.toward), 0.8 * sink), scale(c.kick, 0.7));
+    eye = addScaled(add(s.p, scale(off, mix(1, 0.56, c.hold) * open)), c.lean, c.sink);
+    target = add(addScaled(addScaled(target, shake, tremble), c.lean, 0.8 * c.sink), scale(c.kick, 0.7));
     eye = addScaled(eye, c.kick, 0.8);
     return { ...cam, eye: this.clear(eye, s, f, t), target, fov: cam.fov + 9 * c.hold - 3 * c.relief };
   }
