@@ -88,7 +88,7 @@ button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);borde
 
 <section id="motor">
 <h2>Bir kare nasıl çiziliyor</h2>
-<p>Akış <code>src/gfx/renderer.ts</code> içindeki <code>render()</code> fonksiyonunda. Kesik çizgili kutu bugün yok, Paket 1 ile gelecek.</p>
+<p>Akış <code>src/gfx/renderer.ts</code> içindeki <code>render()</code> fonksiyonunda. Kesik çizgili kutu v0.6 ile geldi (<code>src/gfx/taa.ts</code>).</p>
 <div class="flow">
 <div>Pilot gölgesi<small>2048², yalnız pilot</small></div>
 <div>Sahne<small>4x MSAA, HDR</small></div>
@@ -200,7 +200,9 @@ o = fromYCoCg(mix(old, now, a));</code></pre>
 </ul>
 <p><b>Film:</b> geçmiş kullanılmaz; <code>render.ts</code> aynı anı 8 kaydırmayla çizip ortalar.</p>
 <p><b>Risk:</b> hızlı pilotun arkasında iz kalması. Kırpma kutusu daraltılır, pilotun eski yeri "yeni açılan alan" sayılır.</p>
-<div class="done"><b>Bitti sayılır:</b> titreşim ölçüsü en az yarıya iniyor, 2160 × 1215 çıktı dört sahnede de 14 ms altında, 104. saniyede ipler kesintisiz, pilotun arkasında iz yok, <code>pnpm pure</code> geçiyor.</div>
+<div class="done"><b>Sonuç (v0.6):</b> yapıldı. Film ve uçuş M5'te 2160 × 1215'te 60 fps tutuyor; v0.5 görüntüyü 1561 × 878'e düşürüyordu. İpler kesintisiz, <code>pnpm pure</code> geçiyor.
+İki ölçüt tutmadı. Titreşim yarıya değil ortalama dörtte bir kadar indi: 16 kat örneklenmiş kusursuz görüntü bile yarıya inmiyor, ölçüt yanlıştı, yerine <code>pnpm motion</code> geldi. Süre 24 ve 46. saniyelerde 14 ms üstünde (15,6 ve 17,8 ms, yoğun makinede, kaya parçaları dahil).
+İç çözünürlük %67 değil %75: %67'de hareket belirgin bozuluyordu.</div>
 </div></details>
 
 <details><summary><span class="n">2</span><b>Uçurumlar: renk, biçim, yakın ayrıntı</b><span class="m">büyük iş · v0.6</span><em>Filmin en çok göze batan kusuru ve oyunun çoğunda ekranın yarısı.</em></summary><div class="in">
@@ -219,7 +221,8 @@ green *= 1. - cliff;                               // çim duvardan aşağı akm
 <h3>Adım 4: yakın plan kaya parçaları</h3>
 <p>Uçuş çizgisine 60 m'den yakın duvarlara 6–10 taranmış kaya mesh'i yerleştirilir (Poly Haven, CC0; lisans her model için kaynağından okunur). Üç LOD, arazi rengiyle boyama, kenarda derinlik geçişi.</p>
 <p><b>Denenip bırakılan:</b> ince mesh kabartması sivri piramitlere katlandı. Birkaç hücreden küçük ayrıntı fragment shader'da kalmalı.</p>
-<div class="done"><b>Bitti sayılır:</b> 66. karede dikey renk çizgisi yok, 18 ve 32. karelerde kaya parçası ayırt ediliyor, 24. saniyede ek süre 2 ms altında, uçuş ve kamera testleri değişmeden geçiyor.</div>
+<div class="done"><b>Sonuç (v0.6):</b> 1. ve 4. adım yapıldı. 66. karede renk çizgisi yok, duvarlarda yaklaşık 2.000 taranmış parça var, uçuş ve kamera testleri değişmeden geçiyor.
+3. adım (yatay kaydırma) açık: tepe kenarları ve atlama noktasının önündeki dişler hâlâ köşeli.</div>
 </div></details>
 
 <details><summary><span class="n">3</span><b>Hafiflet: kalite seviyesi, bellek, yükleme</b><span class="m">büyük iş · v0.7</span><em>Demo bununla herkese açılabilir hâle gelir.</em></summary><div class="in">
