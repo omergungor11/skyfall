@@ -47,7 +47,7 @@ const DIRS = 10;
 /** Metres kept between the chase camera and any surface. */
 export const ROOM = 0.45;
 /** Metres from the pilot the chase camera comes to, hard on the ground. */
-const CLOSE = 3.6;
+const CLOSE = 3.3;
 
 /** How strongly the surface streams by: v / d is the rate the ground turns past the eye. */
 export const gripOf = (dist: number, speed: number) =>
@@ -76,9 +76,10 @@ export class Near {
 
   /**
    * Distance to the ground, below zero inside it, and the way to the nearest point of it. The ground is read as a
-   * polyline outwards in ten directions, which sees a wall beside a pilot as well as the slope below.
+   * polyline outwards in ten directions, which sees a wall beside a pilot as well as the slope below. Nothing beyond `far` is looked for,
+   * and nothing behind without `back`.
    */
-  ground(p: Vec3, ahead: Vec3 = [1, 0, 0]): { d: number; to: Vec3; left: number; right: number } {
+  ground(p: Vec3, ahead: Vec3 = [1, 0, 0], far = 99, back = true): { d: number; to: Vec3; left: number; right: number } {
     const h0 = heightAt(this.terrain, p[0], p[2]) - p[1];
     let best = Infinity;
     let to: Vec3 = [0, h0, 0];
@@ -89,11 +90,12 @@ export class Near {
       const a = a0 + ((k + 0.5) / DIRS) * Math.PI * 2;
       const c = Math.cos(a);
       const s = Math.sin(a);
+      if (!back && Math.cos(a - a0) < -0.3) continue;
       let r0 = 0;
       let y0 = h0;
       let near = Infinity;
       for (const r of REACH) {
-        if (r0 > Math.max(best, 12)) break;
+        if (r0 > Math.min(far, Math.max(best, 12))) break;
         const y1 = heightAt(this.terrain, p[0] + c * r, p[2] + s * r) - p[1];
         const [dr, dy] = [r - r0, y1 - y0];
         const u = clamp(-(r0 * dr + y0 * dy) / (dr * dr + dy * dy), 0, 1);
@@ -154,7 +156,7 @@ export class Near {
     // here, and where the pilot is about to be: what is still ahead counts as further off than it will be
     for (const [i, ahead] of [0, 0.1, 0.2, 0.35].entries()) {
       const p = addScaled(s.p, s.v, ahead);
-      const g = this.ground(p, s.v);
+      const g = this.ground(p, s.v, 99, !i); // behind a point further on is what the one before has seen
       const c = this.stone(p);
       const [d, to] = c && c.d < g.d ? [c.d, c.to] : [Math.max(0, g.d), g.to];
       if (c) {
@@ -189,11 +191,11 @@ export class Near {
     const y = heightAt(this.terrain, s.p[0], s.p[2]);
     // the same rule of thumb the ground shader follows: high up it holds on slopes, lower down only on the flat
     const line = smoothstep(1050, 2050, y);
-    const edge = mix(1.04, 0.7, line);
+    const edge = mix(1.04, 0.7, line) - 0.15; // ledges and hollows hold it on slopes that would shed it on average
     const p: Vec3 = [s.p[0] + toward[0], s.p[1] + toward[1], s.p[2] + toward[2]];
     return {
       raw, dist, string, toward, detour, hold, lean, grip, relief, kick, kickV,
-      sink: follow("sink", Math.min(2.2, 0.42 * dist), 0.2, 0.2),
+      sink: follow("sink", Math.min(1.1, 0.24 * dist), 0.2, 0.2),
       side: follow("side", (gr - gl) / Math.max(0.12, gr + gl), 0.1, 0.1),
       wall: follow("wall", Math.max(gl, gr), 0.08, 0.35),
       touch: { t: s.t, p, n: norm(scale(toward, -1)), v: s.v, lift: airborne * smoothstep(7, 2.2, raw) * smoothstep(20, 45, v), snow: smoothstep(edge - 0.1, edge + 0.04, n[1]) * smoothstep(0, 0.12, line) },
@@ -266,9 +268,9 @@ export class Near {
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch
-      const look = add(addScaled(addScaled(fwd, c.lean, 0.2 * reach), shake, tremble), scale(c.kick, 0.5 * reach));
+      const look = add(addScaled(addScaled(fwd, c.lean, 0.27 * reach), shake, tremble), scale(c.kick, 0.5 * reach));
       const eye = addScaled(cam.eye, c.kick, 0.35);
-      return { ...cam, eye, target: add(eye, look), fov: wider(7, 98, 112) };
+      return { ...cam, eye, target: add(eye, look), fov: wider(9, 100, 114) };
     }
     let eye = cam.eye;
     let target = cam.target;
@@ -278,7 +280,7 @@ export class Near {
     const far = Math.max(1e-3, len(off));
     const pull = far > CLOSE ? mix(far, CLOSE, c.hold) + 1.4 * c.relief * (1 - c.hold) : far; // speed may have brought it in already
     eye = addScaled(add(s.p, scale(off, pull / far)), c.lean, c.sink);
-    target = add(addScaled(addScaled(target, shake, tremble), c.lean, 0.8 * c.sink), scale(c.kick, 0.7));
+    target = add(addScaled(addScaled(target, shake, tremble), c.lean, 1.1 * c.sink), scale(c.kick, 0.7));
     eye = addScaled(eye, c.kick, 0.8);
     return { ...cam, eye: this.clear(eye, s, f, t), target, fov: wider(9, 80, 98) };
   }
@@ -314,7 +316,7 @@ export class Near {
     }
     // and whatever happens, not inside
     for (let i = 0; i < 3; i++) {
-      const g = this.ground(q);
+      const g = this.ground(q, undefined, 1);
       if (g.d < ROOM) q = addScaled(q, g.d > 0 ? scale(norm(g.to), -1) : norm(g.to), ROOM + 0.02 - g.d);
       const o = this.out(q, 0.3);
       if (len(o) > 0) q = add(q, o);

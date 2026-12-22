@@ -8,7 +8,7 @@ type U = Record<string, UniformValue>;
 
 /** Seconds a puff lives, puffs and crumbs per touch (sixty touches a second), and wisps of drifting snow round the camera. */
 export const LIFE = 2.4;
-const PUFFS = 22;
+const PUFFS = 32;
 const CRUMBS = 12;
 const WISPS = 420;
 const FLOATS = 12;
@@ -99,7 +99,9 @@ export class Spray {
 }
 
 const HEAD = `layout(location=0) in vec4 aS; layout(location=1) in vec2 aQ; uniform mat4 uVP; uniform vec3 uCam; uniform float uTime, uPix; ${DEPTH}`;
-const TOUCH = `layout(location=2) in vec4 iP; layout(location=3) in vec4 iN; layout(location=4) in vec4 iV;`;
+const TOUCH = `layout(location=2) in vec4 iP; layout(location=3) in vec4 iN; layout(location=4) in vec4 iV;
+// every touch scatters its own way: with the same offsets each time, a puff would draw a line along the track
+vec4 own(){ return vec4(aS.x, fract(aS.yzw + fract(iV.w*60.*vec3(.7548777,.5698403,.3141593)))); }`;
 /** Soft card: camera-facing, handed to SOFT_FS with everything it needs to look like a cloud of something. */
 const CARD = `out vec2 vQ; out vec3 vRel, vTone; out float vA, vSeed, vSize, vUp;
 void card(vec3 at, vec3 along, vec2 size, float a, float seed, vec3 tone){
@@ -109,21 +111,26 @@ void card(vec3 at, vec3 along, vec2 size, float a, float seed, vec3 tone){
   vRel += x*aQ.x*size.x + y*aQ.y*size.y; gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
 
-const POWDER_VS = `${HEAD}${TOUCH}${CARD}
-void main(){
-  float t = uTime - iV.w - aS.x/60. + .05, side = aS.y < .5 ? -1. : 1., life = mix(.35, 1., aS.w)*${LIFE.toFixed(1)};
+const POWDER_VS = `${HEAD}${HEIGHT}uniform sampler2D uPhotoS;${TOUCH}${CARD}
+void main(){ vec4 S = own();
+  float t = uTime - iV.w - S.x/60. + .05, side = S.y*2.-1., life = mix(.35, 1., S.w)*${LIFE.toFixed(1)};
   if (t < 0. || t > life) { vA = 0.; gl_Position = vec4(2.); return; }
-  float r1 = fract(aS.y*2.), r2 = aS.z, r3 = fract(aS.w*7.3+aS.z*3.1);
+  float r1 = fract(S.y*7.), r2 = S.z, r3 = fract(S.w*7.3+S.z*3.1);
+  // white where the ground is: the photograph knows old snow that the slope alone would not tell
+  vec3 ph = textureLod(uPhotoS, (iP.xz-ST.xy)/ST.zw, 3.).rgb; float lum = dot(ph, vec3(.3,.55,.15));
+  float snow = max(iN.w, smoothstep(.30,.50,lum)*smoothstep(.4,.15,(max(ph.r,ph.b)-min(ph.r,ph.b))/max(.05,lum))*smoothstep(700.,1200.,iP.y));
   vec3 n = iN.xyz, R = normalize(cross(iV.xyz, n) + 1e-5);
   // the air is pushed down and leaves sideways along the ground, rolling up at the outside; it lifts in gusts, not in a ribbon
-  float gust = fract(sin(dot(floor((iP.xz + iV.xz*aS.x/60.)/1.3), vec2(12.99,78.23)))*43758.5);
-  float k = 3.1, e = (1.-exp(-k*t))/k, wide = pow(r1, .7)*2.3;
-  vec3 p = iP.xyz + iV.xyz*(aS.x/60. + .02) + R*side*wide;
-  p += (R*side*mix(1.,10.,r2) + n*mix(.6,6.5,r3*r3)*(.4+.9*gust) + iV.xyz*mix(.02,.45,r3*r2))*e;
+  vec2 g = (iP.xz + iV.xz*S.x/60.)/2.1 + R.xz*side*.8, gi = floor(g), gf = g-gi; gf *= gf*(3.-2.*gf);
+#define RND(o) fract(sin(dot(gi+o, vec2(12.99,78.23)))*43758.5)
+  float gust = mix(mix(RND(vec2(0.)),RND(vec2(1.,0.)),gf.x), mix(RND(vec2(0.,1.)),RND(vec2(1.)),gf.x), gf.y);
+  float k = 3.1, e = (1.-exp(-k*t))/k, wide = 2.2+gust;
+  vec3 p = iP.xyz + iV.xyz*(S.x/60. + .02) + R*side*wide;
+  p += (R*side*mix(2.,11.,r2) + n*mix(.6,6.5,r3*r3)*(.4+.9*gust) + iV.xyz*mix(.02,.45,r3*r2))*e;
   p += (vec3(-1.2,.15,.6) + .6*vec3(sin(r1*40.+t*2.1), .6*sin(r2*40.+t*2.7), cos(r3*40.+t*1.9)))*t - n*.22*t*t;
-  float size = mix(.10,.32,r2) + mix(.5,1.4,r3)*(1.-exp(-1.4*t));
-  float a = iP.w*mix(.16, .5, iN.w)*mix(.15,1.,gust*gust)*smoothstep(0.,.04,t)*exp(-1.1*t)*smoothstep(life, life*.4, t);
-  card(p + n*size*.35, normalize(iV.xyz), vec2(size*1.9,size), a, r1*3.+r2*5., mix(vec3(.30,.26,.20), vec3(.88,.92,.97), iN.w));
+  float size = mix(.22,.6,r2) + mix(.6,1.5,r3)*(1.-exp(-1.4*t));
+  float a = iP.w*mix(.10, .19, snow)*smoothstep(.15,.8,gust)*smoothstep(0.,.04,t)*exp(-1.1*t)*smoothstep(life, life*.4, t);
+  card(p + n*size*.35, normalize(iV.xyz), vec2(size*1.9,size), a, r1*3.+r2*5., mix(vec3(.30,.26,.20), vec3(.88,.92,.97), snow));
 }`;
 
 const DRIFT_VS = `${HEAD}${HEIGHT}uniform float uGrip;${CARD}
@@ -145,7 +152,7 @@ void main(){
   float r = dot(vQ,vQ); if (r > 1.) discard;
   // torn by noise that belongs to the puff, so that many of them read as one ragged cloud
   float n = texture(uDetail, vQ*vec2(.05,.09)+vSeed*.37).b*.5 + texture(uDetail, vQ*vec2(.16,.30)+vSeed*.71).b*.32 + texture(uDetail, vQ*vec2(.5,.9)+vSeed*.13).b*.18;
-  float a = vA*smoothstep(.34,.86, n + .52*(1.-r)*(1.-r) - .18*r)*1.6*(1.-r);
+  float a = vA*smoothstep(.40,.92, n + .52*(1.-r)*(1.-r) - .18*r)*1.6*(1.-r);
   float z = viewZ(gl_FragCoord.z), s = viewZ(texelFetch(uDepth, ivec2(gl_FragCoord.xy)*2, 0).r);
   a *= clamp((s-z)/(vSize*.7), 0., 1.); if (a < .003) discard;
   float dist = length(vRel); vec3 V = vRel/dist; float k = .62+1.7*pow(max(0.,dot(V,SUN)),5.);
@@ -154,13 +161,13 @@ void main(){
 }`;
 
 const GRIT_VS = `${HEAD}${TOUCH} uniform vec3 uCamVel; uniform vec2 uRes; out vec2 vP; out float vA; out vec3 vTone;
-void main(){
-  float t = uTime - iV.w - aS.x/60. + .05, side = aS.y < .5 ? -1. : 1.;
+void main(){ vec4 S = own();
+  float t = uTime - iV.w - S.x/60. + .05, side = S.y < .5 ? -1. : 1.;
   vP = aQ; vA = 0.; vTone = vec3(0.); if (t < 0. || t > 1.1) { gl_Position = vec4(2.); return; }
-  float r1 = fract(aS.y*2.), r2 = aS.z, r3 = aS.w;
+  float r1 = fract(S.y*2.), r2 = S.z, r3 = S.w;
   vec3 n = iN.xyz, R = normalize(cross(iV.xyz, n) + 1e-5), v0 = R*side*mix(.5,9.,r1) + n*mix(1.5,9.,r2*r2) + iV.xyz*mix(.05,.5,r3);
   float k = 1.6, e = (1.-exp(-k*t))/k;
-  vec3 p = iP.xyz + iV.xyz*(aS.x/60. + .02) + R*side*r2*.7 + v0*e - vec3(0.,4.6,0.)*t*t - uCam;
+  vec3 p = iP.xyz + iV.xyz*(S.x/60. + .02) + R*side*r2*.7 + v0*e - vec3(0.,4.6,0.)*t*t - uCam;
   // stretched along the way it moved across the picture while the shutter was open
   vec3 q = p - (v0*exp(-k*t) - vec3(0.,9.,0.)*t - uCamVel)*.0055;
   vec4 a = uVP*vec4(p,1.), b = uVP*vec4(q,1.); if (a.w < .3 || b.w < .3) { gl_Position = vec4(2.); return; }

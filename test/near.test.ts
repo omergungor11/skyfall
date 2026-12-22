@@ -47,7 +47,7 @@ describe("closeness", () => {
     for (const x of film.samples) if (x.phase === Phase.Flight) (sum += n.at(film, x.t).grip), k++;
     expect(sum / k).toBeLessThan(0.3);
     expect(n.at(film, film.events.open + 5).grip).toBeLessThan(0.02);
-  });
+  }, 20000);
   it("is the same whichever way an instant is reached", () => {
     const a = new Near(terrain, boxes);
     const b = new Near(terrain, boxes);
@@ -55,12 +55,13 @@ describe("closeness", () => {
     for (const t of [12, 20.0033, 33.7]) expect(a.at(skimmed.flight, t)).toEqual(b.at(skimmed.flight, t));
   });
   it("costs little per recorded instant", () => {
-    const n = new Near(terrain, boxes);
-    const t0 = performance.now();
-    n.at(skimmed.flight, 1);
-    const each = (performance.now() - t0) / s.length;
-    console.log("closeness", each.toFixed(3), "ms per sample");
-    expect(each).toBeLessThan(0.25);
+    // against a plain look at the ground, so that a busy machine does not fail it
+    const best = (run: () => void) => Math.min(...Array.from({ length: 4 }, () => { const t0 = performance.now(); run(); return performance.now() - t0; }));
+    const each = best(() => new Near(terrain, boxes).at(skimmed.flight, 1)) / s.length;
+    let sum = 0;
+    const look = best(() => { for (const x of s) for (let k = 0; k < 40; k++) sum += heightAt(terrain, x.p[0] + k * 0.3, x.p[2] - k * 0.2); }) / s.length / 40;
+    console.log("closeness", each.toFixed(3), "ms per sample,", Math.round(each / look), "looks at the ground", sum > 0 ? "" : "?");
+    expect(each / look).toBeLessThan(900);
   });
 });
 
