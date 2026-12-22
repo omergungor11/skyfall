@@ -440,7 +440,7 @@ const CELL = 64;
 const FLOATS = 16;
 /** Pixels across at which a crag drops to the next level of detail, and vanishes. */
 const STEPS = [560, 170, 12];
-interface Cluster { lo: Vec3; hi: Vec3; list: { at: number; mid: Vec3; r: number; size: number; shape: number }[] }
+interface Cluster { lo: Vec3; hi: Vec3; list: { at: number; c: Vec3; n: Vec3; mid: Vec3; r: number; size: number; shape: number }[] }
 
 export class Crags {
   /** solid, and handing over between levels */
@@ -471,7 +471,7 @@ export class Crags {
         c.lo[a] = Math.min(c.lo[a]!, b.mid[a]! - b.r);
         c.hi[a] = Math.max(c.hi[a]!, b.mid[a]! + b.r);
       }
-      c.list.push({ at: i * FLOATS, mid: b.mid, r: b.r, size: k.size, shape: k.shape });
+      c.list.push({ at: i * FLOATS, c: k.c, n: k.n, mid: b.mid, r: b.r, size: k.size, shape: k.shape });
     });
     this.clusters = [...cells.values()];
     for (const s of shapes)
@@ -504,6 +504,9 @@ export class Crags {
       for (const k of c.list) {
         const [x, y, z] = [k.mid[0] - cam[0], k.mid[1] - cam[1], k.mid[2] - cam[2]];
         if (!see([x - k.r, y - k.r, z - k.r], [x + k.r, y + k.r, z + k.r])) continue;
+        // from behind its wall a crag has drawn back in (see round_ in the shader); a corner of it could still poke through
+        const back = sub(cam, k.c);
+        if (dot(k.n, back) < -0.22 * len(back)) continue;
         const px = (k.size * scale) / Math.max(1, Math.hypot(x, y, z));
         // 0 finest .. 3 gone, with a dithered hand-over either side of each step
         let lod = 0;
