@@ -1,3 +1,1 @@
-Projenin şu anki durumunu çıkar: `CLAUDE.md`, `sky-docs/MEMORY.md`, `sky-tasks/task-index.md` ve son
-commit'ler (varsa en son handoff dokümanı da). Kısa bir rapor ver: nerede kaldık, aktif/sıradaki
-task'lar, dikkat edilecek notlar. Kod değiştirme.
+CLAUDE.md, sky-docs/MEMORY.md ve sky-tasks/task-index.md dosyalarını oku, `git log --oneline -10` ve `git status` çalıştır, durumu 5 satırda özetle.

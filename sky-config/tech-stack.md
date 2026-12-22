@@ -1,22 +1,6 @@
 # Tech Stack
 
-> Proje ozelinde doldurulur — sablon bilincli olarak iskelet birakildi.
-> Versiyonlariyla birlikte yaz; buyuk versiyon yukseltmeleri DECISIONS.md'ye kaydedilir.
-
-## Runtime
--
-
-## Backend
--
-
-## Frontend
--
-
-## Database / Cache
--
-
-## Infrastructure
--
-
-## Testing
--
+- TypeScript 7 (strict), Vite 8, Vitest 5
+- WebGL2 / GLSL ES 3.00, Web Audio, Web Worker
+- Playwright + Chrome + ffmpeg: yalnız kare ve video çıktısı için
+- Runtime dependency yok

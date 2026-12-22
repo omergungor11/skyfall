@@ -1,19 +1,5 @@
 # Project Memory
 
-## Project Info
-- [1 cumle: bu proje ne]
-
-## Project Status
-- **Phase 0**: PENDING — Project setup
-
-## Important Patterns
-- [Dikkat edilecek teknik detay]
-
-## Known Issues / Gotchas
-- [Henuz yok]
-
-## Working Credentials (Dev)
-- [Sadece dev seed — gercek secret ASLA buraya yazilmaz]
-
-> Kurallar: session basinda oku; gotcha/pattern kesfedilince aninda guncelle;
-> yanlis/eski bilgiyi sil; kisa tut. Mimari kararlar buraya DEGIL → DECISIONS.md.
+- Arazi yüksekliği CPU'da (`heightAt`) ve GPU'da (`cubicH`) aynı formülle okunur; birini değiştirirsen diğerini de değiştir.
+- Kübik enterpolasyon uçurum kenarında taşıp sahte tepe yapıyordu; `cr` bu yüzden sınırlı.
+- Arazi ya da pilot ayarı değişince uçuş çizgisi de değişir: kamera testleri (`test/director.test.ts`) bozulanı gösterir.

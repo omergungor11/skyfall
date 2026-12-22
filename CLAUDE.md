@@ -1,42 +1,27 @@
 # Skyfall
 
-[1-2 cümle proje açıklaması]
-
-- **GitHub**: [repo URL]
+Tarayıcıda çalışan, gerçek aerodinamikle hesaplanan sinematik wingsuit uçuşu. Runtime bağımlılığı yok.
 
 ## Workspace
 
 ```
-# CUSTOMIZE: proje dizin yapısı (apps/, packages/, portlar)
+src/world     arazi üretimi (worker'da)      src/physics  uçuş simülasyonu
+src/gfx       WebGL2 motoru, post            src/scene    arazi, pilot, ağaç, duman, bulut çizimi
+src/film      planlar ve kameralar           src/audio    sentezlenen ses
+scripts       map, fly, shots, play, render  out/         üretilmiş çıktı (git dışında)
 ```
 
 ## Komutlar
 
 ```bash
-# CUSTOMIZE: dev / build / typecheck / lint / test komutları
+pnpm dev | pnpm build | pnpm typecheck | pnpm test
+pnpm exec vite --port 4181 --strictPort   # shots / render / play bu portu bekler
+pnpm exec tsx scripts/fly.ts              # uçuşu sayı olarak döker
 ```
 
-Bir işi bitmiş saymadan önce typecheck + lint + ilgili testler geçmeli.
+İş bitmeden önce typecheck ve test geçmeli; görsel değişiklikte `pnpm shots` karelerine bak.
 
 ## Conventions
 
-- Commit: `feat|fix|refactor|docs|chore|test(scope): açıklama` — attribution satırı YOK
-- Branch: `main` production-ready; feature işleri `feat/<kısa-açıklama>`
-- Kod standartları → `sky-config/conventions.md`, teknolojiler → `sky-config/tech-stack.md`
-
-## Proje durumu ve hafıza
-
-- `sky-tasks/task-index.md` — phase'ler ve task listesi; task bitince durumunu güncelle
-- `sky-tasks/phases/` — task detayları ve acceptance criteria
-- `sky-docs/MEMORY.md` — gotcha'lar ve öğrenilen pattern'ler; keşfedince güncelle, eskiyeni sil
-- `sky-docs/DECISIONS.md` — mimari kararlar (tarih + gerekçe)
-- `sky-plans/` — uygulama planları
-
-Session'a başlarken durumu `/cold-start` ile al; session'ı devrederken `handoff` skill'ini kullan.
-
-## Büyük işler
-
-Subagent'lar `.claude/agents/` altında (backend, frontend, database, devops, docs) — her birinin
-scope dizini tanımında yazılı. Bağımsız işler paralel, bağımlılar sıralı gider. Çok adımlı bir
-hedef için `/goal`, geniş çaplı paralel iş (çok modüllü feature, toplu review) için workflow
-(`ultracode`) kullanılabilir.
+- Commit: `feat|fix|refactor|docs|chore|test(scope): açıklama`, attribution satırı YOK
+- Kurallar `sky-config/`, kararlar `sky-docs/DECISIONS.md`, tuzaklar `sky-docs/MEMORY.md`, işler `sky-tasks/task-index.md`

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Skyfall</title>
+    <meta name="description" content="A wingsuit flight from a 2,600 m wall to a valley meadow. Real aerodynamics, from-scratch WebGL2 engine." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M1 9l13-4h4l13 4-10 6 3 12-8-6-8 6 3-12z' fill='%23f0480f'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud" hidden>
+      <div class="tele">
+        <p><b id="alt">0</b><span>m altitude</span></p>
+        <p><b id="spd">0</b><span>km/h</span></p>
+        <p><b id="agl">0</b><span id="agll">m to the rock</span></p>
+        <p><b id="gee">1.0</b><span>g</span></p>
+      </div>
+    </div>
+    <div id="title"><h1>Skyfall</h1><p id="sub">Building the mountain</p><button id="play" hidden>Jump</button></div>
+    <div id="bar" hidden>
+      <button id="pp" aria-label="Pause">Pause</button>
+      <input id="seek" type="range" min="0" max="1" step="0.0005" value="0" aria-label="Timeline" />
+      <button id="cam">Film</button>
+      <button id="snd">Sound on</button>
+      <button id="data">Data</button>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

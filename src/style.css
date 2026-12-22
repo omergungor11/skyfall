@@ -1,0 +1,24 @@
+:root { color-scheme: dark; font-family: "Avenir Next Condensed", "Avenir Next", "Helvetica Neue", Arial, sans-serif; color: #f4f1ea; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 10px 12px; }
+button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-offset: 2px; }
+#title { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none; transition: opacity 0.9s; }
+#title h1 { margin: 0; font-weight: 700; font-size: clamp(56px, 13vw, 200px); line-height: 0.9; letter-spacing: -0.035em; text-shadow: 0 2px 40px #0006; }
+#title p { margin: 18px 0 0; font-size: 20px; font-weight: 600; text-shadow: 0 1px 3px #000c, 0 0 24px #000a; }
+#title button { pointer-events: auto; margin-top: 28px; padding: 14px 44px; font-size: 20px; font-weight: 600; background: #f0480f; color: #fff; border-radius: 2px; }
+#title button:hover { background: #ff5a1f; }
+#title.off { opacity: 0; }
+#title.off button { visibility: hidden; }
+#hud { position: fixed; left: 32px; bottom: calc(max(0px, (100vh - 100vw / 2.39) / 2) + 24px); pointer-events: none; text-shadow: 0 1px 10px #000a; }
+.tele { display: flex; gap: 30px; }
+.tele p { margin: 0; min-width: 74px; }
+.tele b { display: block; font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.tele span { font-size: 14px; opacity: 0.8; }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; align-items: center; padding: 6px 20px; font-size: 15px; background: linear-gradient(#0000, #000b); transition: opacity 0.4s; }
+#bar.idle { opacity: 0; }
+#bar:focus-within { opacity: 1; }
+#seek { flex: 1; accent-color: #f0480f; min-width: 60px; }
+@media (max-width: 640px) { .tele { gap: 14px; } .tele b { font-size: 24px; } #hud { left: 16px; bottom: 60px; } #snd, #data { display: none; } }

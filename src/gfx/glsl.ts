@@ -1,0 +1,97 @@
+import { FAR_SIZE, SIZE, WATER_Y } from "../world/terrain";
+
+/** Direction to the sun: morning light straight up the valley wall. */
+export const SUN = (() => {
+  const v = [0.74, 0.62, 0.46];
+  const l = Math.hypot(...v);
+  return v.map((x) => x / l) as [number, number, number];
+})();
+export const FAR_PLANE = 70000;
+
+/** Logarithmic depth: millimetres at the helmet, kilometres at the horizon. */
+export const DEPTH = `
+const float LC = ${(1 / Math.log2(FAR_PLANE + 1)).toFixed(9)};
+vec4 logz(vec4 p){ p.z = (2.*log2(max(1e-5, p.w + 1.))*LC - 1.)*p.w; return p; }
+float viewZ(float d){ return exp2(d/LC) - 1.; }
+`;
+
+export const ATMOS = `
+const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
+const vec3 BR = vec3(5.8e-6, 13.5e-6, 33.1e-6);
+const float BM = 1.1e-5;
+const float HR = 8000., HM = 1300.;
+const float PI = 3.14159265;
+const vec3 SUNLIGHT = vec3(1.0, .83, .64)*19.;
+const vec3 SKYLIGHT = vec3(.40, .57, .92)*3.9;
+// optical depth of an exponential medium along a straight segment
+float depthExp(float h0, float dy, float dist, float H){
+  float a = exp(-max(h0,-200.)/H);
+  float k = dy*dist/H;
+  return a*dist*(abs(k) < 1e-3 ? 1.-.5*k : (1.-exp(-clamp(k,-40.,40.)))/k);
+}
+vec3 scatter(vec3 dir){
+  float c = dot(dir, SUN);
+  float pr = .0597*(1.+c*c);
+  float g = .76, g2 = g*g;
+  float pm = .1194*(1.-g2)*(1.+c*c)/((2.+g2)*pow(max(1e-4,1.+g2-2.*g*c),1.5));
+  return vec3(pr, pm, c);
+}
+// single scattering in closed form: used for haze and for the sky alike
+vec3 aerial(vec3 col, float h0, vec3 dir, float dist){
+  float dr = depthExp(h0, dir.y, dist, HR), dm = depthExp(h0, dir.y, dist, HM);
+  vec3 tr = BR*dr; float tm = BM*dm;
+  vec3 T = exp(-(tr + tm*1.1));
+  vec3 s = scatter(dir);
+  vec3 sun = vec3(1.,.88,.72)*22.;
+  vec3 ins = (tr*s.x*1.25 + vec3(tm)*(s.y+.035))/(tr + tm*1.1 + 1e-9)*sun;
+  return col*T + ins*(1.-T);
+}
+vec3 sky(vec3 dir, float h0){
+  vec3 d = normalize(vec3(dir.x, max(dir.y, .0)+.012, dir.z));
+  float dist = min(160000., 42000./max(d.y,.05));
+  return aerial(vec3(0.), h0, d, dist);
+}
+`;
+
+export const HEIGHT = `
+uniform sampler2D uH, uFar, uBake, uFarBake;
+const float SZ = ${SIZE.toFixed(1)}, FS = ${FAR_SIZE.toFixed(1)}, WATER = ${WATER_Y.toFixed(1)};
+float tapH(sampler2D t, vec2 p){ // manual bilinear: float filtering is optional in WebGL2
+  vec2 f = fract(p); ivec2 i = ivec2(floor(p)); ivec2 m = textureSize(t,0)-1;
+  float a = texelFetch(t, clamp(i,ivec2(0),m),0).r, b = texelFetch(t, clamp(i+ivec2(1,0),ivec2(0),m),0).r;
+  float c = texelFetch(t, clamp(i+ivec2(0,1),ivec2(0),m),0).r, d = texelFetch(t, clamp(i+ivec2(1),ivec2(0),m),0).r;
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
+}
+float cr(vec4 v, float t){ return clamp(v.y+.5*t*(v.z-v.x+t*(2.*v.x-5.*v.y+4.*v.z-v.w+t*(3.*(v.y-v.z)+v.w-v.x))), min(v.y,v.z)-.25, max(v.y,v.z)+.25); }
+float cubicH(sampler2D t, vec2 p){
+  vec2 f = fract(p); ivec2 i = ivec2(floor(p)); vec4 r, c;
+  for(int y=0;y<4;y++){ for(int x=0;x<4;x++) r[x] = texelFetch(t, i+ivec2(x-1,y-1),0).r; c[y] = cr(r, f.x); }
+  return cr(c, f.y);
+}
+float farMix(vec2 p){ vec2 e = abs(p); return smoothstep(SZ*.5-420., SZ*.5-60., max(e.x,e.y)); }
+float heightAt(vec2 p, bool fine){
+  float k = farMix(p), h = 0.;
+  if (k < 1.) { vec2 q = (p/SZ+.5)*vec2(textureSize(uH,0))-.5; h = fine ? cubicH(uH,q) : tapH(uH,q); }
+  if (k > 0.) h = mix(h, tapH(uFar, (p/FS+.5)*vec2(textureSize(uFar,0))-.5), k);
+  return h;
+}
+// xyz: normal, w: packed sun visibility + ambient occlusion
+void surface(vec2 p, out vec3 n, out float sun, out float ao){
+  float k = farMix(p);
+  vec4 a = mix(texture(uBake, p/SZ+.5), texture(uFarBake, p/FS+.5), k);
+  n = normalize(vec3(a.x, sqrt(max(.01,1.-dot(a.xy,a.xy))), a.y)); sun = a.z; ao = a.w;
+}
+`;
+
+export const NOISE = `
+float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float ign(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(.06711056,.00583715)))); }
+`;
+
+export const TONEMAP = `
+vec3 aces(vec3 x){
+  const mat3 A = mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
+  const mat3 B = mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
+  x = A*x; x = (x*(x+.0245786)-.000090537)/(x*(.983729*x+.4329510)+.238081); return clamp(B*x,0.,1.);
+}
+`;

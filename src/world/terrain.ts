@@ -16,6 +16,8 @@ export interface Terrain {
   cell: number;
   h: Float32Array;
   far: Float32Array;
+  /** where the pilot stands */
+  exit: Vec3;
 }
 
 const river = (z: number) => 520 + 230 * Math.sin(z / 900) + 60 * Math.sin(z / 310 + 1);
@@ -44,9 +46,13 @@ const face = (s: number, z: number): number => {
   const e1 = s + jag * smoothstep(20, 160, Math.abs(z)) + 150 * fbm(z / 500, 6.1, 3) * smoothstep(60, 400, Math.abs(z)) + 0.0003 * Math.min(z * z, 9e5);
   let h: number;
   const wall2 = 2050 + 420 * fbm(z / 700, 1.2, 5) * smoothstep(60, 420, Math.abs(z));
-  if (e1 < 0) h = 2620 - e1 * 0.55;
+  if (e1 < 0) h = 2620 - e1 * (0.2 + 0.35 * smoothstep(20, 220, -e1));
   else {
-    const drop1 = 520 * smoothstep(-6, 34, e1);
+    // three buttressed tiers with snow ledges between them
+    const l1 = 16 * fbm(z / 95, 2.7, 3) * smoothstep(8, 60, Math.abs(z));
+    const l2 = 20 * fbm(z / 130, 5.9, 3) * smoothstep(8, 60, Math.abs(z));
+    const drop1 =
+      520 * (0.36 * smoothstep(-5, 9, e1) + 0.3 * smoothstep(17, 31, e1 + l1) + 0.34 * smoothstep(42, 60, e1 + l2));
     const t = clamp(s, 0, wall2);
     // slope eases from 0.80 to 0.52 along the couloir
     const run = 0.8 * t - 0.00007 * t * t;
@@ -144,7 +150,8 @@ const erode = (h: Float32Array, n: number, drops: number, cell: number) => {
         h[k + n]! += dep * (1 - fx) * fy;
         h[k + n + 1]! += dep * fx * fy;
       } else {
-        const er = Math.min((cap - sed) * 0.32, -dh);
+        // bare walls shed water without being cut into flutes
+        const er = Math.min((cap - sed) * 0.32, -dh) * (1 - smoothstep(1.0, 1.9, -dh / cell));
         for (let i = 0; i < off.length; i++) h[k + off[i]!]! -= er * wt[i]!;
         sed += er;
       }
@@ -185,8 +192,23 @@ export const generateTerrain = (n = 2048, progress: (p: number) => void = () => 
   for (let j = 0; j < FAR_N; j++)
     for (let i = 0; i < FAR_N; i++)
       far[j * FAR_N + i] = macro((i + 0.5) * fc - FAR_SIZE / 2, (j + 0.5) * fc - FAR_SIZE / 2);
+  const t: Terrain = { n, cell, h, far, exit: [0, 0, 0] };
+  t.exit = findExit(t);
+  // trodden platform behind the lip
+  const [ex, ey, ez] = t.exit;
+  for (let j = -5; j <= 5; j++)
+    for (let i = -6; i <= 0; i++) {
+      const u = Math.floor((ex + SIZE / 2) / cell - 0.5) + i;
+      const v = Math.floor((ez + SIZE / 2) / cell - 0.5) + j;
+      const x = (u + 0.5) * cell - SIZE / 2;
+      const z = (v + 0.5) * cell - SIZE / 2;
+      const k = v * n + u;
+      const w = 1 - smoothstep(9, 22, Math.hypot(x - ex, z - ez));
+      h[k] = mix(h[k]!, ey + Math.max(0, ex - x) * 0.09 + 0.5 * noise2(x / 9, z / 9), w * 0.92);
+    }
+  t.exit[1] = heightAt(t, ex, ez);
   progress(1);
-  return { n, cell, h, far };
+  return t;
 };
 
 const bilinear = (a: Float32Array, n: number, u: number, v: number): number => {
@@ -202,10 +224,29 @@ const bilinear = (a: Float32Array, n: number, u: number, v: number): number => {
   );
 };
 
+/** Cubic through b..c, not allowed to ring: a cliff edge must not grow a false crest. */
+const cr = (a: number, b: number, c: number, d: number, t: number) =>
+  clamp(
+    b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))),
+    Math.min(b, c) - 0.25,
+    Math.max(b, c) + 0.25,
+  );
+
+/** Catmull-Rom over the eroded tile, matching what the vertex shader draws up close. */
 export const heightAt = (t: Terrain, x: number, z: number): number => {
   const half = SIZE / 2;
   const e = Math.max(Math.abs(x), Math.abs(z));
-  if (e < half - 8) return bilinear(t.h, t.n, (x + half) / t.cell - 0.5, (z + half) / t.cell - 0.5);
+  if (e < half - 60) {
+    const u = (x + half) / t.cell - 0.5;
+    const v = (z + half) / t.cell - 0.5;
+    const i = Math.floor(u);
+    const j = Math.floor(v);
+    const fx = u - i;
+    const h = t.h;
+    const row = (k: number) => cr(h[k - 1]!, h[k]!, h[k + 1]!, h[k + 2]!, fx);
+    const k = j * t.n + i;
+    return cr(row(k - t.n), row(k), row(k + t.n), row(k + 2 * t.n), v - j);
+  }
   const c = FAR_SIZE / FAR_N;
   return bilinear(t.far, FAR_N, (x + FAR_SIZE / 2) / c - 0.5, (z + FAR_SIZE / 2) / c - 0.5);
 };
@@ -224,8 +265,8 @@ export const findExit = (t: Terrain): Vec3 => {
   for (let z = -90; z <= 90; z += 3)
     for (let x = EDGE_X - 70; x <= EDGE_X + 50; x += 2) {
       const h = heightAt(t, x, z);
-      const flat = Math.abs(heightAt(t, x - 5, z) - h);
-      const score = (h - heightAt(t, x + 12, z)) * 2 + (h - heightAt(t, x + 45, z)) - flat * 6;
+      const flat = Math.max(Math.abs(heightAt(t, x - 6, z) - h), Math.abs(heightAt(t, x - 14, z) - h) * 0.6);
+      const score = Math.min(90, h - heightAt(t, x + 14, z)) * 2 + (h - heightAt(t, x + 45, z)) - flat * 40;
       if (score > best) {
         best = score;
         p = [x, h, z];

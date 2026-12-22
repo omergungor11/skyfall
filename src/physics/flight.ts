@@ -3,7 +3,7 @@ import {
 } from "../math/vec";
 import type { Quat, Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
-import { couloir, EDGE_X, findExit, heightAt, normalAt, WATER_Y } from "../world/terrain";
+import { couloir, EDGE_X, heightAt, normalAt, WATER_Y } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { airDensity, CANOPY, canopyCD, canopyCL, G, SUIT, suitCD, suitCL } from "./aero";
 
@@ -60,7 +60,7 @@ const windAt = (p: Vec3, t: number, agl: number): Vec3 => {
 };
 
 export const simulate = (terrain: Terrain): Flight => {
-  const exit = findExit(terrain);
+  const exit = terrain.exit;
   const ground = (x: number, z: number) => Math.max(WATER_Y, heightAt(terrain, x, z));
 
   let p: Vec3 = [exit[0], exit[1] + STAND, exit[2]];

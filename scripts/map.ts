@@ -1,7 +1,7 @@
 // Quick look at the generated world without a browser: hillshade + flight-line profile.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { generateTerrain, heightAt, findExit, couloir, SIZE, EDGE_X } from "../src/world/terrain";
+import { generateTerrain, heightAt, couloir, SIZE, EDGE_X } from "../src/world/terrain";
 const t0 = performance.now();
 const t = generateTerrain(2048);
 console.log("gen ms", Math.round(performance.now() - t0));
@@ -19,7 +19,7 @@ for (let j = 0; j < N; j++)
 mkdirSync("out", { recursive: true });
 writeFileSync("out/map.ppm", Buffer.concat([Buffer.from(`P6 ${N} ${N} 255\n`), b]));
 execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", "out/map.ppm", "out/map.png"]);
-console.log("exit", findExit(t));
+console.log("exit", t.exit);
 let row = "";
 for (let s = -100; s <= 3600; s += 100) row += `${s}:${Math.round(heightAt(t, EDGE_X + s, couloir(s)))} `;
 console.log(row);
