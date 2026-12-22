@@ -385,21 +385,25 @@ const REL = `vec3 rel(vec2 uv, float z){ vec4 a = uInv*vec4(uv*2.-1.,1.,1.); vec
 return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
 
 // Horizon-based ambient occlusion, half resolution: seats boulders, trees and limbs on what they touch.
-const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uInv, uVP; uniform vec2 uRes; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
+const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uInv, uVP; uniform vec2 uRes; uniform vec3 uHero; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
 ${DEPTH}${NOISE}${REL}
 const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
 // always read and rebuild at texel centres: a half-res pixel otherwise sits exactly between four
 vec3 at(vec2 p){ ivec2 i = clamp(ivec2(p*uRes), ivec2(0), ivec2(uRes)-1); return rel((vec2(i)+.5)/uRes, viewZ(texelFetch(uDepth,i,0).r)); }
 void main(){
   vec2 uv = (floor(gl_FragCoord.xy)*2.+.5)/uRes; float z = viewZ(texelFetch(uDepth,ivec2(uv*uRes),0).r); o = vec4(1.); if (z > 1400.) return;
+  vec3 P = rel(uv,z), N = vec3(0.,1.,0.);
+  if (z < 260.) { vec2 e = 1./uRes; vec3 a = at(uv+vec2(e.x,0.))-P, b = P-at(uv-vec2(e.x,0.)), c = at(uv+vec2(0.,e.y))-P, d = P-at(uv-vec2(0.,e.y));
+    N = normalize(cross(dot(a,a)<dot(b,b)?a:b, dot(c,c)<dot(d,d)?c:d)); if (dot(N,P) > 0.) N = -N; }
   // sun shadows of whatever is on screen: every tree, boulder and ledge, marched towards the sun
-  { vec3 P = rel(uv,z); float L = clamp(z*.16, .5, 46.), j = fract(ign(gl_FragCoord.xy+uSeed*2.7)), lit = 1.;
+  { float own = length(uHero) < 1.5 ? 1.8 : 0.; // seen from the helmet, the wing at the edge of the picture hides the sun from nothing (its real shadow comes from the shadow map)
+    float L = clamp(z*.16, .5, 46.), j = fract(ign(gl_FragCoord.xy+uSeed*2.7)), lit = 1.;
     for(int i=0;i<20;i++){ float k = (float(i)+.25+.75*j)/20., t = L*k*k + z*.0012*uCoarse; vec4 q = uVP*vec4(P+SUN*t,1.); if (q.w < .1) break; vec2 s = q.xy/q.w*.5+.5; if (any(lessThan(s,vec2(0.)))||any(greaterThan(s,vec2(1.)))) break;
-      float d = q.w - viewZ(textureLod(uDepth,s,0.).r); if (d > (.02*t + z*.0009)*uCoarse && d < .55*t + .25 + z*.004) { lit = smoothstep(.55,1.,k); break; } }
+      float zz = viewZ(textureLod(uDepth,s,0.).r), d = q.w - zz; if (zz > own && d > (.02*t + z*.0009)*uCoarse && d < .55*t + .25 + z*.004) {
+        if (z < 60. && dot(rel(s,zz)-P, N) < .03*t + z*.002) continue; // flat ground seen at a low angle: one pixel of it spans more depth than the ray has climbed
+        lit = smoothstep(.55,1.,k); break; } }
     o.g = mix(lit, 1., smoothstep(900.,1400.,z)); }
   if (z > 260.) return;
-  vec2 e = 1./uRes; vec3 P = rel(uv,z), a = at(uv+vec2(e.x,0.))-P, b = P-at(uv-vec2(e.x,0.)), c = at(uv+vec2(0.,e.y))-P, d = P-at(uv-vec2(0.,e.y));
-  vec3 N = normalize(cross(dot(a,a)<dot(b,b)?a:b, dot(c,c)<dot(d,d)?c:d)); if (dot(N,P) > 0.) N = -N;
   float R = mix(.35, 1.6, smoothstep(2.,25.,z)), pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
   float th = ign(gl_FragCoord.xy+uSeed*5.588)*1.5708, j = fract(ign(gl_FragCoord.yx+uSeed*3.1)+.5), occ = 0.;
   for(int k=0;k<4;k++){ vec2 dir = vec2(cos(th),sin(th)); th += 1.5708; float m = 0.;

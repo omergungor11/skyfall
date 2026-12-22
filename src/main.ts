@@ -156,12 +156,13 @@ const start = async () => {
       draw();
     },
     /** Fly by script: hold turn and pitch for some seconds, pressing the action key first if asked. */
-    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number }) => {
+    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number; blind?: boolean }) => {
       if (o.restart) player.restart();
       view = o.view ?? view;
       if (o.press) player.action();
       player.input.turn = o.turn ?? 0;
       player.input.pitch = o.pitch ?? 0;
+      if (o.blind) return void player.advance(o.for ?? 0);
       // the last quarter second frame by frame, as play would have drawn it
       const tail = Math.min(15, Math.floor((o.for ?? 0) * 60));
       player.advance((o.for ?? 0) - tail / 60);

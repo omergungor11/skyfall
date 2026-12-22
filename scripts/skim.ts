@@ -31,7 +31,8 @@ for (const view of views) {
   for (const m of moves) {
     // a tenth of a second per decision; thirds of it when every frame of a film is wanted
     for (let i = 0; i < 3; i++) {
-      await fly({ ...m, press: first, for: 1 / 30 });
+      const blind = t < from - 0.5; // too early to matter for what is kept
+      await fly({ ...m, press: first, blind, for: 1 / 30 });
       first = false;
       t += 1 / 30;
       if (t < from || t > to + 1e-6 || (!video && t < from + n * every - 1e-6)) continue;
