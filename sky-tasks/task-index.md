@@ -15,5 +15,7 @@
 | 11 | v0.5: hassas kumanda, kaya, vadi ve su, gökyüzü | DONE |
 | 12 | Yakından derin görünen su; ev, çit ve suyla temas | BACKLOG |
 | 13 | v0.6 grafik: ölçüm ve küçük hatalar, TAA ve büyütme, uçurumlar (`sky-docs/GRAFIK.html` paket 0-2) | DONE |
-| 14 | v0.7 grafik: kalite seviyeleri ve yükleme, orman (paket 3-4) | BACKLOG |
-| 15 | v0.8 grafik: ışık, pilot ve paraşüt (paket 5-6) | BACKLOG |
+| 14 | v0.9: kalite seviyeleri ve yükleme (paket 3); orman (paket 4) v1 sonrası | BACKLOG |
+| 15 | Işık (paket 5) ve paraşüt kumaşı, v1 sonrası | BACKLOG |
+| 16 | v0.7: pilot, dalış hissi, yakın uçuş hissi (`sky-plans/v1.md`) | IN PROGRESS |
+| 17 | v0.8: arazi, görünen kayaya çarpma (8 ile birlikte) | BACKLOG |
