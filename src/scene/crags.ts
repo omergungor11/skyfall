@@ -5,8 +5,10 @@ import { CLOUDSHADE, LIMESTONE } from "./land";
 import { Director, sampleFlight } from "../film/director";
 import { heightAt, normalAt, STRIP } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
+import { bedOf, carve, carvedIn, survey } from "../world/cliff";
+import type { Lay } from "../world/cliff";
+import { ask } from "../world/work";
 import type { Flight } from "../physics/flight";
-import type { World } from "../world/load";
 import { fbm, rng } from "../math/noise";
 import { add, addScaled, clamp, smoothstep, cross, dot, len, norm, quatRotate, scale, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
@@ -196,11 +198,19 @@ const drawn = (t: Terrain) => {
     return u > v ? vert(i, j) * (1 - u) + vert(i + 1, j) * (u - v) + vert(i + 1, j + 1) * v : vert(i, j) * (1 - v) + vert(i, j + 1) * (v - u) + vert(i + 1, j + 1) * u;
   };
 };
-type Height = ReturnType<typeof drawn>;
+/** Is a point in rock? */
+type Rock = (x: number, y: number, z: number) => boolean;
+/** The walls as they are drawn: carved near the flight, the grid's triangles further out. */
+const standing = (t: Terrain, lay: Lay): { rock: Rock; carved: (x: number, z: number) => boolean } => {
+  const h = drawn(t);
+  const volume = carve(lay).any;
+  const carved = carvedIn(lay);
+  return { carved, rock: (x, y, z) => (carved(x, z) ? volume(x, y, z) > 0 : y <= h(x, z)) };
+};
 
 /** How far along -n from `o` the wall is, starting `lead` metres out; null if it is not there. */
-const probe = (h: Height, o: Vec3, n: Vec3, lead: number): number | null => {
-  const out = (s: number) => o[1] - n[1] * s > h(o[0] - n[0] * s, o[2] - n[2] * s);
+const probe = (rock: Rock, o: Vec3, n: Vec3, lead: number): number | null => {
+  const out = (s: number) => !rock(o[0] - n[0] * s, o[1] - n[1] * s, o[2] - n[2] * s);
   if (!out(-lead)) return null;
   for (let s = -lead + 1.5; s <= lead + 3; s += 1.5) {
     if (out(s)) continue;
@@ -226,7 +236,7 @@ const quadric = (d: number[]) => {
 };
 
 /** Lay a shape on the wall round `p`: turned to its mean slope, bent to its curve, never far proud of it. */
-const seat = (t: Terrain, wall: Height, s: Shape, shape: number, p: Vec3, size: number, roll: number, yaw: number, mirror: 1 | -1, wide: number): Crag | null => {
+const seat = (t: Terrain, { rock: wall, carved }: ReturnType<typeof standing>, s: Shape, shape: number, p: Vec3, size: number, roll: number, yaw: number, mirror: 1 | -1, wide: number): Crag | null => {
   let n = normalAt(t, p[0], p[2], 2);
   if (n[1] > 0.72) return null;
   const [hx, hy] = [s.half[0] * size * wide * 0.82, (s.half[1] * size * 0.82) / wide];
@@ -254,7 +264,9 @@ const seat = (t: Terrain, wall: Height, s: Shape, shape: number, p: Vec3, size: 
     }
   }
   const f = fit!;
-  if (n[1] > 0.6 || n[1] < -0.2) return null;
+  // carved rock is uneven itself and lies well inside the measured face: a crag comes out a little there, or it would drown
+  const rough = carved(c[0], c[2]);
+  if (n[1] > (rough ? 0.74 : 0.6) || n[1] < -0.2) return null;
   // what the quadric misses would leave the crag hanging in the air, or show a folded face it cannot follow
   let gap = 0, over = 0;
   d.forEach((z, k) => {
@@ -264,22 +276,23 @@ const seat = (t: Terrain, wall: Height, s: Shape, shape: number, p: Vec3, size: 
     gap = Math.max(gap, miss);
     over = Math.max(over, -miss);
   });
-  if (gap > 0.5 + size * 0.08 || over > 1 + size * 0.12) return null;
+  if (rough ? gap > 1.2 + size * 0.16 || over > 2 + size * 0.2 : gap > 0.5 + size * 0.08 || over > 1 + size * 0.12) return null;
   // the wall has to carry on above it: a block standing over a crest reads as something set on top
   for (const u of [-0.7, 0, 0.7])
     if (probe(wall, add(add(c, scale(right, u * hx)), scale(up, 1.45 * hy)), n, lead) === null) return null;
   up = norm(addScaled([0, 1, 0], n, -n[1]));
   right = cross(up, n);
-  // where the triangles cut far across the true face the wall moves with every step of the camera
-  const fine: Height = (x, z) => ground(t, x, z);
+  // where the grid's triangles cut far across the true face, the wall moves with every step of the camera
+  const fine: Rock = (x, y, z) => y <= ground(t, x, z);
   for (const [u, v] of [[0, 0], [-0.8, -0.8], [0.8, -0.8], [-0.8, 0.8], [0.8, 0.8]] as const) {
     const o = add(add(c, scale(right, u * hx)), scale(up, v * hy));
+    if (carved(o[0], o[2])) continue;
     const a = probe(wall, o, n, lead);
     const b = probe(fine, o, n, lead);
     if (a === null || b === null || Math.abs(a - b) > 1 + size * 0.08) return null;
   }
   // lie along the beds, which dip a little across the face
-  const tilt = Math.atan(-(0.16 * right[0] - 0.09 * right[2]) / Math.max(0.3, up[1])) + roll;
+  const tilt = Math.atan(-(0.08 * right[0] - 0.05 * right[2]) / Math.max(0.3, up[1])) + roll;
   const x = add(scale(right, Math.cos(tilt)), scale(up, Math.sin(tilt)));
   const y = add(scale(up, Math.cos(tilt)), scale(right, -Math.sin(tilt)));
   const tx = norm(add(scale(x, Math.cos(yaw)), scale(n, -Math.sin(yaw))));
@@ -291,14 +304,15 @@ const seat = (t: Terrain, wall: Height, s: Shape, shape: number, p: Vec3, size: 
     bend: [bent(f.uu, hx), bent(f.uv, Math.sqrt(hx * hy)), bent(f.vv, hy)],
   };
   // the terrain's own relief is drawn up to 2 m inside the measured surface when near
-  k.c = addScaled(k.c, k.n, -SINK);
+  k.c = addScaled(k.c, k.n, rough ? Math.min(0.8, 0.1 + 0.25 * over) : -SINK);
   // and further, until nothing stands further out of the collision surface than allowed
   const pos = s.lods[2]!.pos;
+  const most = rough ? 0.4 : PROUD - 0.3; // a carved wall leaves them room inside it
   for (let tries = 0; tries < 4; tries++) {
     let proud = false;
     for (let i = 0; i < pos.length && !proud; i += 3) {
       if (pos[i + 2]! <= 0.02) continue;
-      const q = addScaled(place(k, pos[i]!, pos[i + 1]!, pos[i + 2]!), k.n, -(PROUD - 0.3));
+      const q = addScaled(place(k, pos[i]!, pos[i + 1]!, pos[i + 2]!), k.n, -most);
       proud = q[1] > heightAt(t, q[0], q[2]);
     }
     if (!proud) return k;
@@ -352,7 +366,7 @@ const sightlines = (t: Terrain, f: Flight): [Vec3, Vec3][] => {
 };
 
 /** Where the crags stand: the same every time for the same ground and flight. */
-export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[]): Crag[] => {
+export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[], lay = survey(t, f.samples.map((s) => s.p))): Crag[] => {
   const path = f.samples.map((s) => s.p);
   const spots = wallPoints(t, path);
   const rand = rng(41);
@@ -361,7 +375,7 @@ export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[]): Crag[] => {
     [spots[i], spots[j]] = [spots[j]!, spots[i]!];
   }
   const flown = hash(path, 16);
-  const wall = drawn(t);
+  const wall = standing(t, lay);
   const sight = sightlines(t, f);
   const crossed = new Map<number, number[]>();
   const bin = (x: number, y: number, z: number) => ((x + 2048) * 4096 + z + 2048) * 4096 + y + 2048;
@@ -397,11 +411,11 @@ export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[]): Crag[] => {
   const cell = (p: Vec3, i = 0, j = 0, k = 0) => ((Math.floor(p[0] / 16) + i + 2048) * 4096 + Math.floor(p[2] / 16) + k + 2048) * 4096 + Math.floor(p[1] / 16) + j + 2048;
   const out: Crag[] = [];
   // big ones first, then what fills in round them
-  for (const [from, to, share, apart, floor] of [[9, 13, 0.14, 0.75, 0.1], [5.5, 9, 0.22, 0.62, 0.06], [3, 5.5, 0.3, 0.55, 0.06]] as const) {
+  for (const [from, to, share, apart, floor] of [[9, 13, 0.14, 0.8, 0.16], [5.5, 9, 0.18, 0.75, 0.16], [3, 5.5, 0.16, 0.8, 0.18]] as const) {
     for (const p of spots) {
       if (rand() > share) continue;
       // they gather along some beds and down some buttresses, with quiet wall between
-      const bed = p[1] + 0.16 * p[0] - 0.09 * p[2] + 5 * fbm(p[0] / 60, p[2] / 60, 2);
+      const bed = bedOf(p[0], p[1], p[2]);
       const along = p[0] + p[2];
       const beds = fbm(bed / 17 + 3.1, along / 160, 2);
       const ribs = fbm(along / 34 - 8.2, p[1] / 90, 2);
@@ -441,6 +455,10 @@ export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[]): Crag[] => {
   return out;
 };
 
+/** The same in a worker, while the pictures are still loading. */
+export const placeApart = (t: Terrain, f: Flight, shapes: Shape[], lay: Lay): Promise<Crag[]> =>
+  ask("Placing the crags", () => new Worker(new URL("./crags.worker.ts", import.meta.url), { type: "module" }), [t, f, shapes, lay], () => placeCrags(t, f, shapes, lay));
+
 // ------------------------------------------------------------ drawing ---
 const CELL = 64;
 const FLOATS = 16;
@@ -453,22 +471,27 @@ export class Crags {
   private progs: Program[];
   private tex: Tex;
   private clusters: Cluster[] = [];
-  private data: Float32Array;
+  private data = new Float32Array(0);
   /** one per shape, level of detail and program: the instances drawn this frame */
   private bins: { mesh: Mesh; buffer: WebGLBuffer; list: Float32Array; n: number }[] = [];
   private half: [number, number][];
-  readonly count: number;
+  count = 0;
   /** each crag and the box round it, for whoever flies past */
   readonly boxes: { k: Crag; b: ReturnType<typeof bounds> }[] = [];
   /** and the scans they are cut from */
   readonly shapes: Shape[];
 
-  constructor(private gl: GL, world: World, flight: Flight) {
-    const shapes = (this.shapes = parseShapes(world.crags.mesh));
-    const all = placeCrags(world.terrain, flight, shapes);
-    this.count = all.length;
+  constructor(private gl: GL, shapes: Shape[], pics: ImageBitmap[]) {
+    this.shapes = shapes;
     this.half = shapes.map((s) => s.half);
-    this.tex = layers(gl, world.crags.pics);
+    this.tex = layers(gl, pics);
+    this.progs = [createProgram(gl, "crags", VS, FS(false)), createProgram(gl, "cragsFading", VS, FS(true))];
+  }
+
+  /** Put the crags up once they have their places. */
+  stand(all: Crag[]) {
+    const { gl, shapes } = this;
+    this.count = all.length;
     this.data = new Float32Array(all.length * FLOATS);
     const cells = new Map<string, Cluster>();
     all.forEach((k, i) => {
@@ -494,7 +517,6 @@ export class Crags {
         gl.bufferData(gl.ARRAY_BUFFER, list.byteLength, gl.DYNAMIC_DRAW);
         this.bins.push({ mesh: createMesh(gl, [3], lod.pos, lod.idx, { buffer, layout: [4, 4, 4, 4] }), buffer, list, n: 0 });
       }
-    this.progs = [createProgram(gl, "crags", VS, FS(false)), createProgram(gl, "cragsFading", VS, FS(true))];
   }
 
   /** `scale` turns metres at one metre's distance into pixels. */
@@ -547,9 +569,9 @@ export class Crags {
 }
 
 const VS = `layout(location=0) in vec3 aP; layout(location=1) in vec4 iC; layout(location=2) in vec4 iT; layout(location=3) in vec4 iN; layout(location=4) in vec4 iB;
-uniform vec3 uCam; uniform mat4 uVP; uniform vec2 uHalf; uniform float uTime; uniform sampler2D uPhoto, uPhotoS, uDetail; uniform highp sampler2DArray uScan;
+uniform vec3 uCam; uniform mat4 uVP; uniform vec2 uHalf; uniform float uTime; uniform sampler2D uPhoto, uPhotoS, uDetail, uCarved;
 ${DEPTH}${HEIGHT}${ATMOS}${CLOUDSHADE}
-out vec3 vRel, vWall, vTone, vShade, vT, vB, vN; out vec2 vUv; out float vSun, vAo, vOut, vMirror, vFade;
+out vec3 vRel, vWall, vT, vB, vN; out vec2 vUv; out float vSun, vAo, vOut, vMirror, vFade, vPale, vCarve;
 void main(){
   float m = sign(iT.w), size = iC.w; vec3 t = iT.xyz, n = iN.xyz, b = cross(n, t);
   float X = aP.x*size*iN.w*m, Y = aP.y*size/iN.w, bend = iB.x*X*X + iB.y*X*Y + iB.z*Y*Y;
@@ -560,27 +582,22 @@ void main(){
   float round_ = smoothstep(-.22, .08, dot(n, normalize(uCam - iC.xyz)));
   Z = mix(min(Z, -${TUCK.toFixed(2)}), Z, round_);
   vec3 W = iC.xyz + t*X + b*Y + n*bend, P = W + n*Z;
-  // light, shade and tone of the wall behind this point, read as the terrain reads them on a cliff
+  // light and shade of the wall behind this point, read as the terrain reads them on a cliff
   vec3 wn; float sun, ao; surface(W.xz, wn, sun, ao);
   { vec4 c = textureLod(uBake, W.xz/SZ+.5, 2.6); float cliff = smoothstep(.72,.45,wn.y)*(1.-inStrip(W.xz)*.6); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); wn = normalize(mix(wn, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); }
   vec3 soft = mix(textureLod(uPhoto, W.xz/SZ+.5, 5.).rgb, textureLod(uPhotoS, (W.xz-ST.xy)/ST.zw, 6.).rgb, inStrip(W.xz));
   soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); float gray = dot(soft,vec3(.3,.55,.15));
-  vTone = mix(vec3(.202,.197,.184), soft*vec3(1.01,1.,.92)*(.21/max(.05,gray)), .45);
+  vPale = clamp(gray/.12, .8, 1.2); // how light the photograph has this side of the valley
+  vec2 at = (iC.xz-ST.xy)/ST.zw; vCarve = all(lessThan(abs(at-.5), vec2(.5))) ? step(.5, textureLod(uCarved, at, 0.).r) : 0.;
+  vPale *= mix(1., .9, vCarve); // a carved wall is darker in its corners, and holds snow on its ledges only
   // the normal the ground round it is lit by: softer than the face itself
   vWall = wn;
   vSun = sun; vAo = ao; vOut = Z; vMirror = m; vFade = iB.w; vT = t; vB = b; vN = n; vUv = aP.xy/uHalf*.5+.5;
-  // the beds of the wall run on through it, with the broad grain and the cloud shade: all change over metres
-  float bed = P.y + .16*P.x - .09*P.z + 14.*(textureLod(uDetail, vec2((P.x+P.z)/520., P.y/430.), 4.).b-.5);
-  float tone = textureLod(uDetail, vec2(bed/47., (P.x-P.z)/1400.), 1.5).b, thin = textureLod(uDetail, vec2(bed/11.+.3, (P.x+P.z)/600.), 1.5).b;
-  vec3 stain = mix(vec3(1.), vec3(1.09,1.0,.88), smoothstep(.54,.74,textureLod(uDetail, vec2((P.x+P.z)/61., bed/29.)+.31, 1.5).b));
-  vec3 Q = vec3(P.x*.79-P.z*.61, P.y+P.x*.13, P.x*.61+P.z*.79), aw = pow(abs(vWall), vec3(4.)); aw /= aw.x+aw.y+aw.z;
-  float g0 = dot(aw, vec3(textureLod(uScan,vec3(vec2(Q.z,-Q.y)/58.,0.),3.).b, textureLod(uScan,vec3(vec2(Q.x,-Q.z)/58.,0.),3.).b, textureLod(uScan,vec3(vec2(Q.x,-Q.y)/58.,0.),3.).b));
-  vTone *= stain; vShade = vec3(mix(.72,1.28,smoothstep(.3,.7,tone))*mix(.85,1.15,smoothstep(.35,.65,thin))*mix(1., 2.*g0, .75), clamp(gray/.12, .85, 1.15), bed);
   vSun *= cloudShade(P);
   vRel = P - uCam; gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
 
-const FS = (fading: boolean) => `${fading ? "#define FADING\n" : ""}in vec3 vRel, vWall, vTone, vShade, vT, vB, vN; in vec2 vUv; in float vSun, vAo, vOut, vMirror, vFade; out vec4 o;
+const FS = (fading: boolean) => `${fading ? "#define FADING\n" : ""}in vec3 vRel, vWall, vT, vB, vN; in vec2 vUv; in float vSun, vAo, vOut, vMirror, vFade, vPale, vCarve; out vec4 o;
 uniform vec3 uCam; uniform float uLayer; uniform sampler2D uRock, uDetail; uniform highp sampler2DArray uCrag, uScan;
 ${ATMOS}${NOISE}
 vec3 gX, gY;
@@ -609,14 +626,14 @@ void main(){
   float g1 = dot(w, vec3(texture(uScan,vec3(P.z,-P.y,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.z,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.y,0.)/vec3(13.,13.,1.)).b));
   vec3 grit = texture(uDetail, P.xz/2.3 + P.y*.31).rgb - .5;
   gX = dFdx(vRel); gY = dFdy(vRel);
-  vec3 stone_ = limestone(P, bedAt(P), normalize(vec3(vWall.x, min(vWall.y, .25), vWall.z)))*vShade.y;
+  vec3 stone_ = limestone(P, bedAt(P), normalize(vec3(vWall.x, min(vWall.y, .25), vWall.z)))*vPale;
   vec3 alb = stone_*clamp(mix(1., 2.*g1, .7), .4, 1.6)
     *mix(1., clamp(bright,.35,1.6), (.65+.35*seam)*mix(.35,1.,front))*mix(.8,1.2,smoothstep(.2,.85,r.b))*mix(.62,1.,smoothstep(.55,1.,r.a))*(1.+.4*grit.z*exp(-dist/60.));
   // fresh snow on whatever faces up, from the same altitude as on the ground
   float line = smoothstep(1050., 2050., P.y);
   // by the true face first: the leaning normal would put snow under the ledges
   float up_ = mix(face.y, N.y, .25) + .12*step(.4, face.y);
-  float sn = smoothstep(0.,.12,line)*smoothstep(-.07,.07, up_ + .35*grit.z + .2*grit.x + .25*(1.-bright) + 1.1*(texture(uDetail, P.xz/11. + P.y*.07).b-.5) - mix(1.15,.92,line));
+  float sn = smoothstep(0.,.12,line)*smoothstep(-.07,.07, up_ + .35*grit.z + .2*grit.x + .25*(1.-bright) + 1.1*(texture(uDetail, P.xz/11. + P.y*.07).b-.5) - mix(1.15,.92,line) - .3*vCarve);
   // the rim is bent back into the wall: its slope is not a ledge, and capped it would read as icing
   vec2 e = vUv*2.-1.; sn *= 1. - .85*smoothstep(.55, .85, sqrt(sqrt(dot(e*e, e*e))));
   alb = mix(alb, vec3(.60,.64,.69)*(1.+.12*grit.y), sn);

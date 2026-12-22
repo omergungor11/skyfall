@@ -30,7 +30,7 @@ export class Player {
   readonly near: Near;
 
   constructor(private terrain: Terrain, crags: readonly Boxed[] = [], private solids?: Obstacles & { push?: Solids["push"] }) {
-    this.near = new Near(terrain, crags);
+    this.near = new Near(terrain, crags, solids?.walls);
     this.restart();
   }
   get flight() {

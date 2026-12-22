@@ -7,6 +7,7 @@ import type { Flight, Sample } from "../physics/flight";
 import { add, addScaled, clamp, cross, damp, dot, len, mix, mix3, norm, quatRotate, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
+import type { Walls } from "./walls";
 import { heightAt, normalAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 
@@ -44,6 +45,8 @@ const REACH = [1.6, 3.4, 6, 10, 17, 30];
 const DIRS = 10;
 /** Metres kept between the chase camera and any surface. */
 export const ROOM = 0.45;
+/** Carved rock is felt exactly this far, in metres; further off the heights will do. */
+const FELT = 12;
 /** Metres from the pilot the chase camera comes to, hard on the ground. */
 const CLOSE = 2.1;
 /** and how far over their back. */
@@ -59,7 +62,7 @@ export class Near {
   private grid = new Map<number, Boxed[]>();
   private known = new WeakMap<Flight, { list: Entry[]; passes: Pass[]; high: number; low: number; at: Entry | null; stir: number }>();
 
-  constructor(private terrain: Terrain, crags: readonly Boxed[] = []) {
+  constructor(private terrain: Terrain, crags: readonly Boxed[] = [], private walls?: Walls) {
     for (const c of crags) {
       const r = c.b.r + 12;
       const [x0, x1, z0, z1] = [c.b.mid[0] - r, c.b.mid[0] + r, c.b.mid[2] - r, c.b.mid[2] + r].map((v) => Math.floor(v / 32)) as [number, number, number, number];
@@ -79,9 +82,13 @@ export class Near {
   /**
    * Distance to the ground, below zero inside it, and the way to the nearest point of it. The ground is read as a
    * polyline outwards in ten directions, which sees a wall beside a pilot as well as the slope below. Nothing beyond `far` is looked for,
-   * and nothing behind without `back`.
+   * and nothing behind without `back`. Where a wall is drawn as carved rock, that rock is what counts, not the heights.
    */
-  ground(p: Vec3, ahead: Vec3 = [1, 0, 0], far = 99, back = true): { d: number; to: Vec3; left: number; right: number } {
+  ground(p: Vec3, ahead: Vec3 = [1, 0, 0], far = 99, back = true): { d: number; to: Vec3; left: number; right: number; n: Vec3 | null } {
+    const walls = this.walls?.around(p[0], p[2], REACH.at(-1)! + 2) ? this.walls : undefined;
+    const inside = walls?.carved(p[0], p[2]) ?? false;
+    // the same readings again, of heights that carved rock has replaced
+    const shy = { d: Infinity, to: [0, 0, 0] as Vec3, left: Infinity, right: Infinity };
     const h0 = heightAt(this.terrain, p[0], p[2]) - p[1];
     let best = Infinity;
     let to: Vec3 = [0, h0, 0];
@@ -96,23 +103,41 @@ export class Near {
       let r0 = 0;
       let y0 = h0;
       let near = Infinity;
+      let nearShy = Infinity;
+      let was = inside;
       for (const r of REACH) {
-        if (r0 > Math.min(far, Math.max(best, 12))) break;
+        if (r0 > Math.min(far, Math.max(Math.min(best, shy.d), 12))) break;
         const y1 = heightAt(this.terrain, p[0] + c * r, p[2] + s * r) - p[1];
+        const is = walls?.carved(p[0] + c * r, p[2] + s * r) ?? false;
         const [dr, dy] = [r - r0, y1 - y0];
         const u = clamp(-(r0 * dr + y0 * dy) / (dr * dr + dy * dy), 0, 1);
         const [qr, qy] = [r0 + dr * u, y0 + dy * u];
         const d = Math.hypot(qr, qy);
-        if (qy > -0.55 * qr && d < near) near = d; // beside, not below
-        if (d < best) (best = d), (to = [c * qr, qy, s * qr]);
-        (r0 = r), (y0 = y1);
+        const beside = qy > -0.55 * qr; // not below
+        if (was || is) {
+          if (beside && d < nearShy) nearShy = d;
+          if (d < shy.d) (shy.d = d), (shy.to = [c * qr, qy, s * qr]);
+        } else {
+          if (beside && d < near) near = d;
+          if (d < best) (best = d), (to = [c * qr, qy, s * qr]);
+        }
+        (r0 = r), (y0 = y1), (was = is);
       }
       // heading east, south is on the right: the first half of the turn
       const across = Math.sin(a - a0);
-      if (across > 0.55) right = Math.min(right, near);
-      if (across < -0.55) left = Math.min(left, near);
+      if (across > 0.55) (right = Math.min(right, near)), (shy.right = Math.min(shy.right, nearShy));
+      if (across < -0.55) (left = Math.min(left, near)), (shy.left = Math.min(shy.left, nearShy));
     }
-    return { d: h0 > 0 ? -best : best, to, left, right };
+    if (!walls || shy.d === Infinity) return { d: h0 > 0 ? -best : best, to, left, right, n: null };
+    // the rock stands back from the heights, so it is never nearer than they say
+    const felt = Math.min(FELT, far + 1);
+    const rock = shy.d < felt ? walls.nearest(p, felt, a0) : null;
+    const d = rock?.d ?? Math.max(shy.d, felt);
+    left = Math.min(left, rock?.left ?? Infinity, Math.max(shy.left, felt));
+    right = Math.min(right, rock?.right ?? Infinity, Math.max(shy.right, felt));
+    if (d < best) (best = d), (to = rock?.to ?? shy.to);
+    const deep = inside ? h0 > -1 && walls.within(p, !!rock && dot(rock.to, rock.n) > 0) : h0 > 0;
+    return { d: deep ? -best : best, to, left, right, n: best === rock?.d ? rock.n : null };
   }
 
   /** The nearest crag: how far its box is and the way there. */
@@ -155,6 +180,7 @@ export class Near {
     let toward: Vec3 = [0, -1, 0];
     let [left_, right_] = [Infinity, Infinity];
     let detour: Vec3 = [0, 0, 0];
+    let face: Vec3 | null = null;
     // here, and where the pilot is about to be: what is still ahead counts as further off than it will be
     for (const [i, ahead] of [0, 0.1, 0.2, 0.35].entries()) {
       const p = addScaled(s.p, s.v, ahead);
@@ -166,7 +192,7 @@ export class Near {
         if (across > 0.4) g.right = Math.min(g.right, c.d);
         if (across < -0.4) g.left = Math.min(g.left, c.d);
       }
-      if (!i) (raw = d), (toward = to);
+      if (!i) (raw = d), (toward = to), (face = g.n);
       dist = Math.min(dist, d + 9 * ahead);
       string = Math.min(string, Math.max(0, g.d) + 14 * ahead);
       left_ = Math.min(left_, g.left + 9 * ahead);
@@ -190,7 +216,7 @@ export class Near {
     detour = mix3(was?.detour ?? [0, 0, 0], detour, damp(1 / 0.065, dt)); // a crag's edge comes into reach all at once
     const hold = follow("hold", now, 0.3, 0.7);
     const lean = mix3(was?.lean ?? [0, 0, 0], scale(norm(toward), hold), damp(1 / 0.16, dt));
-    const n = normalAt(this.terrain, s.p[0], s.p[2], 1.5);
+    const n = face ?? normalAt(this.terrain, s.p[0], s.p[2], 1.5);
     const y = heightAt(this.terrain, s.p[0], s.p[2]);
     // the same rule of thumb the ground shader follows: high up it holds on slopes, lower down only on the flat
     const line = smoothstep(1050, 2050, y);
@@ -285,7 +311,7 @@ export class Near {
     const s = sampleFlight(f, t);
     // a fast dive already shakes and widens the picture: near the ground it gets the rest, not the sum
     const tremble = (0.003 * c.grip + 0.003 * c.grip * c.grip) * reach * mix(1, 0.5, smoothstep(58, 85, len(s.v)));
-    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov)) + 4 * Math.abs(event);
+    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov)) + 3 * Math.abs(event);
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch
@@ -348,7 +374,7 @@ export class Near {
       else if (g.d >= ROOM) break;
     }
     const floor = heightAt(this.terrain, q[0], q[2]) + ROOM * 0.6;
-    if (q[1] < floor) q = [q[0], floor, q[2]];
+    if (q[1] < floor && !this.walls?.carved(q[0], q[2])) q = [q[0], floor, q[2]];
     return q;
   }
 }
