@@ -2,7 +2,7 @@ import { add, addScaled, clamp, cross, dot, len, mix, mix3, norm, quatRotate, ro
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 import type { Flight, Sample } from "../physics/flight";
-import { Phase } from "../physics/flight";
+import { DRIVE, Phase, WINDUP } from "../physics/flight";
 
 /** Body frame: x right, y towards the back, z towards the head, origin at the hips. Metres. */
 export const enum Bone {
@@ -21,6 +21,8 @@ export const UPPER = 0.29;
 export const FORE = 0.265;
 export const THIGH = 0.43;
 export const SHIN = 0.405;
+/** Ankle height above the ground when standing. */
+const SOLE = 0.075;
 export const REST = {
   shoulder: [S(-1), S(1)],
   elbow: [-1, 1].map((d) => addScaled(S(d), armDir(d), UPPER)),
@@ -63,10 +65,17 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
   const t = s.t;
   const ev = f.events;
   const speed = len(s.v);
-  const spread = smoothstep(ev.exit + 0.15, ev.exit + 1.5, t) * (1 - smoothstep(ev.deploy + 0.2, ev.deploy + 1.4, t));
+  const spread = smoothstep(ev.exit + 0.32, ev.exit + 1.5, t) * (1 - smoothstep(ev.deploy + 0.2, ev.deploy + 1.4, t));
   const reach = smoothstep(ev.open - 1.6, ev.open, t) * (1 - smoothstep(ev.land + 1.2, ev.land + 2.6, t));
   const pull = smoothstep(ev.deploy - 0.45, ev.deploy, t) * (1 - smoothstep(ev.deploy + 0.25, ev.deploy + 0.9, t));
-  const crouch = s.phase === Phase.Ready ? smoothstep(ev.exit - 1.1, ev.exit - 0.45, t) - smoothstep(ev.exit - 0.3, ev.exit, t) : 0;
+  const e = t - ev.exit;
+  const crouch = smoothstep(-WINDUP, -DRIVE - 0.05, e) - smoothstep(-DRIVE, -0.02, e);
+  // arms swing back while sinking, then punch forward and up, and only then open into wings
+  const back = smoothstep(-WINDUP, -DRIVE - 0.1, e) - smoothstep(-DRIVE - 0.06, -0.06, e);
+  const punch = smoothstep(-DRIVE, 0.02, e) * (1 - smoothstep(0.2, 0.75, e));
+  // legs trail off the rock, one a little behind the other
+  const trail = smoothstep(0.02, 0.22, e) * (1 - smoothstep(0.45, 1.3, e));
+  const planted = s.phase === Phase.Ready ? 1 : 1 - smoothstep(0, 0.12, e);
   const running = s.phase === Phase.Run ? clamp(speed / 5, 0, 1) : 0;
   const prep = s.phase === Phase.Canopy ? smoothstep(9, 2, s.agl) : 0;
   const joy = s.phase >= Phase.Run ? smoothstep(ev.land + 5, ev.land + 6, t) : 0;
@@ -76,9 +85,9 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
   const idle = 1 - spread;
 
   // spine: a slight arch in flight, a slouch and shifting weight on the edge
-  const arch = 0.1 * spread - 0.32 * crouch - 0.05 * idle + 0.006 * Math.sin(t * 1.9) * idle;
+  const arch = 0.1 * spread + 0.26 * punch - 0.42 * crouch - 0.05 * idle + 0.006 * Math.sin(t * 1.9) * idle;
   const chest = mul(about([1, 0, 0], arch), about([0, 0, 1], 0.03 * noise2(t * 0.3, 4) * idle + s.bank * 0.05 * spread));
-  const look = 0.72 * spread + 0.55 * crouch - 0.16 * idle * (1 - reach) - 0.35 * reach + 0.05 * noise2(t * 0.5, 7);
+  const look = 0.72 * spread + 0.62 * crouch + 0.3 * punch - 0.16 * idle * (1 - reach) - 0.35 * reach + 0.05 * noise2(t * 0.5, 7);
   const head = mul(chest, mul(about([0, 0, 1], 0.16 * noise2(t * 0.35, 2) * (0.4 + idle * 0.6)), about([1, 0, 0], look - arch)));
 
   const bones = new Float32Array(BONES * 16);
@@ -119,7 +128,10 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
     up = norm(mix3(up, [d * 0.75, -0.05, 0.8], joy));
     fore = norm(mix3(fore, [d * 0.25, -0.05, 1], joy));
     const sw = Math.sin(stride + (i ? 0 : Math.PI)) * running * (1 - reach);
-    up = norm(add(up, [0, sw * 0.5 + crouch * 0.5, 0]));
+    up = norm(add(up, [d * 0.12 * back, sw * 0.5 + back * 0.95, 0.2 * back]));
+    fore = norm(add(fore, [0, back * 0.75, 0.15 * back]));
+    up = norm(mix3(up, [d * 0.62, -0.62, 0.42], punch));
+    fore = norm(mix3(fore, [d * 0.4, -0.55, 0.72], punch));
 
     // the shoulder girdle rises with the arm
     const lift = 0.055 * smoothstep(-0.5, 0.9, up[2]);
@@ -135,9 +147,28 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
 
     const st = Math.sin(stride + (i ? Math.PI : 0)) * running;
     const kick = sway(i + 6) * 2;
-    const th = norm([d * mix(0.09, 0.31, spread), 0.02 * spread - crouch * 0.75 - st * 0.55 - prep * 0.35 - 0.14 * reach * (1 - running) + kick, -1]);
-    const shin = norm([d * mix(0.05, 0.28, spread), 0.06 * spread + 0.03 * idle + crouch * 0.45 + Math.max(0, -st) * 0.9 + 0.14 * reach * (1 - prep) + kick, -1]);
-    const toe = norm([d * mix(0.18, 0.08, spread), -1, -2.2 * spread - 0.55 * reach * (1 - prep) * (1 - running)]);
+    let th = norm([d * mix(0.09, 0.31, spread), 0.02 * spread + trail * (0.22 + 0.16 * d) - st * 0.55 - prep * 0.35 - 0.14 * reach * (1 - running) + kick, -1]);
+    let shin = norm([d * mix(0.05, 0.28, spread), 0.06 * spread + 0.03 * idle + trail * (0.75 - 0.3 * d) + Math.max(0, -st) * 0.9 + 0.14 * reach * (1 - prep) + kick, -1]);
+    let toe = norm([d * mix(0.18, 0.08, spread), -1, -2.2 * spread - 1.6 * trail - 0.55 * reach * (1 - prep) * (1 - running)]);
+    if (planted > 0) {
+      // feet stay on the rock while the hips move: two-bone reach, knee forward
+      const inv = (v: Vec3): Vec3 => [dot(v, X), dot(v, Y), dot(v, Z)];
+      const heel = smoothstep(-DRIVE * 0.7, 0, e);
+      const side = norm([X[0], 0, X[2]]);
+      const flat = norm(cross([0, 1, 0], side)); // horizontal, out over the edge
+      const foot = addScaled(addScaled([f.exit[0] - s.p[0], f.exit[1] - s.p[1] + SOLE + 0.09 * heel, f.exit[2] - s.p[2]], side, d * 0.115), flat, 0.05 * heel - 0.02);
+      const to = addScaled(inv(foot), REST.hip[i]!, -1);
+      const D = clamp(len(to), 0.3, THIGH + SHIN - 0.002);
+      const aim = norm(to);
+      const A = Math.acos(clamp((THIGH * THIGH + D * D - SHIN * SHIN) / (2 * THIGH * D), -1, 1));
+      const fwd = inv(addScaled(flat, side, d * 0.18));
+      const pole = norm(addScaled(fwd, aim, -dot(fwd, aim)));
+      const kth = norm(add(scale(aim, Math.cos(A)), scale(pole, Math.sin(A))));
+      const ksh = norm(addScaled(scale(aim, D), kth, -THIGH));
+      th = norm(mix3(th, kth, planted));
+      shin = norm(mix3(shin, ksh, planted));
+      toe = norm(mix3(toe, inv(add(addScaled(flat, side, d * 0.18), [0, -0.75 * heel, 0])), planted));
+    }
     const mTh = swing(REST.leg[i]!, th);
     const mSh = mul(swing(app(mTh, REST.leg[i]!), shin), mTh);
     const mFt = swing([0, -1, 0], toe);

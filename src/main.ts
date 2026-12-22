@@ -2,11 +2,14 @@ import { createContext } from "./gfx/gl";
 import { Renderer } from "./gfx/renderer";
 import type { Camera } from "./gfx/renderer";
 import { simulate } from "./physics/flight";
+import type { Sample } from "./physics/flight";
 import { Director, sampleFlight } from "./film/director";
+import { Player, VIEWS } from "./play/player";
+import type { View } from "./play/player";
 import { Sound } from "./audio/sound";
 import type { BodyMesh } from "./scene/body";
 import { loadWorld } from "./world/load";
-import { SEA } from "./world/terrain";
+import { heightAt, SEA } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,10 +31,14 @@ const start = async () => {
   const flight = simulate(terrain);
   const director = new Director(flight, terrain);
   const r = new Renderer(gl, world, flight, body);
+  const player = new Player(terrain);
+  const floor = heightAt(terrain, 450, -308);
 
   let film = 0;
   let sim = 0;
   let mode = 0;
+  let flying = false; // the player is in the suit, not the film
+  let view: View = VIEWS.find((v) => v === localStorage.getItem("view")) ?? "Helmet";
   let playing = false;
   let started = false;
   let yaw = 2.6;
@@ -53,12 +60,21 @@ const start = async () => {
   fit();
   addEventListener("resize", fit);
 
+  const text = (id: string, v: string) => $(id).textContent !== v && ($(id).textContent = v);
+  const telemetry = (s: Sample) => {
+    text("alt", (s.p[1] + SEA).toFixed(0));
+    text("spd", (len(s.v) * 3.6).toFixed(0));
+    text("agl", Math.max(0, s.agl - 0.9).toFixed(0));
+    text("gee", s.g.toFixed(1));
+  };
+
   /** Draw one instant. Everything is a pure function of time, so stills and video match playback. */
   const draw = (): { near: number; shot: number; rate: number } => {
     const at = director.at(film);
     if (mode === 0) sim = at.sim;
     const rate = mode === 0 ? at.rate : 1;
     const s = sampleFlight(flight, sim);
+    r.flight = flight;
     r.pose(s);
     const head = r.head;
     const camAt = (t: number, x: number): Camera => {
@@ -69,18 +85,30 @@ const start = async () => {
       return at.shot.cam(t, x);
     };
     const cam = camAt(sim, at.x);
-    const sh = rate / 90; // a fast shutter: speed shows, and so does the ground
+    const sh = rate / 150; // a fast shutter: speed shows, and so does the ground
     const prevCam = camAt(sim - sh, Math.max(0, at.x - sh / at.shot.dur / Math.max(rate, 0.1)));
     let fade = 1;
     if (mode === 0) fade = smoothstep(0, 1.6, film) * smoothstep(director.length, director.length - 1.8, film);
     r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: Math.floor((mode === 0 ? film : sim) * 60) });
     frameNo++;
-    const text = (id: string, v: string) => ($(id).textContent = v);
-    text("alt", (s.p[1] + SEA).toFixed(0));
-    text("spd", (len(s.v) * 3.6).toFixed(0));
-    text("agl", Math.max(0, s.agl - 0.9).toFixed(0));
-    text("gee", s.g.toFixed(1));
+    telemetry(s);
     return { near: len(sub(cam.eye, s.p)), shot: at.index, rate };
+  };
+
+  /** The player's flight, live. */
+  const drawFlight = () => {
+    const f = player.flight;
+    const t = player.clock;
+    const s = sampleFlight(f, t);
+    r.flight = f;
+    r.pose(s);
+    const sh = 1 / 150;
+    const cam = player.camera(view, t, r.head);
+    const hit = player.sim.outcome === "rock" || player.sim.outcome === "low";
+    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60) });
+    frameNo++;
+    telemetry(s);
+    return { s, near: len(sub(cam.eye, s.p)) };
   };
 
   // stills and offline rendering drive the page through this
@@ -102,6 +130,17 @@ const start = async () => {
       sim = t;
       draw();
     },
+    /** Fly by script: hold turn and pitch for some seconds, pressing the action key first if asked. */
+    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number }) => {
+      if (o.restart) player.restart();
+      view = o.view ?? view;
+      if (o.press) player.action();
+      player.input.turn = o.turn ?? 0;
+      player.input.pitch = o.pitch ?? 0;
+      player.advance(o.for ?? 0);
+      drawFlight();
+      return { phase: player.sim.phase, outcome: player.sim.outcome, t: player.clock };
+    },
     gpu: (n: number) => {
       const px = new Uint8Array(4);
       const t0 = performance.now();
@@ -120,7 +159,7 @@ const start = async () => {
   }
 
   $("sub").textContent = "2,300 metres to the meadow";
-  $("play").hidden = false;
+  $("menu").hidden = false;
   film = 1.7;
   draw();
 
@@ -132,12 +171,59 @@ const start = async () => {
     if (started) return;
     started = true;
     film = 0;
-    sound = new Sound(flight);
+    flying = false;
+    sound ??= new Sound(flight);
+    sound.f = flight;
     sound.resume();
+    $("hud").hidden = true;
     $("title").classList.add("off");
     $("bar").hidden = false;
     setPlaying(true);
   };
+  const flyNow = () => {
+    started = true;
+    flying = true;
+    paused = false;
+    player.restart();
+    held.clear();
+    sound ??= new Sound(player.flight);
+    sound.f = player.flight;
+    sound.resume();
+    $("title").classList.add("off");
+    $("bar").hidden = true;
+    $("end").hidden = true;
+    $("hud").hidden = false;
+  };
+  const home = () => {
+    started = false;
+    flying = false;
+    setPlaying(false);
+    film = 1.7;
+    mode = 0;
+    $("cam").textContent = MODES[0];
+    $("title").classList.remove("off");
+    for (const id of ["bar", "end", "hud"]) $(id).hidden = true;
+    text("hint", "");
+    sound?.update(sampleFlight(flight, 0), 0, 0, 1, 9, false);
+    draw();
+  };
+  const setView = (v: View) => {
+    view = v;
+    localStorage.setItem("view", v);
+    for (const i of document.querySelectorAll<HTMLInputElement>("#views input")) i.checked = i.value === v;
+  };
+  setView(view);
+  $("views").onchange = (e) => setView((e.target as HTMLInputElement).value as View);
+  let paused = false;
+  const held = new Set<string>();
+  const steer = () => {
+    const on = (...k: string[]) => (k.some((x) => held.has(x)) ? 1 : 0);
+    player.input.turn = on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft");
+    player.input.pitch = on("KeyS", "ArrowDown") - on("KeyW", "ArrowUp");
+  };
+  $("fly").onclick = flyNow;
+  $("again").onclick = flyNow;
+  $("home").onclick = home;
   const cycle = () => {
     mode = (mode + 1) % MODES.length;
     if (mode === 0) film = nearestFilm(sim);
@@ -169,13 +255,29 @@ const start = async () => {
     else sim = v * flight.events.end;
   };
   addEventListener("keydown", (e) => {
-    if (!started) return void (e.code === "Space" && (e.preventDefault(), begin()));
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!started) return void (e.code === "Space" && !(e.target instanceof HTMLButtonElement) && (e.preventDefault(), flyNow()));
+    if (e.code === "Escape") return home();
+    if (flying) {
+      held.add(e.code);
+      if (/^(Space|Arrow)/.test(e.code) && !(e.target instanceof HTMLButtonElement && !$("end").hidden)) e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === "Space" && !paused) player.action();
+      else if (e.code === "KeyR") flyNow();
+      else if (e.code === "KeyC") setView(VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]!);
+      else if (e.code === "KeyM") toggleSound();
+      else if (e.code === "KeyH") toggleData();
+      else if (e.code === "KeyP") paused = !paused;
+      return;
+    }
     if (e.code === "Space") (e.preventDefault(), setPlaying(!playing));
     else if (e.code === "KeyC") cycle();
     else if (e.code === "KeyM") toggleSound();
-    else if (e.code === "KeyD") toggleData();
+    else if (e.code === "KeyH") toggleData();
     else if (e.code === "KeyR") (film = 0), (sim = 0), setPlaying(true);
   });
+  addEventListener("keyup", (e) => held.delete(e.code));
+  addEventListener("blur", () => held.clear());
   let idle = 0;
   const wake = () => {
     $("bar").classList.remove("idle");
@@ -184,12 +286,19 @@ const start = async () => {
   };
   addEventListener("pointermove", (e) => {
     wake();
+    if (e.buttons && e.target === canvas && flying) {
+      player.yaw += e.movementX * 0.006;
+      player.pitch = clamp(player.pitch + e.movementY * 0.005, -0.6, 1.4);
+    }
     if (e.buttons && e.target === canvas && MODES[mode] === "Orbit") {
       yaw += e.movementX * 0.006;
       pitch = clamp(pitch + e.movementY * 0.005, -0.6, 1.4);
     }
   });
-  canvas.addEventListener("wheel", (e) => (dist = clamp(dist * Math.exp(e.deltaY * 0.001), 2.5, 400)), { passive: true });
+  canvas.addEventListener("wheel", (e) => {
+    if (flying) player.dist = clamp(player.dist * Math.exp(e.deltaY * 0.001), 2.5, 60);
+    else dist = clamp(dist * Math.exp(e.deltaY * 0.001), 2.5, 400);
+  }, { passive: true });
 
   let last = performance.now();
   let slow = 0;
@@ -201,21 +310,31 @@ const start = async () => {
       if (mode === 0) film += dt;
       else sim += dt;
       if (film >= director.length || sim >= flight.events.end) {
-        film = 0;
         sim = 0;
-        setPlaying(false);
-        started = false;
-        $("title").classList.remove("off");
-        $("play").textContent = "Jump again";
-        film = 1.7;
-        mode = 0;
-        $("cam").textContent = MODES[0];
+        home();
       }
     }
     if (started || frameNo < 3) {
-      const d = draw();
-      sound?.update(sampleFlight(flight, sim), film, d.shot, d.rate, d.near, playing);
-      $<HTMLInputElement>("seek").value = String(mode === 0 ? film / director.length : sim / flight.events.end);
+      if (flying) {
+        steer();
+        if (!paused) player.advance(dt);
+        const d = drawFlight();
+        const o = player.sim.outcome;
+        sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over);
+        text("hint", paused ? "Paused. P to go on" : player.hint(floor));
+        const show = player.over || (o !== "" && player.clock > player.flight.events.land + 4);
+        if (show && $("end").hidden) {
+          const [h, p] = player.verdict();
+          text("endh", h);
+          text("endp", p);
+          $("end").hidden = false;
+          $("again").focus();
+        }
+      } else {
+        const d = draw();
+        sound?.update(sampleFlight(flight, sim), film, d.shot, d.rate, d.near, playing);
+        $<HTMLInputElement>("seek").value = String(mode === 0 ? film / director.length : sim / flight.events.end);
+      }
       // hold the frame rate by giving up pixels, never frames
       slow = raw > 24 ? slow + 1 : Math.max(0, slow - 0.5);
       if (slow > 40 && scaleRes > 0.6 && !fixed) {

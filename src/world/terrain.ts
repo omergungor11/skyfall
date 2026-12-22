@@ -72,7 +72,10 @@ export const assemble = (base: Uint8Array, strip: Uint8Array, far: Uint8Array): 
       if (back < -0.5) {
         // loose teeth in front of the lip would only block the way
         const k = v * STRIP.w + u;
-        if (back > -10) t.strip[k] = Math.min(t.strip[k]!, ey + 1.4 * back);
+        const w = 1 - smoothstep(5, 11.5, Math.hypot(u + 0.5 + STRIP.x - ex, v + 0.5 + STRIP.z - ez));
+        // a rounded snow lip: the raw samples step down in one-metre teeth along a diagonal edge
+        if (back > -2.6) t.strip[k] = mix(Math.min(t.strip[k]!, ey), ey - 0.3 * back * back, w);
+        else if (back > -10) t.strip[k] = Math.min(t.strip[k]!, ey + 1.4 * back);
         continue;
       }
       const w = 1 - smoothstep(5, 11.5, Math.hypot(u + 0.5 + STRIP.x - ex, v + 0.5 + STRIP.z - ez));

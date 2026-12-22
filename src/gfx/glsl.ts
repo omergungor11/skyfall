@@ -1,8 +1,8 @@
 import { FAR_SIZE, SIZE, STRIP } from "../world/terrain";
 
-/** Direction to the sun: a low afternoon sun in the south-west, raking across the face. */
+/** Direction to the sun: south-south-west, 22 degrees up. Low enough to rake the face, high enough to reach the meadow. */
 export const SUN = (() => {
-  const v = [0.62, 0.60, -0.52];
+  const v = [0.317, 0.375, -0.871];
   const l = Math.hypot(...v);
   return v.map((x) => x / l) as [number, number, number];
 })();
@@ -21,8 +21,8 @@ const vec3 BR = vec3(5.8e-6, 13.5e-6, 33.1e-6);
 const float BM = 4.2e-5;
 const float HR = 8000., HM = 1300.;
 const float PI = 3.14159265;
-const vec3 SUNLIGHT = vec3(1.0, .93, .84)*8.5;
-const vec3 SKYLIGHT = vec3(.64, .725, .86)*5.6;
+const vec3 SUNLIGHT = vec3(1.0, .87, .71)*11.;
+const vec3 SKYLIGHT = vec3(.56, .70, .95)*4.1;
 // optical depth of an exponential medium along a straight segment
 float depthExp(float h0, float dy, float dist, float H){
   float a = exp(-max(h0,-200.)/H);
@@ -36,14 +36,16 @@ vec3 scatter(vec3 dir){
   float pm = .1194*(1.-g2)*(1.+c*c)/((2.+g2)*pow(max(1e-4,1.+g2-2.*g*c),1.5));
   return vec3(pr, pm, c);
 }
+// alpha carries how much of a pixel is direct sun, so shadows found later only take that part away
+float sunShare(vec3 direct, vec3 all){ const vec3 L = vec3(.25,.6,.15); return clamp(dot(direct,L)/max(1e-4,dot(all,L)),0.,1.); }
 // single scattering in closed form: used for haze and for the sky alike
 vec3 aerial(vec3 col, float h0, vec3 dir, float dist){
   float dr = depthExp(h0, dir.y, dist, HR), dm = depthExp(h0, dir.y, dist, HM);
   vec3 tr = BR*dr; float tm = BM*dm;
   vec3 T = exp(-(tr + tm*1.1));
   vec3 s = scatter(dir);
-  vec3 sun = vec3(.86,.91,1.)*17.;
-  vec3 ins = (tr*s.x*1.25 + vec3(tm)*(s.y+.035))/(tr + tm*1.1 + 1e-9)*sun;
+  const vec3 sun = vec3(.90,.92,1.)*17., low = vec3(1.12,.92,.66)*17.; // haze takes the colour of the low sun, air stays blue
+  vec3 ins = (tr*s.x*1.25*sun + vec3(tm)*(s.y*low+.030*sun))/(tr + tm*1.1 + 1e-9);
   return col*T + ins*(1.-T);
 }
 vec3 sky(vec3 dir, float h0){

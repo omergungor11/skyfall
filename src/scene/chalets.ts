@@ -57,7 +57,7 @@ void main(){
     alb = mix(alb, vec3(.45,.43,.40), frame); alb = mix(alb, vec3(.012,.016,.02), pane);
   } else if (vC.a < .5) alb *= (.7+.6*texture(uDetail,P.xz/2.7).b)*mix(1., .7+.3*smoothstep(0.,.2,abs(fract(P.y*3.2)-.5)), near);
   float up = .5+.5*N.y;
-  o = vec4(aerial(alb/PI*(SUNLIGHT*max(0.,dot(N,SUN))*sun*cloudShade(P) + SKYLIGHT*1.5*ao*mix(.4,1.,up)), uCam.y, -V, dist), 1.);
+  o = vec4(aerial(alb/PI*(SUNLIGHT*max(0.,dot(N,SUN))*sun*cloudShade(P) + SKYLIGHT*1.5*ao*mix(.4,1.,up)), uCam.y, -V, dist), .7*step(0.,dot(N,SUN))*sun);
 }`);
   }
   draw(frame: U, maps: U) {

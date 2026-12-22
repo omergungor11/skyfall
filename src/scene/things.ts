@@ -136,7 +136,7 @@ void main(){
   if (vT.x < 0.) { alb = vec3(.05,.038,.030); ao = .5; }
   float nl = max(0., dot(N,SUN)*.75+.25), back = pow(max(0.,dot(-V,SUN)),4.)*.5*(1.-sn);
   vec3 col = alb/PI*((SUNLIGHT*(nl+back))*vSun*cloudShade(P)*ao + SKYLIGHT*1.5*ao*vAo*(.6+.4*N.y));
-  o = vec4(aerial(col, uCam.y, -V, dist), 1.);
+  o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*vSun*cloudShade(P)*ao, col));
 }`);
   }
   private splat(cells: Map<number, number[]>): Tex {
@@ -273,7 +273,7 @@ void main(){
   float sn = smoothstep(1100.,1900.,P.y)*smoothstep(.38,.62, n.y+.35*(.5-r.b)+.12*vH); alb = mix(alb, vec3(.47,.52,.58), sn);
   float ao = vAo*mix(.35,1.,smoothstep(-.5,.45,vH)); float sun = vSun*cloudShade(P)*smoothstep(-.7,-.1,vH);
   vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + SKYLIGHT*1.4*ao*(.4+.6*(.5+.5*n.y)));
-  o = vec4(aerial(col, uCam.y, -V, dist), 1.);
+  o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*max(0.,dot(n,SUN))*sun, col));
 }`);
   }
   draw(frame: U, maps: U, cam: Vec3, see: Frustum) {
@@ -317,7 +317,7 @@ void main(){
       `in vec3 vRel, vC, vN; in float vS; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${SHADOW}
 void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(vRel,.002); vec3 N = normalize(vN);
   vec3 c = vC/PI*(SUNLIGHT*sh*(.35+.6*max(0.,dot(N,SUN)) + .7*pow(max(0.,dot(-V,SUN)),3.)) + SKYLIGHT*1.5);
-  o = vec4(aerial(c,uCam.y,-V,d),1.); }`);
+  o = vec4(aerial(c,uCam.y,-V,d), .55*sh); }`);
   }
   draw(frame: U, maps: U, cam: Vec3, above: number) {
     if (above > 14 || cam[1] > 1300) return;
@@ -403,7 +403,7 @@ void main(){
     const gl = this.gl;
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     use(gl, this.prog, frame, maps);
     drawMesh(gl, this.mesh);
@@ -449,7 +449,7 @@ void main(){
   draw(frame: U) {
     const gl = this.gl;
     gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
     use(gl, this.prog, frame);
     drawMesh(gl, this.mesh, this.n);

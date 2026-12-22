@@ -49,6 +49,26 @@ const READY = 7;
 /** Hip height above ground when standing. */
 export const STAND = 0.95;
 
+/** The push-off: sink into the knees, then drive out. Seconds before the feet leave. */
+export const WINDUP = 0.8;
+export const DRIVE = 0.25;
+const PUSH = { out: 3.8, up: 1.5 };
+/** How far the hips have moved out and up, k seconds before the feet leave. */
+const windup = (k: number): [number, number] => {
+  if (k > DRIVE) return [0, -0.32 * smoothstep(WINDUP, DRIVE + 0.04, k)];
+  const s = (1 - k / DRIVE) ** 2; // constant push, so it hands over to free flight without a jerk
+  return [0.5 * PUSH.out * DRIVE * s, -0.32 + 0.5 * PUSH.up * DRIVE * s];
+};
+/** Stands for "has not happened yet"; finite, so blends against it stay numbers. */
+export const NEVER = 1e6;
+
+/** What the player holds down. turn: right is positive. pitch: up is positive. */
+export interface Input {
+  turn: number;
+  pitch: number;
+}
+export type Outcome = "" | "rock" | "low" | "hard" | "landed";
+
 /** Steady valley breeze plus eddies; enough to keep the suit working. */
 const windAt = (p: Vec3, t: number, agl: number): Vec3 => {
   const k = smoothstep(0, 120, agl) * 1.3 + 0.2;
@@ -59,7 +79,8 @@ const windAt = (p: Vec3, t: number, agl: number): Vec3 => {
   ];
 };
 
-export const simulate = (terrain: Terrain): Flight => {
+/** A flight that advances one tick at a time. With `input` a person flies it, without it the autopilot does. */
+export const createSim = (terrain: Terrain, input?: Input) => {
   const exit = terrain.exit;
   const ground = (x: number, z: number) => heightAt(terrain, x, z);
 
@@ -83,7 +104,15 @@ export const simulate = (terrain: Terrain): Flight => {
   let minClearance = Infinity;
   let circling = 1;
   let final = false;
-  const ev = { exit: 0, flying: 0, edge2: 0, deploy: 0, open: 0, land: 0, end: 0 };
+  const ev = { exit: NEVER, flying: NEVER, edge2: NEVER, deploy: NEVER, open: NEVER, land: NEVER, end: NEVER };
+  if (!input) ev.exit = READY;
+  let outcome: Outcome = "";
+  let ticks = 0;
+  let dive = 0;
+  let touch = 0;
+  // hands take a moment
+  let turn = 0;
+  let pitch = 0;
   const samples: Sample[] = [];
   const go = (n: Phase) => ((phase = n), (since = 0));
 
@@ -104,7 +133,12 @@ export const simulate = (terrain: Terrain): Flight => {
   target[1] = ground(target[0], target[2]);
   const finalDir: Vec3 = norm([0.12, 0, 1]);
 
-  for (let step = 0; step < 240 * 400 && phase !== Phase.Done; step++) {
+  const step = () => {
+    if (phase === Phase.Done || (outcome && outcome !== "landed" && outcome !== "hard")) return;
+    if (input) {
+      turn += (clamp(input.turn, -1, 1) - turn) * damp(6, DT);
+      pitch += (clamp(input.pitch, -1, 1) - pitch) * damp(6, DT);
+    }
     const agl = p[1] - ground(p[0], p[2]);
     const wind = windAt(p, t, agl);
     const air = sub(v, wind);
@@ -116,12 +150,13 @@ export const simulate = (terrain: Terrain): Flight => {
 
     if (phase === Phase.Ready) {
       // breathe, crouch, then a run-less push off the lip
-      const c = smoothstep(READY - 1.1, READY - 0.45, t) - smoothstep(READY - 0.3, READY, t);
-      p = [exit[0], exit[1] + STAND - 0.32 * c, exit[2]];
-      theta = 1.45 - 0.5 * smoothstep(READY - 1, READY, t);
-      g = 1;
-      if (t >= READY) {
-        v = [LEAP[0] * 3.8, 1.5, LEAP[2] * 3.8];
+      const k = Math.max(0, ev.exit - t);
+      const [out, up] = windup(k);
+      p = [exit[0] + LEAP[0] * out, exit[1] + STAND + up, exit[2] + LEAP[2] * out];
+      theta = 1.45 - 0.5 * smoothstep(WINDUP, DRIVE, k) + 0.12 * smoothstep(DRIVE, 0, k);
+      g = 1 + 1.3 * smoothstep(DRIVE, DRIVE * 0.5, k);
+      if (t >= ev.exit) {
+        v = [LEAP[0] * PUSH.out, PUSH.up, LEAP[2] * PUSH.out];
         thetaDot = -0.75;
         ev.exit = t;
         go(Phase.Exit);
@@ -141,9 +176,12 @@ export const simulate = (terrain: Terrain): Flight => {
       const s = p[0] - EDGE_X;
       const spd = Math.max(12, Math.hypot(v[0], v[2]));
       let aCmd: number;
+      // a half-filled suit barely answers; full control comes with speed, clear of the wall
+      const say = inflate * smoothstep(3, 9, t - ev.exit);
       const look = clamp(spd * 1.6, 25, 110);
       const past2 = s > EDGE2;
-      if (qd < 260 && phase === Phase.Exit) aCmd = clamp(theta - gamma, 0.1, 0.62);
+      if (input) aCmd = pitch < 0 ? mix(0.27, 0.07, -pitch * say) : mix(0.27, 0.58, pitch * say);
+      else if (qd < 260 && phase === Phase.Exit) aCmd = clamp(theta - gamma, 0.1, 0.62);
       else if (past2) aCmd = 0.29; // best glide out over the valley
       else {
         const dy = wanted(p[0] + look * heading[0], spd) - p[1];
@@ -163,7 +201,7 @@ export const simulate = (terrain: Terrain): Flight => {
       const home = Math.hypot(target[0] - p[0], target[2] - p[2]);
       const want: Vec3 = !past2 ? norm([lx - p[0], 0, line(lx - EDGE_X) - p[2]]) : home > 90 ? norm([target[0] - p[0], 0, target[2] - p[2]]) : heading;
       const side = heading[0] * want[2] - heading[2] * want[0];
-      const bCmd = phase === Phase.Exit ? 0 : clamp(Math.atan((2.2 * side * spd * spd) / (look * G)), -1.0, 1.0);
+      const bCmd = input ? turn * 1.0 * say : phase === Phase.Exit ? 0 : clamp(Math.atan((2.2 * side * spd * spd) / (look * G)), -1.0, 1.0);
       const wob = 0.05 * noise2(t * 0.9, 3) + 0.02 * noise2(t * 3.1, 8);
       bankDot += (16 * (bCmd + wob - bank) - 7 * bankDot) * DT;
       bank += bankDot * DT;
@@ -184,14 +222,20 @@ export const simulate = (terrain: Terrain): Flight => {
       }
       if (phase === Phase.Flight) {
         if (s < EDGE2) minClearance = Math.min(minClearance, agl);
-        if (!ev.edge2 && agl > 170 && s > EDGE2 - 60) ev.edge2 = t;
-        if (ev.edge2 && t - ev.edge2 > 3.5 && p[1] - target[1] < 440) {
+        if (input) minClearance = Math.min(minClearance, agl);
+        else if (ev.edge2 === NEVER && agl > 170 && s > EDGE2 - 60) ev.edge2 = t;
+        if (!input && t - ev.edge2 > 3.5 && p[1] - target[1] < 440) {
           ev.deploy = t;
-          canopyUp = scale(vd, -1);
-          hang = norm(add(scale(heading, Math.cos(theta)), [0, Math.sin(theta), 0]));
-          go(Phase.Deploy);
         }
       }
+      if (t >= ev.deploy) {
+        ev.deploy = t;
+        ev.open = t + 4.2;
+        canopyUp = scale(vd, -1);
+        hang = norm(add(scale(heading, Math.cos(theta)), [0, Math.sin(theta), 0]));
+        go(Phase.Deploy);
+      }
+      if (input && p[1] - ground(p[0], p[2]) < 0.45 && t > ev.exit + 0.4) outcome = "rock";
     } else if (phase === Phase.Deploy || phase === Phase.Canopy) {
       // pilot chute and lines take ~0.9 s, then the slider holds the opening back
       if (phase === Phase.Deploy) {
@@ -224,24 +268,32 @@ export const simulate = (terrain: Terrain): Flight => {
         const side = h[0] * want[2] - h[2] * want[0];
         const ahead = h[0] * want[0] + h[2] * want[2];
         const err = Math.atan2(side, ahead);
-        bCmd = clamp(err * 0.7, -0.42, 0.42) * smoothstep(4, 14, agl);
+        bCmd = input ? 0.6 * turn : clamp(err * 0.7, -0.42, 0.42) * smoothstep(4, 14, agl);
         const flare = agl < STAND + 2.6 ? smoothstep(STAND + 2.6, STAND + 0.2, agl) : 0;
-        const turn = 0.12 * Math.abs(bCmd);
-        brake += (Math.max(flare, turn) - brake) * damp(flare > 0 ? 7 : 2, DT);
+        const hold = input ? Math.max(0, pitch) : flare;
+        brake += (Math.max(hold, 0.12 * Math.abs(bCmd)) - brake) * damp(hold > 0 ? 7 : 2, DT);
+        dive = input ? Math.max(0, -pitch) : 0;
       }
       bankDot += (5 * (bCmd - bank) - 3.6 * bankDot) * DT;
       bank += bankDot * DT;
       const liftDir = rotate(lift0, vd, bank);
       const S = CANOPY.area;
       const c2 = chute * chute;
-      const cl = canopyCL(brake) * c2;
-      const cd = mix(0.75, canopyCD(brake), c2) * chute + 0.02;
+      const cl = canopyCL(brake) * (1 - 0.38 * dive) * c2; // front risers down: steeper and faster
+      const cd = mix(0.75, canopyCD(brake) * (1 + 0.5 * dive), c2) * chute + 0.02;
       force = addScaled(force, liftDir, qd * S * cl);
       force = addScaled(force, vd, -(qd * (S * cd * (0.12 + 0.88 * chute) + 0.7 + inflate * 0.5)));
       heading = norm(add(heading, scale(h, damp(2, DT))));
       alpha = 0.12 + brake * 0.4;
 
-      if (agl <= STAND && phase === Phase.Canopy) {
+      if (input && agl <= STAND) {
+        const up = normalAt(terrain, p[0], p[2], 3);
+        touch = -dot(v, up);
+        if (phase === Phase.Deploy) outcome = "low";
+        else if (up[1] < 0.72 || touch > 9) outcome = "rock";
+        else outcome = touch > 4.5 ? "hard" : "landed";
+      }
+      if (agl <= STAND && phase === Phase.Canopy && (!outcome || outcome === "landed" || outcome === "hard")) {
         ev.land = t;
         go(Phase.Run);
       }
@@ -278,14 +330,14 @@ export const simulate = (terrain: Terrain): Flight => {
       }
     } else if (phase === Phase.Run) {
       hang = norm(add(hang, scale([0, 1, 0] as Vec3, damp(6, DT))));
-      const lay: Vec3 = norm([-heading[0] * 1.2, 1.1 - smoothstep(0.8, 4.5, since), -heading[2] * 1.2]);
+      const lay: Vec3 = norm([-heading[0] * 1.2, 1.1 - 1.4 * smoothstep(0.8, 3.6, since), -heading[2] * 1.2]);
       canopyUp = norm(add(canopyUp, scale(lay, damp(1.6, DT))));
     }
 
-    if (step % (240 / HZ) === 0) samples.push(record());
+    if (ticks++ % (240 / HZ) === 0) samples.push(record());
     t += DT;
     since += DT;
-  }
+  };
 
   function record(): Sample {
     let z: Vec3;
@@ -306,7 +358,25 @@ export const simulate = (terrain: Terrain): Flight => {
     };
   }
 
-  return { samples, hz: HZ, exit, events: ev, minClearance };
+  return {
+    step,
+    flight: { samples, hz: HZ, exit, events: ev, get minClearance() { return minClearance; } } as Flight,
+    get phase() { return phase; },
+    get outcome() { return outcome; },
+    /** speed into the ground at touchdown */
+    get touch() { return touch; },
+    jump: () => void (phase === Phase.Ready && ev.exit === NEVER && (ev.exit = t + WINDUP)),
+    /** The hand needs a moment to reach the pilot chute. */
+    pull: () => void (phase === Phase.Flight && ev.deploy === NEVER && (ev.deploy = t + 0.35)),
+  };
+};
+export type Sim = ReturnType<typeof createSim>;
+
+/** The film's flight, start to finish. */
+export const simulate = (terrain: Terrain): Flight => {
+  const s = createSim(terrain);
+  for (let i = 0; i < 240 * 400 && s.phase !== Phase.Done; i++) s.step();
+  return s.flight;
 };
 
 /** Ground slope helper for camera placement. */

@@ -1,0 +1,108 @@
+import type { Camera } from "../gfx/renderer";
+import { sampleFlight, povAt } from "../film/director";
+import { createSim, HZ, NEVER, Phase } from "../physics/flight";
+import type { Input, Sim } from "../physics/flight";
+import { add, addScaled, clamp, len, mix, norm, quatRotate, scale, smoothstep } from "../math/vec";
+import type { Vec3 } from "../math/vec";
+import { noise2 } from "../math/noise";
+import { heightAt } from "../world/terrain";
+import type { Terrain } from "../world/terrain";
+
+export const VIEWS = ["Helmet", "Chase", "Free"] as const;
+export type View = (typeof VIEWS)[number];
+
+/** One flight with a person at the controls. */
+export class Player {
+  readonly input: Input = { turn: 0, pitch: 0 };
+  sim!: Sim;
+  /** what is on screen; the simulation runs two samples ahead so there is always something to blend towards */
+  clock = 0;
+  yaw = 0.6;
+  pitch = 0.2;
+  dist = 8;
+
+  constructor(private terrain: Terrain) {
+    this.restart();
+  }
+  get flight() {
+    return this.sim.flight;
+  }
+  restart() {
+    this.input.turn = this.input.pitch = 0;
+    this.sim = createSim(this.terrain, this.input);
+    this.clock = 0;
+    this.advance(0);
+  }
+  /** Crashed, or walked away. */
+  get over() {
+    const o = this.sim.outcome;
+    return this.sim.phase === Phase.Done || o === "rock" || o === "low";
+  }
+  advance(dt: number) {
+    const s = this.flight.samples;
+    this.clock += dt;
+    while (!this.over && s.length - 2 < this.clock * HZ) this.sim.step();
+    this.clock = clamp(this.clock, 0, (s.length - 1.01) / HZ);
+  }
+  /** Space does the next thing: jump, then open the parachute. */
+  action() {
+    if (this.sim.phase === Phase.Ready) this.sim.jump();
+    else this.sim.pull();
+  }
+
+  camera(view: View, t: number, head: Vec3): Camera {
+    const f = this.flight;
+    if (view === "Helmet") return { ...povAt(f, t, head), fov: 92 };
+    const s = sampleFlight(f, t);
+    // only the past is known here, so the camera hangs on where the pilot has been heading
+    const face = quatRotate(s.q, [0, -1, 1]); // belly first when upright, head first when flat: forward either way
+    let way = scale(norm([face[0], -0.1, face[2]]), 7);
+    for (let k = 0; k < 8; k++) way = addScaled(way, sampleFlight(f, t - k * 0.07).v, 1 / 8);
+    const e = f.events;
+    const open = smoothstep(e.deploy, e.deploy + 2.5, t) * (1 - smoothstep(e.land, e.land + 3, t));
+    let eye: Vec3;
+    let target: Vec3;
+    if (view === "Free") {
+      const c = Math.cos(this.pitch);
+      eye = add(s.p, [Math.cos(this.yaw) * c * this.dist, Math.sin(this.pitch) * this.dist, Math.sin(this.yaw) * c * this.dist]);
+      target = addScaled(s.p, s.canopyUp, 2.2 * open);
+    } else {
+      const flat = norm([way[0], way[1] * mix(0.85, 0.35, open), way[2]]);
+      const d = mix(mix(4.2, 6.2, smoothstep(e.exit, e.exit + 3, t)), 13, open);
+      eye = add(addScaled(s.p, flat, -d), [0, mix(1.7, 3.6, open), 0]);
+      const buzz = 0.02 * smoothstep(25, 65, len(s.v));
+      target = add(addScaled(addScaled(s.p, flat, 5), s.canopyUp, 2.6 * open), [buzz * noise2(t * 5, 1), buzz * noise2(t * 6, 2), buzz * noise2(t * 5, 3)]);
+    }
+    eye[1] = Math.max(eye[1], heightAt(this.terrain, eye[0], eye[2]) + 0.9);
+    return { eye, target, fov: view === "Free" ? 50 : mix(60, 72, smoothstep(20, 65, len(s.v))), roll: view === "Free" || s.phase >= Phase.Deploy ? 0 : -s.bank * 0.35 };
+  }
+
+  /** The one thing worth telling the player right now. */
+  hint(floor: number): string {
+    const e = this.flight.events;
+    const s = this.flight.samples.at(-1)!;
+    switch (this.sim.phase) {
+      case Phase.Ready: return e.exit === NEVER ? "Space to jump" : "";
+      case Phase.Exit: return "Falling. The suit fills in a few seconds";
+      case Phase.Flight:
+        if (e.deploy !== NEVER) return "";
+        if (s.p[1] - floor < 330 || (s.p[1] - floor < 620 && s.agl < 240)) return "Space now, open the parachute";
+        return this.clock < e.flying + 7 ? "A and D turn, W dives, S pulls up" : s.agl > 250 ? "Space opens the parachute" : "";
+      case Phase.Canopy:
+        if (s.agl < 14) return "Hold S to flare";
+        return this.clock < e.open + 7 ? "A and D steer, W speeds up, S brakes" : "";
+      default: return "";
+    }
+  }
+  verdict(): [string, string] {
+    const v = this.flight.samples.at(-1)!;
+    const kmh = Math.round(len(v.v) * 3.6);
+    switch (this.sim.outcome) {
+      case "rock": return ["You hit the mountain", `At ${kmh} km/h, after ${(this.clock - this.flight.events.exit).toFixed(0)} seconds in the air`];
+      case "low": return ["Opened too low", "The parachute needs about four seconds"];
+      case "hard": return ["Hard landing", `Down at ${this.sim.touch.toFixed(1)} m/s. Hold S just above the grass`];
+      case "landed": return [this.sim.touch < 2 ? "Perfect landing" : "Landed", `Down at ${this.sim.touch.toFixed(1)} m/s, ${this.flight.minClearance.toFixed(0)} m off the rock at the closest`];
+      default: return ["", ""];
+    }
+  }
+}

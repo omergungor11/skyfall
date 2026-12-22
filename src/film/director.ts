@@ -1,6 +1,7 @@
 import { add, addScaled, clamp, cross, len, mix, mix3, nlerp, norm, quatRotate, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
+import { Phase } from "../physics/flight";
 import type { Flight, Sample } from "../physics/flight";
 import type { Camera } from "../gfx/renderer";
 import { heightAt, LEAP } from "../world/terrain";
@@ -33,6 +34,21 @@ const smoothPath = (f: Flight, t: number, w: number): Vec3 => {
   let s: Vec3 = [0, 0, 0];
   for (let i = -3; i <= 3; i++) s = add(s, sampleFlight(f, t + (i / 3) * w).p);
   return scale(s, 1 / 7);
+};
+
+/** From the helmet: along the flight once flying, out over the edge while standing. */
+export const povAt = (f: Flight, t: number, head: Vec3): Camera => {
+  const s = sampleFlight(f, t);
+  const hung = s.phase >= Phase.Deploy;
+  const ev = f.events;
+  const off = smoothstep(ev.exit - 0.3, ev.exit + 1, t);
+  const ahead = norm(add(quatRotate(s.q, [0, -1, 0]), [0, hung ? -0.35 : -0.5, 0]));
+  const flying = norm(add(quatRotate(s.q, [0, -0.28, 1]), scale(norm(s.v), 0.55)));
+  const dir = hung ? ahead : norm(mix3(ahead, flying, off));
+  const up: Vec3 = hung ? [0, 1, 0] : norm(mix3([0, 1, 0], quatRotate(s.q, [0, 1, 0.3]), off));
+  const eye = add(s.p, head);
+  const k = 0.012 * smoothstep(25, 70, len(s.v));
+  return { eye, target: add(eye, add(dir, [k * noise2(t * 9, 1), k * noise2(t * 11, 2), k * noise2(t * 10, 3)])), up, fov: 82 };
 };
 
 export class Director {
@@ -87,16 +103,12 @@ export class Director {
   }
 
   pov(t: number, head: Vec3): Camera {
-    const s = sampleFlight(this.f, t);
-    const f = s.phase >= 3 ? norm(add(quatRotate(s.q, [0, -1, 0]), [0, -0.35, 0])) : norm(add(quatRotate(s.q, [0, -0.28, 1]), scale(norm(s.v), 0.55)));
-    const up = s.phase >= 3 ? ([0, 1, 0] as Vec3) : quatRotate(s.q, [0, 1, 0.3]);
-    const eye = add(s.p, head);
-    const k = 0.012 * smoothstep(25, 70, len(s.v));
-    return { eye, target: add(eye, add(f, [k * noise2(t * 9, 1), k * noise2(t * 11, 2), k * noise2(t * 10, 3)])), up, fov: 82 };
+    return povAt(this.f, t, head);
   }
 
   orbit(t: number, yaw: number, pitch: number, dist: number): Camera {
-    const p = sampleFlight(this.f, t).p;
+    const s = sampleFlight(this.f, t);
+    const p = addScaled(s.p, s.canopyUp, 3 * s.chute); // under canopy the wing belongs in the picture too
     const c = Math.cos(pitch);
     return this.rig({ eye: add(p, [Math.cos(yaw) * c * dist, Math.sin(pitch) * dist, Math.sin(yaw) * c * dist]), target: p, fov: 45 }, t, 0);
   }

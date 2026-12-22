@@ -283,7 +283,7 @@ void main(){
   // project by the drawn facet: baked normals are too soft right at a cliff's lip
   vec3 gN = normalize(cross(gX, gY)); gN *= sign(gN.y+1e-6); if (dot(vFace,vFace) > .5) gN = normalize(mix(normalize(vFace), gN, smoothstep(.55,.3,gN.y))); // top and foot of a sheer drop are both flat; the drop is not
   // further out a facet is a whole sample wide and would comb the wall, so the smooth normal takes over
-  vec3 F = normalize(mix(N, gN, .85*smoothstep(160.,90.,dist)*smoothstep(.8,.45,gN.y)));
+  vec3 F = normalize(mix(N, gN, .85*smoothstep(160.,90.,dist)*smoothstep(.8,.45,gN.y)*smoothstep(5.,18.,distance(P,uExit))));
   vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.02,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
   // a second, rotated reading at an odd scale hides the tile
@@ -294,11 +294,11 @@ void main(){
 
   // colour: the photograph, except on walls it only grazed; there its average tints the scanned rock
   vec3 flat_ = photo(P.xz, -.5), soft = photo(P.xz, 5.);
+  flat_ = vec3(min(flat_.r,flat_.g*1.07), flat_.g, min(flat_.b,flat_.g*.93)); soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); // no violet left from lifted shadows
   float gray = dot(soft, vec3(.3,.55,.15));
   vec3 wall = mix(vec3(.202,.197,.184), soft*vec3(1.01,1.,.92)*(.21/max(.05,gray)), .45);
   wall *= mix(.82, 1.25, smoothstep(.3,.7,texture(uDetail, vec2((P.x+P.z)/90., P.y/34.+n0.b)).b*.6+n0.b*.4));
   wall *= 1.-.45*smoothstep(.56,.72,texture(uDetail, vec2((P.x+P.z)/23., P.y/260.)).b);
-  flat_ = vec3(min(flat_.r,flat_.g*1.07), flat_.g, min(flat_.b,flat_.g*.93)); soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); // no violet left from lifted shadows
   float lum = dot(flat_, vec3(.3,.55,.15));
   // shadows the camera caught are not paint: lift them towards the colour around
   vec3 open = mix(flat_, soft*clamp(lum/max(.02,gray), .55, 1.), smoothstep(.075,.02,lum)*.85); open = max(open, vec3(.035,.038,.034));
@@ -349,11 +349,11 @@ void main(){
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
   float up = .5+.5*n.y;
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.07*ao*(1.-up*.6)*mix(vec3(.75,.7,.6), vec3(1.), line);
+  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.085*ao*(1.-up*.6)*mix(vec3(.75,.7,.55), vec3(1.), line);
   vec3 col = alb/PI*(SUNLIGHT*nl*cs + amb*PI*.45);
   vec3 H = normalize(SUN+V);
   col += snow*cs*SUNLIGHT*.05*pow(max(0.,dot(n,H)),24.);
   float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(normalize(n+.35*s1.xyz),H)),60.);
   col += glint*SUNLIGHT*3.*cs;
-  o = vec4(aerial(col, uCam.y, -V, dist), 1.);
+  o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*cs, col));
 }`;

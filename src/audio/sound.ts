@@ -15,8 +15,9 @@ export class Sound {
   private shot = -1;
   private opened = false;
   private landed = false;
+  private jumped = false;
 
-  constructor(private f: Flight) {
+  constructor(public f: Flight) {
     const c = this.ctx;
     this.master.gain.value = 0.7;
     const lim = c.createDynamicsCompressor();
@@ -96,6 +97,9 @@ export class Sound {
       if (this.shot >= 0 && flying) this.thump(34, 0.75, 1.5, 0.25);
       this.shot = shot;
     }
+    const off = s.t > ev.exit - 0.1;
+    if (off && !this.jumped && s.t < ev.exit + 0.5) this.thump(52, 0.45, 0.25, 1.4); // boots leaving the snow
+    this.jumped = off;
     const op = s.t > ev.deploy + 2.2 && s.t < ev.open + 4;
     if (op && !this.opened) this.thump(62, 1, 0.8, 1.6);
     this.opened = op;

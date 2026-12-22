@@ -1,15 +1,15 @@
 import type { GL, Mesh, Program, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, updateMesh, use } from "../gfx/gl";
+import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH, NOISE } from "../gfx/glsl";
 import { SHADOW } from "./land";
-import { Canopy, FLOATS, MAX } from "./canopy";
+import { CANOPY_GLSL, CANOPY_PAINT, canopyMesh } from "./canopy";
 import type { BodyMesh } from "./body";
 import { BONES, poseAt } from "./rig";
-import { heightAt } from "../world/terrain";
+import { heightAt, normalAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { Phase } from "../physics/flight";
-import { smoothstep } from "../math/vec";
+import { addScaled, cross, dot, len, norm, quatRotate, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 type U = Record<string, UniformValue>;
@@ -81,12 +81,7 @@ void main(){
   place(p, normalize(n + 1e-9));
 }`;
 
-const CANOPY_VS = `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in float aG; ${VS}
-void main(){
-  vC = aC; vB = aP; vAO = 1.; vPart = aG < 0. ? 12. : 11.; vec3 p = aP, n = aN;
-  if (aG < 0.) { p += aN*max(-aG*.6, uShadowPass > .5 ? .006 : .3*uPix*length(aP+uHero)); n = normalize(uHero+aP)*-1.; }
-  place(p, n);
-}`;
+const CANOPY_VS = `${VS}${CANOPY_GLSL}`;
 
 const FS = `in vec3 vRel, vN, vB, vC; in float vPart, vAO; out vec4 o; uniform float uSunVis, uTime, uInflate; uniform vec3 uCam; uniform sampler2D uDetail;
 ${ATMOS}${NOISE}${SHADOW}
@@ -135,7 +130,7 @@ void main(){
       alb = mix(alb, vec3(.003), mouth); sheen *= 1.-mouth; thin *= 1.-mouth; stitch = band(q-.965,.002);
     }
     stitch += band(vC.y-.86,.03)*.8;
-  } else if (part == 11) { alb = vC; rough = .6; thin = 1.; } else { alb = vC; sheen = 0.; rough = .8; }
+  }${CANOPY_PAINT} else { alb = vC; sheen = 0.; rough = .8; }
   bool cloth = sheen > .4;
   if (cloth && part < 11) { // ripstop grid, weave and thread
     vec2 g = part == 10 ? vec2(P.x, P.y*.55) : abs(N.y) > .5 ? P.xz : P.yz;
@@ -163,7 +158,7 @@ void main(){
     float Fc = max(f0,.05)+(1.-max(f0,.05))*pow(1.-nv,5.); float occ = mix(ao,1.,.5);
     col = col*(1.-Fc) + env*Fc*occ + SUNLIGHT*sh*ggx(nh,.09)*vis(nl,nv,.09)*nl*Fc;
   }
-  o = vec4(aerial(min(col,vec3(300.)), uCam.y, -V, dist),1.);
+  o = vec4(aerial(min(col,vec3(300.)), uCam.y, -V, dist),0.);
 }`;
 
 const GX = 56;
@@ -186,7 +181,7 @@ const wingGrid = () => {
 
 export class Hero {
   eye: Vec3 = [0, 0, 0];
-  private canopy = new Canopy();
+  private flying = false;
   private body: Mesh;
   private wings: Mesh;
   private sail: Mesh;
@@ -196,7 +191,8 @@ export class Hero {
     this.body = createMesh(gl, [3, 3, 2, 4, 4], mesh.v, mesh.i);
     const g = wingGrid();
     this.wings = createMesh(gl, [4], g.v, g.i);
-    this.sail = createMesh(gl, [3, 3, 3, 1], MAX * FLOATS);
+    const c = canopyMesh();
+    this.sail = createMesh(gl, [4], c.v, c.i);
     // the shadow pass must not reference the shadow map it is writing
     this.progs = [FS, "void main(){}"].map((fs) => ({
       body: createProgram(gl, "body", BODY_VS, fs),
@@ -212,9 +208,27 @@ export class Hero {
       uBones: p.bones, uJ: p.joints, uAx: new Float32Array(p.axes.flat()), uInflate: s.inflate, uFlutter: p.flutter,
       uUnzip: smoothstep(ev.open - 1.4, ev.open + 0.6, s.t) , uPack: smoothstep(ev.deploy + 0.3, ev.deploy + 0.9, s.t),
     };
-    this.canopy.build(s, f, (x, z) => heightAt(t, x, z), p.shoulders);
-    this.sail.count = s.phase >= Phase.Deploy ? this.canopy.count : 0;
-    if (this.sail.count) updateMesh(this.gl, this.sail, this.canopy.data, this.canopy.count * FLOATS);
+    this.flying = s.phase >= Phase.Deploy;
+    if (!this.flying) return;
+    const up = s.canopyUp;
+    const h = quatRotate(s.q, [0, -1, 0]);
+    let F = addScaled(h, up, -dot(h, up));
+    F = len(F) < 0.05 ? norm(cross([0, 0, 1], up)) : norm(F);
+    const [a, b] = p.shoulders;
+    const root = scale([a[0] + b[0], a[1] + b[1], a[2] + b[2]], 0.5);
+    // the wing touches down on the slope under it
+    const at: Vec3 = [s.p[0] + up[0] * 4, 0, s.p[2] + up[2] * 4];
+    const n = normalAt(t, at[0], at[2], 3);
+    const o: Vec3 = sub([at[0], heightAt(t, at[0], at[2]), at[2]], s.p);
+    const since = s.t - ev.deploy;
+    const v = len(s.v);
+    const air = v > 1 ? scale(s.v, -1 / v) : norm([-F[0], -0.35, -F[2]]);
+    const j = p.joints;
+    Object.assign(this.u, {
+      uCU: up, uCF: F, uCR: cross(F, up), uCRoot: root, uSh: new Float32Array([...a, ...b]), uGrip: new Float32Array([j[18]!, j[19]!, j[20]!, j[39]!, j[40]!, j[41]!]),
+      uAir: air, uGround: [...n, dot(n, o)], uBrake: [Math.min(1, s.brake + 0.5 * Math.max(0, -s.bank)), Math.min(1, s.brake + 0.5 * Math.max(0, s.bank))],
+      uChute: s.chute, uOut: smoothstep(0, 0.85, since), uSlide: smoothstep(1.5, 4.4, since), uWind: smoothstep(3, 12, v),
+    });
   }
   private pass(frame: U, shadow: number) {
     const gl = this.gl;
@@ -225,7 +239,7 @@ export class Hero {
     drawMesh(gl, this.body);
     use(gl, progs.wing, frame, own);
     drawMesh(gl, this.wings);
-    if (!this.sail.count) return;
+    if (!this.flying) return;
     use(gl, progs.sail, frame, own);
     drawMesh(gl, this.sail);
   }

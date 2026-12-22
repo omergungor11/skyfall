@@ -12,3 +12,5 @@
 - Kabartma ve yakınlık geçişleri halka seviyesine değil konuma bağlı olmalı, yoksa clipmap halkaları arasında çatlak açılır.
 - Gölge geçişinin shader'ı `uShadow` okumamalı; okursa GPU çizimi sessizce reddeder ve gölge kaybolur.
 - Yarım çözünürlük geçişleri derinliği `texelFetch` ile okumalı; piksel kenarından okumak çizgi çizgi bozulma yapar.
+- Malzemeler alfa kanalına "bu pikselin ne kadarı doğrudan güneş" yazar (`sunShare`); ekran gölgesi yalnız o payı siler. Yeni malzeme eklerken alfayı 1 bırakma.
+- `perf` sonucu makine yüküne çok duyarlı: önce `uptime` bak, eski sürümle dönüşümlü ölç.
