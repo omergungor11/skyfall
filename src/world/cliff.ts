@@ -106,11 +106,13 @@ export const survey = (t: Terrain, path: readonly Vec3[]): Lay => {
       g[k] = smoothstep(1.15, 2.1, Math.hypot(a, b));
     }
   const wide_ = blur(g, 1);
+  const about = blur(g, 3);
   const steep = new Uint8Array(n);
   const want = new Float32Array(n);
   for (let k = 0; k < n; k++) {
     if (!wide_[k]) continue;
-    steep[k] = 255 * smoothstep(0.12, 0.6, wide_[k]!);
+    // a steep spot of a few metres on open ground is no wall: carved it would be a pit
+    steep[k] = 255 * smoothstep(0.12, 0.6, wide_[k]!) * smoothstep(0.22, 0.42, about[k]!);
     const [i, j] = [k % W, (k / W) | 0];
     want[k] = wide_[k]! > 0.12 && i > 40 && j > 40 && i < W - 41 && j < D - 41 && far[((j / G) | 0) * gw + ((i / G) | 0)]! < REACH ? 1 : 0;
   }
@@ -364,7 +366,11 @@ export const carve = (l: Lay) => {
     const m = mask[k]! / 255;
     // the top of a plateau is left as measured, the rock under it is not
     let s = steep[k]! / 255;
-    if (plain > 1) s += (deep[k]! / 255 - s) * smoothstep(1, 4, plain);
+    if (plain > 1 && deep[k]) {
+      // only by a drop: under an open slope there would be a hollow below a crust, and the coarse mesh falls through it
+      const ahead = h[k + Math.round((nx[k]! / 127) * 5) + Math.round((nz[k]! / 127) * 5) * W]! - y;
+      s += (deep[k]! / 255 - s) * smoothstep(1, 4, plain) * smoothstep(-2, -6, ahead);
+    }
     // where the grid takes over it lies just above, then dives under
     plain += 0.05 - Math.max(0, 0.5 - m) * 1.6;
     let f = plain;
