@@ -171,7 +171,7 @@ void main(){
   float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(vN); vec3 P = vRel+uCam;
   int kind = int(vKind+.5); bool leafy = kind == ${BROADLEAF}, bare = kind == ${SNAG};
   // clusters of leaves at their own size, whatever the card
-  float leaf = leafy ? texture(uDetail, (vQ.xz + vQ.y*vec2(.71,.53))/4.3 + vR).a : 1.;
+  float leaf = leafy ? texture(uDetail, (vQ.xz + vQ.y*vec2(.71,.53))/3.1 + vR).a : 1.;
   if (leafy && vT.x >= 0. && leaf < .62*exp(-dist/110.)) discard;
   float cl = exp(-dist/90.), s = vT.y, a = abs(vT.z), ao, nd = texture(uDetail, vec2(s*1.3+vR*5., vT.z*.8+vT.x*2.3+vR)).b;
   if (vT.x > 1.5) {

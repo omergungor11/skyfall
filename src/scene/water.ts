@@ -97,6 +97,16 @@ void main(){ vRel = aP-uCam; vF = aF; vRise = aR;
   float d = length(vRel); gl_Position = logz(uVP*vec4(vRel*(1.-clamp(d*.00003, .0008, .02)),1.)); }`,
       `in vec3 vRel; in vec4 vF; in float vRise; out vec4 o; uniform vec3 uCam; uniform float uTime; uniform sampler2D uDetail, uShade;
 ${ATMOS}${HEIGHT}${NOISE}${CLOUDSHADE}
+// xy: lean of the stone's top, z: its shade, w: how far inside its round outline
+vec4 pebbles(vec2 p){
+  vec2 i = floor(p), f = p-i; vec4 best = vec4(0.,0.,0.,-1.);
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    vec2 g = vec2(x,y), c = i+g; vec2 o = g + vec2(hash12(c), hash12(c+31.7)) - f;
+    float w = 1. - length(o)/(.42+.4*hash12(c+7.1));
+    if (w > best.w) best = vec4(-o, hash12(c+3.3), w);
+  }
+  return best;
+}
 void main(){
   vec3 P = vRel+uCam; float dist = length(vRel); vec3 V = -vRel/dist;
   float q = vF.x, w = vF.y, s = vF.z, rapid = vF.w;
@@ -110,12 +120,19 @@ void main(){
   float nl = max(0., dot(n,SUN)*.85+.15);
   vec3 amb = SKYLIGHT*ao*(1.-.4*tree) + SUNLIGHT*.05*ao;
 
-  // gravel: rounded stones in sizes, pale where dry, dark beside the water
-  vec4 st = texture(uDetail, P.xz/9.), st2 = texture(uDetail, P.xz/2.3+.37);
-  float near = exp(-dist/70.);
-  float stone = mix(.62, smoothstep(.05,.6,st2.a), near)*mix(.8, smoothstep(.0,.5,st.a)*.5+.6, exp(-dist/260.));
-  vec3 gravel = mix(vec3(.20,.185,.155), vec3(.35,.34,.31), st.b)*(.45+.75*stone)*(.8+.45*e2);
-  vec2 slope = ((st2.rg-.5)*near*1.4 + (st.rg-.5)*.6)*.9;
+  // gravel: rounded stones of two sizes, pale where dry, dark beside the water
+  vec4 st = texture(uDetail, P.xz/9.);
+  float near = exp(-dist/55.);
+  vec3 gravel = mix(vec3(.20,.185,.155), vec3(.35,.34,.31), st.b)*(.75+.5*e2);
+  vec2 slope = (st.rg-.5)*.5;
+  if (near > .06) {
+    vec4 a = pebbles(P.xz/.55), b = pebbles(P.xz/.17+19.);
+    vec4 top = a.w > .25 ? a : b;
+    float shade = top.w > 0. ? (.55+.7*top.z)*(.6+.4*smoothstep(0.,.5,top.w)) : .45;
+    gravel *= mix(1., shade, near);
+    slope = mix(slope, top.xy*1.3, near*step(0.,top.w));
+  }
+  vec2 jit = (texture(uDetail, P.xz/2.3+.37).rg-.5);
 
   // water lies in the middle, winding between bars of gravel
   float bar = texture(uDetail, vec2(s/110., q*.21+.5)).b;
@@ -128,9 +145,9 @@ void main(){
   float share = sunShare(gravel/PI*SUNLIGHT*max(0.,dot(gn,SUN))*lit, col);
 
   if (wet > 0.) {
-    float speed = 1.4 + 3.5*rapid;
+    const float speed = 2.4; // one speed: a changing one, times hours of uTime, would shear the ripples into streaks
     vec2 f = vec2(s - uTime*speed, q*w);
-    vec4 a = texture(uDetail, f*vec2(.11,.17)), b = texture(uDetail, vec2(s - uTime*speed*1.6, q*w)*vec2(.29,.37)+.31);
+    vec4 a = texture(uDetail, f*vec2(.13,.16) + jit*.04), b = texture(uDetail, vec2(s - uTime*speed*1.6, q*w)*vec2(.34,.37)+.31 + jit*.06);
     float calm = exp(-dist/900.);
     vec2 r = ((a.rg-.5)*.30 + (b.rg-.5)*.22)*(.35+1.0*rapid)*calm;
     vec3 N = normalize(n*vec3(.35,1.,.35) + vec3(r.x,0.,r.y));
@@ -144,9 +161,9 @@ void main(){
     // the walls hide the low sky
     vec3 refl = mix(vec3(.05,.07,.055)*(.5+lit), sky(R, P.y), smoothstep(.04,.45,R.y));
     c = mix(c, refl, F);
-    c += SUNLIGHT*lit*min(1.5, pow(max(0.,dot(R,SUN)), mix(60.,320.,calm))*mix(.3,1.6,calm))*.35;
+    c += SUNLIGHT*lit*min(1.5, pow(max(0.,dot(R,SUN)), mix(60.,320.,calm))*mix(.3,1.6,calm))*.22*(.4+.6*smoothstep(10.,90.,dist));
     // white water: at rapids, round stones and along the edges
-    float churn = a.b*.55 + b.b*.3 + texture(uDetail, f*vec2(.62,.9)+.6).b*.3 - .08;
+    float churn = a.b*.55 + b.b*.3 + texture(uDetail, f*vec2(.83,.9)+.6).b*.3 - .08;
     float thr = .80 - .30*rapid - .13*smoothstep(.22,0.,deep) - .10*smoothstep(.6,.85,st.b);
     float foam = smoothstep(thr-.07, thr+.09, churn);
     foam = max(foam, smoothstep(.55,1.,rapid)*smoothstep(.34,.62,churn));
