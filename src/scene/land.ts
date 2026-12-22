@@ -285,14 +285,14 @@ vec3 limestone(vec3 p, float bed, vec3 F){
   vec4 a = along(p, vec2(1./170.,1./110.), vec2(.17,.53), wx), b = along(p, vec2(1./47.,1./33.), vec2(.61,.29), wx);
   float layer = textureGrad(uDetail, vec2(bed/61., .71), vec2(gX.y/61., 0.), vec2(gY.y/61., 0.)).b;
   float upr = smoothstep(.74,.48,F.y); // on a slab these are contour lines
-  vec3 c = mix(vec3(.128,.129,.130), vec3(.238,.229,.208), smoothstep(.36,.66, a.b*.45 + b.b*.25 + layer*.30));
+  vec3 c = mix(vec3(.150,.151,.152), vec3(.242,.233,.212), smoothstep(.36,.66, a.b*.45 + b.b*.25 + layer*.30));
   float ochre = smoothstep(.55,.70, a.a*.12 + b.b*.38 + layer*.50)*(.35+.65*upr);
   c = mix(c, vec3(.250,.178,.100), ochre*.75);
   c = mix(c, vec3(.180,.095,.046), ochre*smoothstep(.55,.70, along(p, vec2(1./17.,1./12.), vec2(.4,.8), wx).b)*.6);
   c = mix(c, vec3(.335,.300,.240), smoothstep(.63,.68, along(p, vec2(1./73.,1./52.), vec2(.83,.11), wx).b + .12*(b.b-.5))*.8);
   float drop = fract(bed/23. + 1.3*a.b); // 1 just below the ledge the water comes off, gone further down
   float run = along(p, vec2(1./23.,1./300.), vec2(.05,.37), wx).b*.65 + along(p, vec2(1./7.,1./150.), vec2(.55,.91), wx).b*.35;
-  c = mix(c, vec3(.042,.044,.047), smoothstep(.50,.60, run)*smoothstep(.0,.6,drop)*smoothstep(1.,.95,drop)*upr*.85);
+  c = mix(c, vec3(.042,.044,.047), smoothstep(.50,.60, run)*smoothstep(.0,.6,drop)*smoothstep(1.,.95,drop)*upr*.72);
   c = mix(c, vec3(.110,.110,.082), smoothstep(.57,.72, along(p, vec2(1./10.,1./8.), vec2(.29,.66), wx).b)*smoothstep(.45,.65,a.b)*.4);
   return c;
 }
@@ -380,7 +380,7 @@ void main(){
   float grain = mix(1., r0.w, .75*bare) * mix(1., r1.w, .75*bare*wide) * mix(1., r2.w, .65*bare*mid) * mix(1., g0.w, .6*(1.-steep)*mid) * mix(1., g1.w, .6*(1.-steep)*near);
   vec3 G = (r0.xyz*.55 + r1.xyz*.70*wide + r2.xyz*.6*mid)*bare + (g0.xyz*.45*mid + g1.xyz*.5*near)*(1.-steep);
   // the photograph's own contrast is relief too: dark side of every ledge
-  alb *= clamp(grain, .25, 1.9);
+  alb *= mix(clamp(grain, .25, 1.9), 1., .55*steep); // walls have their own grain below; at full strength the scans boil there
 
   // the rock itself: beds that dip a little, ledges on them, joints and broken blocks across
   float rocky = smoothstep(.84,.62,F.y)*(1.-green*.8), far_ = smoothstep(1000.,400.,dist), ledge = 0., under = 0., bumpUp = 0., blockH = .5;
@@ -417,7 +417,7 @@ void main(){
     vec3 lean_ = vec3(b.x*(1.-wx), a.y*wx + b.y*(1.-wx), a.x*wx);
     RG += lean_*.9*tall;
     float out_ = a.z*wx + b.z*(1.-wx);
-    alb *= mix(1., mix(.82,1.14,smoothstep(.2,.8,out_)), tall);
+    alb *= mix(1., mix(.86,1.12,smoothstep(.2,.8,out_)), tall);
     cast_ = (a.w*wx + b.w*(1.-wx))*tall;
   }
   // autumn: grass has gone tawny up high
