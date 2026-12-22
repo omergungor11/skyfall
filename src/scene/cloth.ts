@@ -38,7 +38,7 @@ float suitFold(vec3 P, bool fine){ // fine: also the folds too small to move ver
   h += fan(M, vec3(.092,.005,-.045), L, uFold[6+i]*m, .088, 4.5, calm);
   h += body*fan(P, vec3(0.,.01,.12), vec3(0.,0.,1.), uFold[8], .125, 8., calm);
   if (arm > 0.) { vec3 d = M-vec3(.185,.012,.47); h += fan(M, vec3(.3944,.012,.2694), A, uFold[i]*m, .052, 4.2, calm);
-    float t = dot(d,A); h += arm*.0150*calm*max(.3,uLoose*1.75-.75)*hang(t, d.y, dot(d,F), 21., g*7., fine)*(1.+.6*smoothstep(.40,.52,t)); }
+    float t = dot(d,A); h += arm*.0125*calm*max(.3,uLoose*1.75-.75)*hang(t, d.y, dot(d,F), 17., g*7., fine)*(1.+.6*smoothstep(.40,.52,t)); }
   if (leg > 0.) { vec3 d = M-vec3(.092,.005,-.045); h += fan(M, vec3(.122,.005,-.474), L, uFold[2+i]*m, .062, 4.2, calm);
     float t = dot(d,L); h += leg*.0165*calm*uLoose*hang(t, d.y, d.x, 18., g*3.+20., fine)*(1.+.8*smoothstep(.62,.76,t))*(1.-.7*smoothstep(-.02,-.05,d.y)*smoothstep(.10,.05,abs(t-.43))); }
   if (body > 0.) h += body*.0190*calm*uLoose*hang(P.z, P.y+.35*M.x, P.x*.6, 15., 40., fine);
@@ -53,11 +53,11 @@ float rays(vec2 d, float n, float reach, float seed){ // creases running out of 
 // n: how fine, 1 for the shape, more for the shading on top of it
 float wingFold(vec2 p, float chord, float v, float k, float n, float air){
   float sl = k < .5 ? uSlack.x : k < 1.5 ? uSlack.y : uSlack.z, q = clamp(p.x/chord,0.,1.), h = 0., span = k < 1.5 ? .55 : .12+.42*q;
-  float taut = air*(1.-.7*sl), loose = max(1.-air, sl);
+  float taut = air*air*(1.-.7*sl), loose = max(1.-air, sl);
   if (taut > .02) { if (k < 1.5) h += taut*(.115*rays(vec2(p.x-.01, span-p.y), 5.*n, .13, 3.+k) + .085*rays(vec2(chord-p.x, p.y+.02), 5.*n, .12, 11.+k) + .07*rays(vec2(p.x-.06, p.y+.02), 4.5*n, .10, 19.+k));
   else h += taut*(.10*rays(vec2(chord-p.x, p.y+.01), 5.*n, .13, 5.) + .10*rays(vec2(chord-p.x, span-p.y+.01), 5.*n, .13, 9.)); }
-  float s = p.x + .25*p.y; // a slack panel falls into folds along the arm
-  if (loose > .02) h += loose*(.022/n)*(crest(n2(vec2(s*15.*n+k*5., p.y*4.*n)))-.35)*smoothstep(.03,.12,p.x)*smoothstep(0.,.12,v+q*.1);
+  float s = p.x + .35*p.y; // a slack panel falls into a few broad, soft folds along the arm, never into creases
+  if (loose > .02 && n < 1.5) h += loose*.016*n2(vec2(s*7.5+k*5., p.y*2.6))*smoothstep(.03,.12,p.x)*smoothstep(0.,.12,v+q*.1);
   return h*smoothstep(1.,.93,q);
 }`;
 

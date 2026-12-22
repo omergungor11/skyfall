@@ -107,9 +107,9 @@ export class Director {
     return povAt(this.f, t, head);
   }
 
-  orbit(t: number, yaw: number, pitch: number, dist: number): Camera {
+  orbit(t: number, yaw: number, pitch: number, dist: number, lift = 3): Camera {
     const s = sampleFlight(this.f, t);
-    const p = addScaled(s.p, s.canopyUp, 3 * s.chute); // under canopy the wing belongs in the picture too
+    const p = addScaled(s.p, s.canopyUp, lift * s.chute); // under canopy the wing belongs in the picture too
     const c = Math.cos(pitch);
     return this.rig({ eye: add(p, [Math.cos(yaw) * c * dist, Math.sin(pitch) * dist, Math.sin(yaw) * c * dist]), target: p, fov: 45 }, t, 0);
   }

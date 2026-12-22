@@ -1,4 +1,5 @@
-// Contact sheet of the pilot from all round: tsx scripts/look.ts [--out name] [--size 1000x640] t,yaw,pitch,dist ...
+// Contact sheet of the pilot from all round: tsx scripts/look.ts [--out name] [--size 1000x640] t,yaw,pitch,dist[,lift] ...
+// lift: how far above the pilot to aim under an open parachute; 3 shows the wing too, 0 the pilot alone
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
 const args = process.argv.slice(2);
