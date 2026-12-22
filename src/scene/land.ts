@@ -166,11 +166,11 @@ export class Land {
             else idx.push(a, b, b + 1, a, b + 1, a + 1);
           }
     this.grid = createMesh(gl, [2], new Float32Array(v), new Uint32Array(idx));
-    this.terrain = createProgram(gl, "terrain", TERRAIN_VS, TERRAIN_FS);
+    this.terrain = createProgram(gl, "terrain", TERRAIN_VS, CLAY + TERRAIN_FS);
   }
 
   addCliffs(chunks: Chunk[]) {
-    this.cliffs = new Cliffs(this.gl, chunks, TERRAIN_FS);
+    this.cliffs = new Cliffs(this.gl, chunks, CLAY + TERRAIN_FS);
   }
 
   /** Normals, sun shadow and sky visibility, marched once over the heightfield. */
@@ -257,6 +257,7 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
   }
 }
 
+const CLAY = new URLSearchParams(location.search).has("clay") ? "#define CLAY\n" : "";
 const COMMON = `uniform vec3 uCam; uniform mat4 uVP; uniform float uTime;`;
 export const SHADOW = `
 uniform highp sampler2DShadow uShadow; uniform mat4 uShadowM;
@@ -306,6 +307,7 @@ void main(){
 const TERRAIN_FS = `in vec3 vRel; in float vHole; uniform sampler2D uCarved;
 #ifdef CARVED
 in vec3 vCarved; in vec2 vLight;
+vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .5)); }
 #endif
  out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade, uRock; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
 uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
@@ -370,7 +372,7 @@ void main(){
   float upright = mix(F.y, drawn.y, smoothstep(.72,.45,drawn.y)*smoothstep(.05,.30,F.y-drawn.y)*smoothstep(600.,300.,dist)); // further off, the photograph's snow and gullies say more than one facet
   F = vec3(normalize(F.xz + drawn.xz*.15 + 1e-4)*sqrt(max(0.,1.-upright*upright)), upright).xzy;
 #ifdef CARVED
-  { vec3 c = normalize(vCarved); float k = smoothstep(.86,.72,min(N.y,c.y)); N = F = lit_ = normalize(mix(N, c, k)); drawn = N; sun = mix(sun, vLight.x, k); ao = mix(ao, .75, k)*vLight.y; }
+  { vec3 c = carvedNormal(); float k = smoothstep(.86,.72,min(N.y,c.y)); N = F = lit_ = normalize(mix(N, c, k)); drawn = N; sun = mix(sun, vLight.x, k); ao = mix(ao, .8, k)*mix(.25,1.,vLight.y); }
 #endif
   vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.1,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
@@ -392,6 +394,9 @@ void main(){
     float tone = clamp(gray/.12, .85, 1.15);
     wall = mix(limestone(P, bed, F)*tone, wall, smoothstep(350.,800.,dist));
   }
+#ifdef CARVED
+  wall *= mix(.34, 1.12, vLight.y); // dirt and damp gather in corners
+#endif
   float lum = dot(flat_, vec3(.3,.55,.15));
   // shadows the camera caught are not paint: lift them towards the colour around
   vec3 open = mix(flat_, soft*clamp(lum/max(.02,gray), .55, 1.), smoothstep(.075,.02,lum)*.85); open = max(open, vec3(.035,.038,.034));
@@ -497,4 +502,12 @@ void main(){
   float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(normalize(n+.35*s1.xyz),H)),60.);
   col += glint*SUNLIGHT*3.*cs;
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*cs, col));
+//CLAY
+#ifdef CLAY
+#ifdef CARVED
+  { vec3 c = carvedNormal(); o = vec4(vec3(.22,.21,.2)/PI*(SUNLIGHT*max(0.,dot(c,SUN))*vLight.x + SKYLIGHT*PI*.45*mix(.25,1.,vLight.y)*(.5+.5*c.y))*mix(.5,1.,vLight.y), .5); }
+#else
+  o = vec4(vec3(.05,.12,.25)*(.5+n.y), .5);
+#endif
+#endif
 }`;

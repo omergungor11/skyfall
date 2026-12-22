@@ -17,7 +17,7 @@ export const REACH = 120;
 /** Edge of a chunk in cells of one metre; even, so that the coarse level's 2x2x2 cells never straddle one. */
 export const N = 48;
 /** Heights further than this above or below a point count alike: how round a crest comes out. */
-const T = 2.5;
+const T = 1.4;
 /** The volume is only told apart this close to the surface, in metres; further off it is plain rock or plain air. */
 const L = 1.6;
 
@@ -28,6 +28,8 @@ export interface Lay {
   wide: Float32Array;
   /** 0 gentle .. 255 wall */
   steep: Uint8Array;
+  /** the same some metres further back, for the rock behind a wall: 0 where no wall is near */
+  deep: Uint8Array;
   /** which way a wall faces on the map, 127 = one */
   nx: Int8Array;
   nz: Int8Array;
@@ -106,19 +108,21 @@ export const survey = (t: Terrain, path: readonly Vec3[]): Lay => {
   // the carved part reaches a few metres past every wall, onto ground gentle enough for both drawings to agree
   const spread = blur(want, 3);
   const mask = new Uint8Array(n);
+  const deep = new Uint8Array(n);
+  for (let k = 0; k < n; k++) if (spread[k]) deep[k] = 255 * smoothstep(0.02, 0.2, spread[k]!);
   for (let j = 32; j < D - 32; j++)
     for (let i = 32; i < W - 32; i++) {
       const k = j * W + i;
       if (!spread[k]) continue;
       mask[k] = 255 * Math.min(smoothstep(0, 0.16, spread[k]!), smoothstep(REACH + 12, REACH - 12, far[(j >> 3) * gw + (i >> 3)]!));
     }
-  const soft = blur(h, 2);
+  const soft = blur(h, 3);
   const nx = new Int8Array(n);
   const nz = new Int8Array(n);
   for (let j = 2; j < D - 2; j++)
     for (let i = 2; i < W - 2; i++) {
       const k = j * W + i;
-      if (!steep[k]) continue;
+      if (!deep[k]) continue;
       const a = soft[k - 2]! - soft[k + 2]!;
       const b = soft[k - 2 * W]! - soft[k + 2 * W]!;
       const l = Math.hypot(a, b) + 1e-6;
@@ -128,7 +132,7 @@ export const survey = (t: Terrain, path: readonly Vec3[]): Lay => {
     }
   const wide = new Float32Array(1024 * 1024);
   for (let j = 0; j < 1024; j++) for (let i = 0; i < 1024; i++) wide[j * 1024 + i] = t.h[j * 2 * t.n + i * 2]!;
-  return { h, wide, steep, nx, nz, mask, exit: t.exit };
+  return { h, wide, steep, deep, nx, nz, mask, exit: t.exit };
 };
 
 const hash = (a: number, b: number, c: number) => {
@@ -157,32 +161,36 @@ const blocks = (x: number, z: number, bed: number, size: number, soft: number, t
     const d = Math.sqrt(dx * dx + dz * dz) * size;
     near[k] = d;
     if (d < least) least = d;
-    face[k] = unit(n >>> 20) + turn * (((n >>> 5) & 1 ? dx : -dx) + ((n >>> 15) & 1 ? dz : -dz));
+    face[k] = unit(n >>> 20) + turn * ((unit(n >>> 4) - 0.5) * dx + (unit(n >>> 14) - 0.5) * dz);
   }
   let sum = 0;
   let all = 0;
+  let next = 1e9;
   for (let k = 0; k < 9; k++) {
+    if (near[k]! > least && near[k]! < next) next = near[k]!;
     const w = 1 - (near[k]! - least) / (2 * soft);
     if (w <= 0) continue;
     sum += w * w * face[k]!;
     all += w * w;
   }
-  return sum / all;
+  // some joints have weathered open
+  const joint = (o >>> 16) & 1 ? Math.max(0, 1 - (next - least) / 1.5) : 0;
+  return sum / all + 0.45 * joint;
 };
 
 /** The slow bend of the beds; the same the ground shader draws, up to its noise. */
 const bedOf = (x: number, y: number, z: number) => y + 0.16 * x - 0.09 * z + 5 * noise2((x + z) / 87 + 3.7, y / 72 - 1.2);
 const BED = 6.4;
 
-const [LEAST, DEEPEST] = [0.6, 4.4];
+const [LEAST, DEEPEST] = [0.5, 4.8];
 /** Metres the rock is set back at a point of a wall. */
 export const setback = (x: number, y: number, z: number, column = -1): number => {
   const b = bedOf(x, y, z);
   // broken walls and quiet ones
   const wild = 0.55 + 0.6 * smoothstep(-0.35, 0.45, noise2((x + z) / 46 + 9.1, y / 38 + 2.2));
-  const big = step(b, x, z, 12, BED * 1.5, 0.8, 1, 0.55, 0.5, column);
-  const small = step(b, x, z, 4.6, BED / 2, 0.6, 2, 0.45, 0.35, column);
-  return Math.min(DEEPEST, LEAST + wild * (2.6 * smoothstep(0.12, 0.88, big) + 0.9 * small));
+  const big = step(b, x, z, 11, BED * 1.5, 0.6, 1, 0.5, 1.5, column);
+  const small = step(b, x, z, 4.4, BED / 2, 0.5, 2, 0.4, 0.9, column);
+  return Math.min(DEEPEST, LEAST + wild * (3.4 * smoothstep(0.05, 0.95, big) + 1.1 * Math.max(0, small)));
 };
 /** One size of block over beds of one thickness; `edge` is half the height of the step from bed to bed. */
 const step = (b: number, x: number, z: number, size: number, thick: number, soft: number, seed: number, edge: number, turn: number, column: number) => {
@@ -195,8 +203,8 @@ const step = (b: number, x: number, z: number, size: number, thick: number, soft
     const other = run(f < edge ? k - 1 : k + 1, seed);
     if (other !== bed) v += (recall(x, z, other, size, soft, seed, turn, column) - v) * 0.5 * (1 - Math.min(f, thick - f) / edge);
   }
-  // the foot of a bed is softer and has weathered back under the rest
-  return v + 0.22 * smoothstep(0.3, 0.08, t - k);
+  // each bed leans its own way, out over the one below or back as a slab; its foot is softer and has weathered in under the rest
+  return v + (((hash(bed, seed, 9) & 255) / 255 - 0.35) * 0.7) * (0.5 - (t - k)) + 0.3 * smoothstep(0.26, 0.06, t - k);
 };
 /** Seen from above a block is the same all the way up its bed, so a column asks once: two beds of each size are kept. */
 const kept = { bed: new Int32Array(53 * 53 * 4), v: new Float64Array(53 * 53 * 4) };
@@ -221,7 +229,7 @@ for (let f = 0; f < 64; f++) {
  * The carved ground: above zero in rock, below in the air, about metres from the surface, L at most.
  */
 export const carve = (l: Lay) => {
-  const { h, steep, nx, nz, mask } = l;
+  const { h, steep, deep, nx, nz, mask } = l;
   // a wide, soft reading: taps two metres apart, each clamped, so a drop of a hundred metres weighs no more than one of three
   const soft = (u: number, v: number, y: number): number => {
     u *= 0.5;
@@ -240,24 +248,29 @@ export const carve = (l: Lay) => {
       }
       sum += K[b + q]! * r;
     }
-    return sum;
+    return sum * 1.8;
   };
   /** at sample (i, j), or off it by less than one when `plain` was read between samples */
   const read = (k: number, u: number, v: number, y: number, plain: number, column: number): number => {
     const m = mask[k]! / 255;
-    const s = steep[k]! / 255;
+    // the top of a plateau is left as measured, the rock under it is not
+    let s = steep[k]! / 255;
+    if (plain > 1) s += (deep[k]! / 255 - s) * smoothstep(1, 4, plain);
     // where the grid takes over it lies just above, then dives under
     plain += 0.05 - Math.max(0, 0.5 - m) * 1.6;
     let f = plain;
     if (s > 0) {
-      const [ax, az, own] = [nx[k]! / 127, nz[k]! / 127, smoothstep(0.2, 0.8, m) * s];
+      const [ax, az] = [nx[k]! / 127, nz[k]! / 127];
+      // a thin fin is not carved through from both sides, and a crest keeps its line
+      const behind = h[k - Math.round(ax * 8) - Math.round(az * 8) * W]! - y;
+      const own = smoothstep(0.2, 0.8, m) * s * (0.3 + 0.7 * smoothstep(-4, 2.5, behind));
       // most points are clear of the surface however far the rock is set back: the dear part is for the rest
       let g = soft(u + ax * LEAST * own, v + az * LEAST * own, y);
       if (g > -L && soft(u + ax * DEEPEST * own, v + az * DEEPEST * own, y) < L) {
         const c = setback(u + STRIP.x + 0.5, y, v + STRIP.z + 0.5, column) * own;
         g = soft(u + ax * c, v + az * c, y);
       }
-      f = s < 1 ? (plain > T ? T : plain < -T ? -T : plain) * (1 - s) + g * s : g;
+      f = s < 1 ? (plain > L ? L : plain < -L ? -L : plain) * (1 - s) + g * s : g;
     }
     return f > L ? L : f < -L ? -L : f;
   };
@@ -342,7 +355,7 @@ const window_ = (l: Lay, i0: number, j0: number) => {
 /** Surface nets over one column of chunks. */
 export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
   const F = carve(l);
-  const { mask, steep, h } = l;
+  const { mask, deep, h } = l;
   const [i0, j0] = [a * N - 2, c * N - 2];
   const win = window_(l, i0, j0);
   // rock below lo and air above hi, column by column, without asking
@@ -357,12 +370,12 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
       const g = q * S + p;
       lo[g] = h[k]! - 1 - L;
       hi[g] = h[k]! + 0.1 + L;
-      if (steep[k]) {
+      if (deep[k]) {
         // the reading is moved out by up to four metres
         const e = (q + PAD) * E_ + p + PAD;
         const [x, z] = [l.nx[k]! / 127, l.nz[k]! / 127];
-        hi[g] = Math.max(hi[g]!, win.hi[e]! + T, win.hi[e + Math.round(4 * x) + Math.round(4 * z) * E_]! + T);
-        for (let d = 0; d <= 4; d += 2) lo[g] = Math.min(lo[g]!, win.lo[e + Math.round(d * x) + Math.round(d * z) * E_]! - T);
+        hi[g] = Math.max(hi[g]!, win.hi[e]! + T, win.hi[e + Math.round(5 * x) + Math.round(5 * z) * E_]! + T);
+        for (let d = 0; d <= 5; d += 2.5) lo[g] = Math.min(lo[g]!, win.lo[e + Math.round(d * x) + Math.round(d * z) * E_]! - T);
       }
       bottom = Math.min(bottom, lo[g]!);
       top = Math.max(top, hi[g]!);
@@ -558,8 +571,14 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     }
     sh = Math.max(0, sh);
     light[v * 2] = sh * sh * (3 - 2 * sh);
-    // open to the sky: how much rock stands before the face, close by and a little further out
-    light[v * 2 + 1] = 1 - 0.75 * smoothstep(-3.6, 1.2, rock(x + a * 1.6, y + b * 1.6 + 0.5, z + c * 1.6) + rock(x + a * 2, y + b * 2 + 2.2, z + c * 2));
+    // open to the sky: how much rock stands round the place, felt for a few metres out in front of it
+    let shut = 0;
+    const [tx, tz] = [-c, a]; // along the wall
+    for (let i = 0; i < 6; i++) {
+      const [out, up, side] = [FEEL[i * 3]!, FEEL[i * 3 + 1]!, FEEL[i * 3 + 2]!];
+      shut += smoothstep(-1.5, 1.2, rock(x + a * out + tx * side, y + b * out + up, z + c * out + tz * side));
+    }
+    light[v * 2 + 1] = 1 - shut / 6;
     const s = k * 9;
     for (let i = 0; i < 3; i++) (sums[s + i]! += pos[v * 3 + i]!), (sums[s + 3 + i]! += nor[v * 3 + i]!);
     sums[s + 6]! += light[v * 2]!;
@@ -611,4 +630,5 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
   }
   return { at, lo, hi, v: buf, i: i.slice(0, m), fine: tris };
 };
+const FEEL = [1.4, 0.6, 0, 2, 2.6, 0, 1.6, 1, 2.4, 1.6, 1, -2.4, 3, 3.6, 0, 1.8, -1.6, 0];
 const REACHES = [1.2, 2.4, 4, 6];

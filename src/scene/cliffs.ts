@@ -6,7 +6,7 @@ import type { Chunk, Lay } from "../world/cliff";
 import type { Vec3 } from "../math/vec";
 
 /** Metres over which the fine surface settles onto the coarse one. */
-const [NEAR, FAR] = [70, 110];
+const [NEAR, FAR] = [110, 160];
 
 /** Carve every wall near the flight, off the main thread. */
 export const carveCliffs = (lay: Lay): Promise<Chunk[]> => {
