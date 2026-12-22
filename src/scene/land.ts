@@ -10,7 +10,7 @@ import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
 import { MEADOW } from "./meadow";
 import type { Chunk, Lay } from "../world/cliff";
-import { Cliffs } from "./cliffs";
+import { Cliffs, ridges } from "./cliffs";
 
 /** What a wall is made of, shared with the rocks that stand out of it. Needs uDetail and the position's screen derivatives gX, gY. */
 export const LIMESTONE = `// height within the beds: they dip a little and bend slowly
@@ -184,9 +184,11 @@ export class Land {
   private grid: Mesh;
   /** the walls near the flight, carved from a volume; they arrive from the workers after everything else is built */
   private cliffs: Cliffs | null = null;
+  private strip: Float32Array;
 
   constructor(private gl: GL, world: World, lay: Lay) {
     const t = world.terrain;
+    this.strip = t.strip;
     const r32 = { internal: gl.R32F, format: gl.RED, type: gl.FLOAT, filter: gl.NEAREST };
     const uH = texture2D(gl, t.n, t.n, r32, t.h);
     const uFar = texture2D(gl, FAR_N, FAR_N, r32, t.far);
@@ -224,7 +226,7 @@ export class Land {
       this.maps.uCarved = texture2D(gl, 1, 1, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, new Uint8Array(1));
       return;
     }
-    this.cliffs = new Cliffs(this.gl, chunks, TERRAIN_FS);
+    this.cliffs = new Cliffs(gl, chunks, TERRAIN_FS, ridges(this.strip));
   }
 
   /** Normals, sun shadow and sky visibility, marched once over the heightfield. */

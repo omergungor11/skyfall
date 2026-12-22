@@ -242,8 +242,24 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       gl.disable(gl.BLEND);
     }
     bind(gl, null, w, h);
+    this.open({ w, h }, f.bars);
     use(gl, this.p.smooth!, { uSrc: (samples > 1 ? this.acc! : this.graded).color!, uFade: clamp(f.fade, 0, 1), uBars: f.bars, uAspect: w / h, uSeed: f.grainSeed % 997, uTaa: taa || samples > 1 ? 1 : 0, uSharp: taa ? 0.3 : 0 });
     fullscreen(gl);
+    gl.disable(gl.SCISSOR_TEST);
+  }
+
+  /**
+   * Only what the film's bars leave open is drawn, and a margin that blur and glow may read from: a sixth of the picture saved.
+   * What lies beyond is cleared, or it would hold whatever was drawn before.
+   */
+  private open(t: { w: number; h: number }, bars: number, clear = true) {
+    const gl = this.gl;
+    const hidden = bars > 0 ? Math.floor(t.h * Math.max(0, 0.45 - (0.5 * this.w) / this.h / bars)) : 0;
+    gl.disable(gl.SCISSOR_TEST);
+    if (!hidden) return;
+    if (clear) gl.clearColor(0, 0, 0, 1), gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, hidden, t.w, t.h - 2 * hidden);
   }
 
   /** One drawing of the scene, up to the graded picture. `shift` picks the jitter and dither; -1 keeps both still. */
@@ -284,6 +300,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     bind(gl, this.msaa);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.open(this.msaa, f.bars, false);
     if (!f.cam.hideHero) this.hero.draw(frame);
     const see = frustum(vp);
     this.land.draw(frame, cam, see);
@@ -303,6 +320,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.spray.draw(frame, this.land.maps, grip, f.near?.burst ?? 0);
     this.puff.draw(frame, this.flight, f.time);
 
+    gl.disable(gl.SCISSOR_TEST);
     if (this.msaa !== this.scene) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.msaa.fbo);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.scene.fbo);
@@ -311,6 +329,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     if (taa) {
       bind(gl, this.vel);
       gl.clearBufferfv(gl.COLOR, 0, [9, 9, 0, 0]); // 9: nothing that moves on its own
+      this.open(this.vel, f.bars, false);
       gl.depthMask(false);
       gl.enable(gl.POLYGON_OFFSET_FILL);
       gl.polygonOffset(-2, -4);
@@ -323,12 +342,14 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const inv = invert4(vp);
     const src = { uScene: this.scene.color!, uDepth: this.scene.depth!, uInv: inv };
     bind(gl, this.cloud);
+    this.open(this.cloud, f.bars);
     use(gl, this.p.clouds!, frame, this.land.maps, src, { uVol: this.volume, uMip: 0, uSeed: dither });
     fullscreen(gl);
     this.spray.drawSoft(frame, this.land.maps, src, grip, f.near?.burst ?? 0);
 
     const zoom = 1 / Math.tan((f.cam.fov * Math.PI) / 360);
     bind(gl, this.ao);
+    this.open(this.ao, f.bars);
     use(gl, this.p.ao!, frame, src, { uZoom: zoom, uMip: 0, uSeed: dither, uCoarse: w / iw });
     fullscreen(gl);
 
@@ -336,17 +357,20 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     // clouds get the narrower filter: a wide one rubs their edges off
     for (const [from, to, wide] of [[this.cloud, this.cloud2, 0], [this.ao, this.ao2, 1]] as const) {
       bind(gl, to);
+      this.open(to, f.bars);
       use(gl, this.p.calm!, { uSrc: from.color!, uDepth: this.scene.depth!, uWide: wide });
       fullscreen(gl);
     }
 
     bind(gl, this.lit);
+    this.open(this.lit, f.bars);
     use(gl, this.p.lit!, src, { uCloud: this.cloud2.color!, uAO: this.ao2.color! });
     fullscreen(gl);
     let seen = this.lit.color!;
     if (taa) {
       const [next, old] = this.history as [Target, Target];
       bind(gl, next);
+      this.open(next, f.bars);
       use(gl, this.p.resolve!, {
         uNow: seen, uDepth: this.scene.depth!, uVel: this.vel.color!, uOld: old.color!, uInv: inv, uPrev: (last ?? { vp: still }).vp,
         uCamD: sub(cam, (last ?? { eye: cam }).eye), uJit: jit, uCut: cut ? 1 : 0,
@@ -358,6 +382,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     }
 
     bind(gl, this.post);
+    this.open(this.post, f.bars);
     use(gl, this.p.comp!, frame, src, {
       uScene: seen, uJit: jit, uRes: [w, h], uMip: 0, uPrev: prev, // low over the ground a short streak keeps rock and snow apart; a dive may smear them
       uStreak: mix(0.045, mix(0.026, 0.038, smoothstep(56, 80, len(f.sample.v))), grip), uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
@@ -368,6 +393,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     if (taa && !f.cam.hideHero) this.hero.drawLines({ ...frame, uVP: still, uDepth: this.scene.depth!, uJit: jit, uRes: [w, h], uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / h, uMip: 0 });
 
     let from = this.post.color!;
+    gl.disable(gl.SCISSOR_TEST);
     this.bloom.forEach((t, i) => {
       bind(gl, t);
       use(gl, this.p.down!, { uSrc: from, uFirst: i ? 0 : 1 });
@@ -391,6 +417,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       return k > 0 ? [x / k, y / k, 1] : [0, 0, 0];
     })();
     bind(gl, this.graded);
+    this.open(this.graded, f.bars);
     use(gl, this.p.final!, {
       uSrc: this.post.color!, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip,
       // the operator opens up as snow gives way to forest, and stops down when turning towards the sun
@@ -398,7 +425,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       uAspect: w / h, uLoad: f.cam.load ?? 0,
     });
     fullscreen(gl);
-
+    gl.disable(gl.SCISSOR_TEST);
   }
 }
 

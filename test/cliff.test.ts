@@ -4,6 +4,8 @@ import { carve, columns, mesh, STRIDE, survey, UNIT } from "../src/world/cliff";
 import type { Chunk } from "../src/world/cliff";
 import { simulate } from "../src/physics/flight";
 import { heightAt, STRIP } from "../src/world/terrain";
+import { ridges } from "../src/scene/cliffs";
+import { rng } from "../src/math/noise";
 import { Director, sampleFlight } from "../src/film/director";
 import { add, addScaled, len, quatRotate, sub } from "../src/math/vec";
 import type { Vec3 } from "../src/math/vec";
@@ -103,4 +105,29 @@ describe("carved walls", () => {
     }
     expect(bad).toEqual([]);
   }, 30000);
+});
+
+describe("a chunk behind a ridge", () => {
+  it("is left out only when no line of sight reaches it", () => {
+    const behind = ridges(terrain.strip);
+    const rand = rng(3);
+    let out = 0, seen = 0;
+    for (let t = 0; t < 60; t += 1.3) {
+      const cam = add(sampleFlight(flight, t).p, [0, 1, 0]);
+      for (let i = 0; i < 40; i++) {
+        const k = chunks[Math.floor(rand() * chunks.length)]!;
+        if (!behind(cam, k.lo, k.hi)) { seen++; continue; }
+        out++;
+        const pos = new Int16Array(k.v);
+        for (let v = 0; v < k.v.byteLength / STRIDE; v += 97) {
+          const p = at(k, pos, v, false), d = sub(p, cam);
+          let hid = false;
+          for (let s = 2, l = len(d); s < l && !hid; s += 2) { const q = addScaled(cam, d, s / l); hid = q[1] < heightAt(terrain, q[0], q[2]) - 6; } // deeper than anything is set back
+          expect(hid).toBe(true);
+        }
+      }
+    }
+    console.log(out, "left out,", seen, "kept");
+    expect(out).toBeGreaterThan(40);
+  });
 });
