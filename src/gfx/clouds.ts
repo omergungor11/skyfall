@@ -42,8 +42,8 @@ float dens(vec3 p, bool fine, float far){
   if (d <= -.04) return 0.;
   if (fine) {
     // cauliflower above, torn wisps along the base
-    float h = texture(uVol, q/560.+.23).g, f = texture(uVol, q/130.+.61).g;
-    float x = mix(h*.68 + f*.32, h*.9+.05, far); // the smallest turrets would only be grain from a distance
+    float x = texture(uVol, q/420.+.23).g;
+    if (far < .9) x = mix(x*.68 + texture(uVol, q/130.+.61).g*.32, x*.9+.05, far); // the smallest turrets would only be grain from a distance
     d -= mix(x, 1.-x, smoothstep(.06,.24,a))*.30*(1.-clamp(d*2.6,0.,1.));
   }
   return clamp(d*5.5,0.,1.);
@@ -73,7 +73,7 @@ void main(){
     if (t > t1 || T < .04) break;
     float dt = clamp(t*.028 + 14., 22., 420.)*(2.4-1.4*T); // deeper in, less of each step is seen
     float at = t + j*dt;
-    vec3 p = uCam + d*at; float k = at < t1 ? dens(p,true,smoothstep(900.,3800.,at)) : 0.;
+    vec3 p = uCam + d*at; float k = at < t1 ? dens(p,true,smoothstep(600.,2800.,at)) : 0.;
     if (k <= 0.) { was = false; prev = t; t += dt*2.2; continue; }
     // entering: go back over the long step just taken, so the edge is not missed
     if (!was && t > t0 && t - prev > dt*1.2) { t = prev + dt; prev = t; was = true; continue; }
