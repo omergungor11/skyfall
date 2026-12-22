@@ -59,5 +59,6 @@ void main(){
   vec3 k = abs(away)/sd; old = m1 + away/max(1., max(k.x,max(k.y,k.z))); // pull towards the neighbourhood, along a straight line
   float a = mix(STILL, MOVING, min(1., length(v*big)/1.5))*mix(.1, 1., hit);
   if (own < .5 && texelFetch(uOld, ivec2(p*big), 0).a > .5) a = max(a, .65); // what the pilot has just uncovered
+  if (own > .5) a = max(a, .6*min(1., length(v*big)/4.)); // lines and cloth whip about: their past is soon worthless
   o = vec4(dec(mix(old, now, a)), own);
 }`;
