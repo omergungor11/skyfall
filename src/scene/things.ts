@@ -4,6 +4,8 @@ import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
 import { Chalets } from "./chalets";
 import { inStream } from "./water";
 import { MEADOW } from "./meadow";
+import { boulder, placeStones, SHAPES, SOLID } from "./stones";
+import type { Stone } from "./stones";
 import { CLOUDSHADE, SHADOW } from "./land";
 import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
 import type { World } from "../world/load";
@@ -70,6 +72,8 @@ export class Trees {
   private chunks: Chunk[] = [];
   private prog: Program;
   readonly total: number;
+  /** foot, height and draw of every tree, for whoever flies past */
+  readonly trunks: { x: number; y: number; z: number; size: number }[] = [];
   /** where trees keep the sun off the ground, splatted once */
   readonly shade: Tex;
   constructor(private gl: GL, world: World, f: Flight) {
@@ -88,6 +92,7 @@ export class Trees {
       let c = cells.get(key);
       if (!c) cells.set(key, (c = []));
       c.push(px, h - 0.3, pz, size, rand(), kind);
+      this.trunks.push({ x: px, y: h - 0.3, z: pz, size });
       total++;
     };
     for (let z = -half; z < half; z += step)
@@ -257,65 +262,22 @@ void main(){
 
 // --------------------------------------------------------------- rocks ---
 const RC = 96;
-/** Unit boulder: a broken block, a sphere cleaved flat by random planes, a few of them deep. */
-const boulder = (seed: number, sub: number): Float32Array => {
-  const r = rng(seed);
-  const cuts = Array.from({ length: 17 }, (_, i) => ({ n: norm([r() - 0.5, r() - 0.5, r() - 0.5]), d: i < 5 ? 0.34 + 0.2 * r() : 0.55 + 0.35 * r() }));
-  const sq: Vec3 = [1.15, 0.55 + 0.35 * r(), 0.65 + 0.45 * r()];
-  const f = (v: Vec3): Vec3 => {
-    let p = norm(v);
-    for (const c of cuts) {
-      const d = p[0] * c.n[0] + p[1] * c.n[1] + p[2] * c.n[2];
-      if (d > c.d) p = sub3(p, scale(c.n, d - c.d));
-    }
-    p = scale(p, 1.1 + 0.16 * noise2(p[0] * 2.3 + seed, p[1] * 2.3 + p[2] * 1.7) + 0.09 * noise2(p[0] * 6 - seed, p[2] * 6 + p[1] * 5));
-    return [p[0] * sq[0], p[1] * sq[1], p[2] * sq[2]];
-  };
-  let tris: Vec3[][] = [];
-  const O: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]];
-  for (const [a, b, c] of [[0, 1, 2], [1, 3, 2], [3, 4, 2], [4, 0, 2], [1, 0, 5], [3, 1, 5], [4, 3, 5], [0, 4, 5]]) tris.push([O[a!]!, O[b!]!, O[c!]!]);
-  for (let k = 0; k < sub; k++)
-    tris = tris.flatMap(([a, b, c]) => {
-      const [x, y, z] = [norm(add(a!, b!)), norm(add(b!, c!)), norm(add(c!, a!))];
-      return [[a!, x, z], [x, b!, y], [z, y, c!], [x, y, z]];
-    });
-  return new Float32Array(tris.flat().flatMap(f));
-};
-const sub3 = sub;
 interface Pile { x: number; z: number; y: number; k: number; n: number; near: Mesh; far: Mesh }
 /** Fallen blocks along the flown line: the thing that gives the ground its scale. */
 export class Rocks {
   private piles: Pile[] = [];
   private prog: Program;
+  /** every boulder, for whoever flies past */
+  readonly stones: Stone[];
   constructor(private gl: GL, t: Terrain, f: Flight) {
-    const shapes = [3, 11, 29].map((s) => ({ near: boulder(s, 3), far: boulder(s, 1) }));
+    const shapes = SHAPES.map((s) => ({ near: boulder(s, 3), far: boulder(s, 1) }));
+    this.stones = placeStones(t, f);
     const cells = new Map<string, number[]>();
-    const rand = rng(17);
-    const put = (x: number, z: number, size: number, steepest: number) => {
-      const n = normalAt(t, x, z, 5);
-      if (n[1] < steepest || Math.hypot(x - f.exit[0], z - f.exit[2]) < 7) return;
-      const h = heightAt(t, x, z);
-      const key = `${Math.floor(x / RC)},${Math.floor(z / RC)},${Math.floor(rand() * 3)}`;
+    for (const q of this.stones) {
+      const key = `${Math.floor(q.x / RC)},${Math.floor(q.z / RC)},${q.shape}`;
       let c = cells.get(key);
       if (!c) cells.set(key, (c = []));
-      const sunk = 0.1 + 0.35 * rand();
-      c.push(x, h - size * sunk, z, size, rand(), rand(), sunk);
-    };
-    for (let i = 0; i < 90000; i++) {
-      // most lie in the couloir and at the foot of its walls, in drifts
-      const s = -60 + 3000 * rand();
-      const off = (rand() - 0.5) * 2;
-      const x = EDGE_X + s;
-      if (s > 2350 && rand() < 0.8) continue;
-      const z = couloir(Math.max(0, s)) + Math.sign(off) * Math.pow(Math.abs(off), 1.3) * 190;
-      const drift = fbm(x / 38, z / 38, 3) + 0.25 * noise2(x / 9, z / 9);
-      if (drift + 0.35 * rand() < 0.16) continue;
-      put(x, z, Math.min(3.6, 0.16 / Math.pow(1 - rand() * 0.9985, 0.52)), 0.6);
-    }
-    const land = f.samples.at(-1)!.p;
-    for (let i = 0; i < 500; i++) {
-      const a = rand() * 6.283, d = 14 + 260 * Math.sqrt(rand());
-      put(land[0] + Math.cos(a) * d, land[2] + Math.sin(a) * d, 0.12 / Math.pow(1 - rand() * 0.99, 0.5), 0.8);
+      c.push(q.x, q.y, q.z, q.size, q.turn, q.tip, q.sunk);
     }
     for (const [key, list] of cells) {
       const [cx, cz, k] = key.split(",").map(Number) as [number, number, number];
@@ -333,7 +295,7 @@ export class Rocks {
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint, vGround; out float vSun, vAo, vH, vUp, vSize;
 void main(){
   float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; b *= .5; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
-  float d = distance(iP.xyz,uCam); float s = iP.w*smoothstep(1.2,3.5,d-iP.w)*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
+  float d = distance(iP.xyz,uCam); float s = iP.w*max(step(${SOLID}, iP.w), smoothstep(.3,1.2,d-iP.w))*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
   vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vSize = iP.w; vec3 n; surface(iP.xz, n, vSun, vAo); vGround = n;
   if (s < .02) { gl_Position = vec4(2.); return; }
   vRel = iP.xyz + p*s - uCam; vUp = dot(p*s - vec3(0., iR.z*iP.w, 0.), n); gl_Position = logz(uVP*vec4(vRel,1.));

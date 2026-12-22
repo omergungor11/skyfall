@@ -5,6 +5,8 @@ import type { Quat, Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 import { couloir, EDGE2, EDGE_X, heightAt, LEAP, normalAt, SEA } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
+import { bodyAt } from "../play/hit";
+import type { Obstacles, Struck } from "../play/hit";
 import { airDensity, alphaForCL, CANOPY, canopyCD, canopyCL, G, SUIT, suitCD, suitCL } from "./aero";
 
 export const enum Phase {
@@ -90,7 +92,7 @@ const windAt = (p: Vec3, t: number, agl: number): Vec3 => {
 };
 
 /** A flight that advances one tick at a time. With `input` a person flies it, without it the autopilot does. */
-export const createSim = (terrain: Terrain, input?: Input) => {
+export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) => {
   const exit = terrain.exit;
   const ground = (x: number, z: number) => heightAt(terrain, x, z);
 
@@ -122,6 +124,11 @@ export const createSim = (terrain: Terrain, input?: Input) => {
   let tuck = 0;
   let flare = 0;
   let touch = 0;
+  // what a person can fly into besides the ground: where the body was a tick ago
+  const solid = input ? solids : undefined;
+  let struck: Struck | null = null;
+  let body: ReturnType<typeof bodyAt> | null = null;
+  let spare: ReturnType<typeof bodyAt> | undefined;
   // hands take a moment
   let turn = 0;
   let held = 0;
@@ -157,6 +164,7 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       turn += (want * mix(0.5, 1, smoothstep(0.12, 0.5, held)) - turn) * damp(14, DT);
       pitch += (clamp(input.pitch, -1, 1) - pitch) * damp(14, DT);
     }
+    const was = p;
     const agl = p[1] - ground(p[0], p[2]);
     const wind = windAt(p, t, agl);
     const air = sub(v, wind);
@@ -371,12 +379,25 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       canopyUp = norm(add(canopyUp, scale(lay, damp(1.6, DT))));
     }
 
-    if (ticks++ % (240 / HZ) === 0) samples.push(record());
+    if (solid && !outcome && phase >= Phase.Exit && phase <= Phase.Canopy) {
+      const [x, y, z] = axes();
+      const now = bodyAt(p, x, y, z, spare);
+      if (body && (struck = solid.touch(body, now))) {
+        outcome = "rock";
+        p = was; // the last place clear of it
+      }
+      spare = body ?? undefined;
+      body = now;
+    }
+
+    // the moment of a crash is kept, whether or not its tick was due
+    if (ticks++ % (240 / HZ) === 0 || struck) samples.push(record());
     t += DT;
     since += DT;
   };
 
-  function record(): Sample {
+  /** body axes: right, back, head */
+  function axes(): [Vec3, Vec3, Vec3] {
     let z: Vec3;
     let y: Vec3;
     if (phase >= Phase.Deploy) {
@@ -388,7 +409,11 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       y = [-heading[0] * Math.sin(theta), Math.cos(theta), -heading[2] * Math.sin(theta)];
       y = rotate(y, z, bank);
     }
-    const x = cross(y, z);
+    return [cross(y, z), y, z];
+  }
+
+  function record(): Sample {
+    const [x, y, z] = axes();
     return {
       t, phase, p: [...p], v: [...v], q: quatFromBasis(x, y, z), inflate, chute, brake,
       canopyUp: [...canopyUp], g, alpha, bank, agl: p[1] - ground(p[0], p[2]), tuck, flare,
@@ -400,6 +425,8 @@ export const createSim = (terrain: Terrain, input?: Input) => {
     flight: { samples, hz: HZ, exit, events: ev, get minClearance() { return minClearance; } } as Flight,
     get phase() { return phase; },
     get outcome() { return outcome; },
+    /** what was flown into, if it was not the ground */
+    get struck() { return struck; },
     /** speed into the ground at touchdown */
     get touch() { return touch; },
     jump: () => void (phase === Phase.Ready && ev.exit === NEVER && (ev.exit = t + WINDUP)),

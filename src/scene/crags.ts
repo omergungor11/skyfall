@@ -8,7 +8,7 @@ import type { Terrain } from "../world/terrain";
 import type { Flight } from "../physics/flight";
 import type { World } from "../world/load";
 import { fbm, rng } from "../math/noise";
-import { add, addScaled, clamp, cross, dot, len, norm, quatRotate, scale, sub } from "../math/vec";
+import { add, addScaled, clamp, smoothstep, cross, dot, len, norm, quatRotate, scale, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 // Scanned rock standing out of the walls. The heightfield cannot hold a ledge or a block on a sheer face, so
@@ -74,6 +74,12 @@ export const place = (k: Crag, x: number, y: number, z: number): Vec3 => {
     k.c[1] + k.t[1] * X + k.b[1] * Y + k.n[1] * Z,
     k.c[2] + k.t[2] * X + k.b[2] * Y + k.n[2] * Z,
   ];
+};
+
+/** The same with the ragged rim tucked back, as the vertex shader draws a crag seen from in front. */
+export const drawnPoint = (k: Crag, s: Shape, x: number, y: number, z: number): Vec3 => {
+  const q = Math.pow((x / s.half[0]) ** 4 + (y / s.half[1]) ** 4, 0.25);
+  return addScaled(place(k, x, y, z), k.n, -TUCK * smoothstep(0.6, 0.95, q));
 };
 
 /** Oriented box round everything a crag draws: centre and half extents along t, b, n. */
@@ -454,9 +460,11 @@ export class Crags {
   readonly count: number;
   /** each crag and the box round it, for whoever flies past */
   readonly boxes: { k: Crag; b: ReturnType<typeof bounds> }[] = [];
+  /** and the scans they are cut from */
+  readonly shapes: Shape[];
 
   constructor(private gl: GL, world: World, flight: Flight) {
-    const shapes = parseShapes(world.crags.mesh);
+    const shapes = (this.shapes = parseShapes(world.crags.mesh));
     const all = placeCrags(world.terrain, flight, shapes);
     this.count = all.length;
     this.half = shapes.map((s) => s.half);
