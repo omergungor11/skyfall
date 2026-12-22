@@ -23,10 +23,11 @@ void place(vec3 p, vec3 n){ vRel = p+uHero; vN = n; gl_Position = uShadowPass > 
 /** Skinned body: bones carry bind space straight to offsets from the pilot. */
 const BODY_VS = `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aA; layout(location=3) in vec4 aI; layout(location=4) in vec4 aW;
 uniform mat4 uBones[${BONES}]; uniform float uPack; ${VS}${SUIT_FOLDS}
+float fold_ = -9.; // found once: the velocity pass runs all this twice, and folds hardly change within a frame
 void main(){
   mat4 m = uBones[int(aI.x)]*aW.x + uBones[int(aI.y)]*aW.y + uBones[int(aI.z)]*aW.z + uBones[int(aI.w)]*aW.w;
   vec3 p = aP; if (aA.y == 5. && p.y > .12) p.y = .12 + (p.y-.12)*mix(1., .5, uPack); // the empty container goes flat
-  if (aA.y == 0.) p += aN*suitFold(p)*smoothstep(.60,.55,p.z);
+  if (aA.y == 0.) { if (fold_ < -8.) { float seen = smoothstep(14.,9.,length(uHero))*smoothstep(.60,.55,p.z); fold_ = seen > 0. ? suitFold(p)*seen : 0.; } p += aN*fold_; }
   vB = aP; vC = aN; vPart = aA.y; vAO = aA.x;
   place((m*vec4(p,1.)).xyz, normalize(mat3(m)*aN));
 }`;
@@ -40,6 +41,13 @@ const WING_VS = `layout(location=0) in vec4 aW;
 uniform vec3 uJ[14], uAx[3]; uniform float uInflate, uUnzip, uFlutter; ${VS}${WING_FOLDS}
 vec3 seg(vec3 a, vec3 b, vec3 c, float t){ return t < .5 ? mix(a,b,t*2.) : mix(b,c,t*2.-1.); }
 float gx, gc, gs; // metres from the leading edge, chord, rib seam
+float folds(vec2 p, float c, float v, float k){ float seen = smoothstep(22.,14.,length(uHero)); return seen > 0. ? seen*wingFold(p,c,v,k,1.,uInflate) : 0.; } // further off they are less than a pixel
+#ifdef BARE
+float fold_ = -9.;
+#define FOLD(p,c,v,k) (fold_ < -8. ? (fold_ = folds(p,c,v,k)) : fold_)
+#else
+#define FOLD folds
+#endif
 vec3 wing(vec2 w, float side, float k){
   float u = w.x*w.x, v = w.y; vec3 X = uAx[0], Y = uAx[1], Z = uAx[2]; vec3 a, b; float R, ribs, loose = 1.-uInflate;
   if (k < 1.5) {
@@ -58,7 +66,7 @@ vec3 wing(vec2 w, float side, float k){
     float h = nose*body*(1.-.44*uInflate*gs*smoothstep(0.,.12,q))*(1.-.45*in_*aft)*smoothstep(1.,.985,q);
     h += .0028*nose*(1.-aft)*n2(vec2(v*46.,gx*22.+k*5.));
     if (side < 0.) h -= .020*smoothstep(.095,.108,gx)*smoothstep(.160,.145,gx)*smoothstep(.5,.75,rib)*smoothstep(.05,.12,v)*smoothstep(.93,.86,v)*uInflate;
-    h += wingFold(vec2(gx,v*.55), gc, v, k + (side > 0. ? 0. : .25), 1., uInflate)*smoothstep(.02,.10,gx);
+    h += FOLD(vec2(gx,v*.55), gc, v, k + (side > 0. ? 0. : .25))*smoothstep(.02,.10,gx);
     float fl = uFlutter*mix(.06,.009,uInflate)*u*u*sin(3.1416*v)*n2(vec2(uTime*13.+k*7.+v*3.,u*3.+k));
     vec3 p = mix(a,b,u);
     // the panel is sewn to the flank and the thigh: no daylight between wing and body
@@ -74,7 +82,7 @@ vec3 wing(vec2 w, float side, float k){
   gc = .88; gx = u*gc; gs = 1.-c;
   float open = mix(1.,.45,uSlack.z), h = (mix(.092,.052,u)*pow(1.-u*u*u,.6)*open + .002)*smoothstep(0.,.05,u)*mix(.5,1.,uInflate)*smoothstep(1.,.99,u);
   h *= 1.-.42*uInflate*gs*smoothstep(0.,.08,min(v,1.-v));
-  h += wingFold(vec2(gx,v*(.12+.42*u)), gc, v, 2. + (side > 0. ? 0. : .25), 1., uInflate)*arch;
+  h += FOLD(vec2(gx,v*(.12+.42*u)), gc, v, 2. + (side > 0. ? 0. : .25))*arch;
   if (side < 0.) h -= .018*smoothstep(.02,.04,gx-.09)*smoothstep(.15,.13,gx)*smoothstep(.55,.8,c)*uInflate;
   float fl = uFlutter*mix(.05,.008,uInflate)*u*u*arch*n2(vec2(uTime*13.+v*3.,u*3.+7.));
   return a + Y*(side*h + fl + .02*uInflate*arch*u);
@@ -109,7 +117,7 @@ const moving = (vs: string) => {
       return `uniform ${type} ${n}_0${size}, ${n}_1${size}; ${type} ${n}${size};`;
     }).join(" "));
   return `out vec4 vNow, vWas;\n${src.replace("void main()", "void shape()")}
-void main(){ ${was.join(" ")} shape(); vWas = gl_Position; ${now.join(" ")} shape(); vNow = gl_Position; }`;
+void main(){ ${now.join(" ")} shape(); vNow = gl_Position; ${was.join(" ")} shape(); vWas = gl_Position; gl_Position = vNow; }`;
 };
 const VELOCITY = `in vec4 vNow, vWas; out vec4 o; uniform vec2 uJit;
 void main(){ o = vec4((vNow.xy/vNow.w)*.5 - uJit - (vWas.xy/vWas.w)*.5, 0., 1.); }`;
