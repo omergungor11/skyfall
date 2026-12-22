@@ -78,9 +78,9 @@ export const assemble = (base: Uint8Array, strip: Uint8Array, far: Uint8Array): 
       }
       // the raw edge is sheer and runs diagonally: sampled every metre it stands as a row of boxes.
       // Fill it out to one smooth lip, so that the steps end up below the crest, out of sight
-      const lip = ahead < 2.6 ? ey - 0.3 * ahead * ahead : ey - 2.03 - 1.56 * (ahead - 2.6);
+      const lip = ahead < 2 ? ey - 0.3 * ahead * ahead : ey - 1.2 - 2.4 * (ahead - 2);
       if (ahead < 10) t.strip[k] = Math.min(t.strip[k]!, lip);
-      t.strip[k] = mix(t.strip[k]!, Math.max(t.strip[k]!, lip), (1 - smoothstep(10.5, 14.5, r)) * (1 - smoothstep(4.5, 7, ahead)));
+      t.strip[k] = mix(t.strip[k]!, Math.max(t.strip[k]!, lip), (1 - smoothstep(10.5, 14.5, r)) * (1 - smoothstep(2.8, 4.3, ahead)));
     }
   t.exit[1] = heightAt(t, ex, ez);
   return t;
