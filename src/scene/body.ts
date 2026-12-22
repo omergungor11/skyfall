@@ -2,6 +2,7 @@ import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 import { BONES, FORE, REST, SHIN, THIGH, UPPER } from "./rig";
 import { Bone } from "./rig";
+import { PORT } from "./cloth";
 
 /** Vertex: position 3, normal 3, ambient occlusion 1, part 1, bone index 4, weight 4. */
 export const BODY_FLOATS = 16;
@@ -51,24 +52,24 @@ const grp = new Float64Array(BONES);
 /** Limb groups; also the source of the skin weights. */
 const groups = (x: number, y: number, z: number) => {
   grp.fill(9);
-  let d = ell(x, y, z, [0, 0.008, 0.33], [0.172, 0.118, 0.19]);
-  d = smin(d, cone(x, y, z, [-0.15, 0.014, 0.455], [0.15, 0.014, 0.455], 0.07, 0.07), 0.07);
-  d = smin(d, cone(abs(x), y, z, [0.03, 0.03, 0.55], [0.15, 0.022, 0.485], 0.05, 0.045), 0.05);
+  let d = ell(x, y, z, [0, 0.008, 0.33], [0.166, 0.112, 0.19]);
+  d = smin(d, cone(x, y, z, [-0.14, 0.016, 0.45], [0.14, 0.016, 0.45], 0.064, 0.064), 0.07);
+  d = smin(d, cone(abs(x), y, z, [0.02, 0.03, 0.565], [0.165, 0.02, 0.478], 0.05, 0.042), 0.05);
   d = smin(d, ell(abs(x), y, z, [0.08, -0.065, 0.385], [0.085, 0.055, 0.075]), 0.05);
   grp[Bone.Chest] = d;
-  d = ell(x, y, z, [0, 0.0, 0.13], [0.148, 0.106, 0.17]);
-  d = smin(d, ell(x, y, z, [0, 0.008, -0.01], [0.165, 0.112, 0.115]), 0.07);
+  d = ell(x, y, z, [0, 0.0, 0.13], [0.138, 0.1, 0.17]);
+  d = smin(d, ell(x, y, z, [0, 0.008, -0.01], [0.158, 0.108, 0.115]), 0.07);
   d = smin(d, ell(abs(x), y, z, [0.078, 0.055, -0.055], [0.088, 0.085, 0.09]), 0.05);
   grp[Bone.Pelvis] = d;
   grp[Bone.Head] = cone(x, y, z, [0, 0.014, 0.53], [0, -0.002, 0.64], 0.074, 0.064);
   for (let i = 0; i < 2; i++) {
     const q = L[i]!;
     if ((x < 0) !== (i === 0) && abs(x) > 0.05) continue;
-    d = cone(x, y, z, q.s, q.e, 0.064, 0.05);
-    d = smin(d, ell(x, y, z, q.s, [0.074, 0.07, 0.074]), 0.03);
-    grp[Bone.ArmL + i] = smin(d, ell(x, y, z, q.bi, [0.058, 0.056, 0.075]), 0.04);
-    d = cone(x, y, z, q.e, q.w, 0.049, 0.036);
-    grp[Bone.ForeL + i] = smin(d, ell(x, y, z, q.fo, [0.056, 0.052, 0.075]), 0.04);
+    d = cone(x, y, z, q.s, q.e, 0.06, 0.046);
+    d = smin(d, ell(x, y, z, q.s, [0.068, 0.066, 0.07]), 0.03);
+    grp[Bone.ArmL + i] = smin(d, ell(x, y, z, q.bi, [0.056, 0.055, 0.08]), 0.04);
+    d = cone(x, y, z, q.e, q.w, 0.047, 0.035);
+    grp[Bone.ForeL + i] = smin(d, ell(x, y, z, q.fo, [0.054, 0.05, 0.08]), 0.04);
     d = cone(x, y, z, q.h, q.k, 0.088, 0.06);
     grp[Bone.ThighL + i] = smin(d, ell(x, y, z, q.quad, [0.09, 0.088, 0.17]), 0.05);
     d = cone(x, y, z, q.k, q.n, 0.059, 0.044);
@@ -80,22 +81,16 @@ const suit = (x: number, y: number, z: number): number => {
   groups(x, y, z);
   let d = smin(grp[Bone.Pelvis]!, grp[Bone.Chest]!, 0.09);
   d = smin(d, grp[Bone.Head]!, 0.05);
-  const near = (p: Vec3, r: number) => exp(-((x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2) / (r * r));
-  let fold = 0.3;
   for (let i = 0; i < 2; i++) {
-    const q = L[i]!;
     d = smin(d, smin(grp[Bone.ArmL + i]!, grp[Bone.ForeL + i]!, 0.035), 0.055);
     d = smin(d, smin(grp[Bone.ThighL + i]!, grp[Bone.ShinL + i]!, 0.04), 0.06);
-    fold += near(q.e, 0.1) + 0.8 * near(q.s, 0.1) + 1.1 * near(q.k, 0.11) + 0.9 * near(q.h, 0.12) + 0.9 * near(q.n, 0.09) + 0.7 * near(q.w, 0.07);
   }
   if (d > 0.05 || d < -0.05) return max(d, z - 0.635, -0.868 - z);
-  // cloth over the body: folds run across the limbs and bunch at the joints
-  const a = Math.atan2(y, x - Math.sign(x) * 0.1);
-  const arm = step(0.2, 0.3, abs(x)) * step(-0.12, 0.05, z);
-  const along = arm ? abs(x) * 0.72 - z * 0.69 : z;
-  const w = 0.5 * noise2(x * 6 + 3, z * 5) + 0.35 * noise2(y * 9, z * 7 + 5);
-  const f = ridge(along * 15 + w * 2.2, a * 0.9 + 3) ** 3 * 0.65 + ridge(along * 31 + w * 3, a * 1.7 + 9) ** 3 * 0.35;
-  d -= min(fold, 1.5) * 0.0085 * (f - 0.3);
+  // the folds are in the shaders, they follow the pose; here only what is sewn on: collar, knee pads, cuffs over the boots
+  const col = z - 0.578 + y * 0.25;
+  d -= 0.007 * step(0.02, 0.012, abs(col)) + 0.004 * step(0.006, 0.0, abs(col - 0.016));
+  if (z < -0.36 && z > -0.6) d -= 0.007 * step(0.085, 0.07, abs(z + 0.478)) * step(-0.018, -0.034, y) * step(0.05, 0.04, abs(abs(x) - 0.122));
+  if (z < -0.7) d -= 0.006 * step(-0.79, -0.85, z);
   // harness webbing pressed into the suit
   const strap = max(
     step(0.026, 0.02, abs(abs(x) - 0.115 + 0.25 * max(0, z - 0.3))) * step(0.06, 0.09, z) * step(0.53, 0.5, z),
@@ -141,40 +136,65 @@ const boot = (i: number) => {
     return d - 0.004 * step(0.012, 0.006, abs(pz - 0.115)); // cuff
   };
 };
-const HC: Vec3 = [0, 0.002, 0.752];
+const HC: Vec3 = [0, 0.004, 0.754];
 const shellRaw = (x: number, y: number, z: number) => {
-  let d = ell(x, y, z, HC, [0.124, 0.15, 0.142]);
-  d = smin(d, ell(x, y, z, [0, -0.075, 0.668], [0.096, 0.097, 0.066]), 0.045); // chin bar
-  d = smin(d, ell(x, y, z, [0, 0.06, 0.69], [0.098, 0.082, 0.07]), 0.05); // nape
-  return smax(d, 0.632 - z, 0.012);
+  let d = ell(x, y, z, HC, [0.121, 0.151, 0.139]);
+  d = smin(d, ell(x, y, z, [0, -0.082, 0.672], [0.088, 0.094, 0.057]), 0.04); // chin bar
+  d = smin(d, ell(x, y, z, [0, 0.062, 0.692], [0.096, 0.084, 0.07]), 0.05); // nape
+  return smax(d, 0.632 - z, 0.01);
 };
-const visorCut = (x: number, y: number, z: number) => max(box(x, y, z, [0, -0.12, 0.752 + y * 0.06], [0.112, 0.1, 0.05], 0.03), -shellRaw(x, y, z) - 0.02);
+/** The eye port: tall in front, narrowing as it wraps round to the temples. Negative inside; hero.ts paints by the same one. */
+const port = (y: number, z: number) =>
+  smax(abs(z - PORT.z - PORT.tilt * y) - PORT.half - PORT.grow * min(0.15, max(0, -y)), y - PORT.end, 0.03);
+const pivot = (x: number, y: number, z: number) => max(hypot(y - 0.034, z - 0.756) - 0.017, abs(abs(x) - 0.112) - 0.02);
 const shell = (x: number, y: number, z: number) => {
-  let d = shellRaw(x, y, z);
-  // raised brow and side ridges, chin vents
-  d -= 0.004 * step(0.012, 0.0, abs(z - 0.822 - 0.25 * max(0, y + 0.02) + 0.5 * x * x)) * step(0.05, -0.02, y);
-  d -= 0.0035 * step(0.03, 0.018, abs(x)) * step(0.0, 0.05, y) * step(0.7, 0.76, z);
-  d = max(d, -(box(abs(x), y, z, [0.034, -0.17, 0.665 + 0.0], [0.02, 0.03, 0.006], 0.005)));
-  return smax(d, -visorCut(x, y, z), 0.006);
+  const raw = shellRaw(x, y, z);
+  let d = raw;
+  // brow lip over the visor, a keel along the crown that ends in a spoiler, side intakes, chin vent, rolled lower edge
+  d -= 0.006 * step(0.014, 0.0, abs(port(y, z) - 0.016)) * step(-0.0, 0.02, z - 0.77) * step(0.03, -0.03, y);
+  d -= 0.006 * step(0.034, 0.024, abs(x) + 0.1 * max(0, 0.1 - y)) * step(-0.03, 0.05, y) * step(0.7, 0.75, z);
+  d += 0.005 * step(0.007, 0.003, abs(abs(x) - 0.05 - 0.12 * max(0, 0.82 - z))) * step(0.03, 0.06, y) * step(0.7, 0.72, z) * step(0.85, 0.83, z);
+  d -= 0.004 * step(0.012, 0.006, abs(z - 0.639));
+  d = max(d, -box(abs(x), y, z, [0.03, -0.18, 0.664], [0.02, 0.03, 0.007], 0.005));
+  d = smin(d, max(pivot(x, y, z), raw - 0.006), 0.003);
+  return smax(d, -max(port(y, z), -raw - 0.02), 0.005);
 };
-const visor = (x: number, y: number, z: number) => max(shellRaw(x, y, z) + 0.0075, box(x, y, z, [0, -0.12, 0.752 + y * 0.06], [0.118, 0.1, 0.056], 0.03));
+const visor = (x: number, y: number, z: number) => max(shellRaw(x, y, z) + 0.0035, port(y, z) - 0.006, y - 0.02);
 const camera = (x: number, y: number, z: number) => {
   let d = box(x, y, z, [0, -0.045, 0.921], [0.031, 0.017, 0.023], 0.004);
   d = min(d, box(x, y, z, [0.012, -0.064, 0.927], [0.0125, 0.006, 0.0125], 0.004));
   d = min(d, box(x, y, z, [0, -0.04, 0.892], [0.012, 0.014, 0.014], 0.003));
   return min(d, box(x, y, z, [0, -0.035, 0.884], [0.026, 0.03, 0.007], 0.005));
 };
+/** Flat webbing from a to b, its width across x. */
+const strap = (x: number, y: number, z: number, a: Vec3, b: Vec3, w: number, r: number) => {
+  const by = b[1] - a[1], bz = b[2] - a[2], bx = b[0] - a[0];
+  const t = min(1, max(0, ((y - a[1]) * by + (z - a[2]) * bz) / (by * by + bz * bz)));
+  return hypot(max(0, abs(x - a[0] - bx * t) - w), y - a[1] - by * t, z - a[2] - bz * t) - r;
+};
 const rig = (x: number, y: number, z: number) => {
-  const back = 0.128 + 0.03 * step(0.0, 0.2, z) * step(0.5, 0.3, z);
-  let d = box(x, y, z, [0, back + 0.02, 0.26], [0.128 - 0.12 * max(0, 0.1 - z), 0.056, 0.205], 0.036);
-  d -= 0.006 * ridge(x * 7 + 2, z * 6) ** 2;
-  // closing flaps: three overlapping steps and the pin cover
-  d -= 0.004 * step(0.0, 0.008, z - 0.2 - abs(x) * 0.5) + 0.004 * step(0.0, 0.008, z - 0.33 + abs(x) * 0.4);
-  d = min(d, box(x, y, z, [0, back + 0.078, 0.3], [0.036, 0.008, 0.055], 0.008));
+  const ax = abs(x);
+  const back = 0.124 + 0.028 * step(0.0, 0.2, z) * step(0.52, 0.3, z);
+  // two packed bags: the wing below, the reserve above, a groove between them
+  const main = box(x, y, z, [0, back + 0.018, 0.158], [0.113 + 0.05 * (z - 0.158), 0.05, 0.114], 0.036);
+  const res = box(x, y, z, [0, back + 0.024, 0.362], [0.126 - 0.3 * max(0, z - 0.4), 0.055, 0.085], 0.038);
+  let d = smin(main, res, 0.012);
+  if (d < 0.03) {
+    d -= 0.005 * ridge(x * 9 + 2, z * 8) ** 2 + 0.004 * (1 - min(1, (x / 0.11) ** 2));
+    if (y > back + 0.03) {
+      // closing flaps, each a sheet on the one below
+      const f = z < 0.274 ? 0.088 - 0.35 * abs(z - 0.17) : 0.092 - 0.45 * max(0, z - 0.31);
+      const lip = z < 0.274 ? 0.262 - z : z - 0.287;
+      d -= 0.005 * step(-0.002, 0.004, min(f - ax, lip)) + 0.004 * step(-0.002, 0.004, min(f - 0.026 - ax, lip - 0.012, z < 0.274 ? z - 0.09 : 0.42 - z));
+    }
+  }
+  d = min(d, box(x, y, z, [0, back + 0.082, 0.345], [0.03, 0.009, 0.042], 0.008));
+  d = min(d, box(x, y, z, [0, back + 0.073, 0.196], [0.026, 0.009, 0.036], 0.008));
+  // the pilot chute's handle in its pouch under the bag
+  d = min(d, cone(x, y, z, [0.02, back + 0.012, 0.037], [0.085, back + 0.012, 0.04], 0.012, 0.012));
   // yoke over the shoulders
-  d = smin(d, cone(abs(x), y, z, [0.085, 0.115, 0.44], [0.112, 0.0, 0.548], 0.026, 0.022), 0.025);
-  d = smin(d, cone(abs(x), y, z, [0.112, 0.0, 0.548], [0.108, -0.085, 0.485], 0.02, 0.012), 0.02);
-  return d;
+  d = smin(d, strap(ax, y, z, [0.088, 0.13, 0.43], [0.106, 0.012, 0.552], 0.018, 0.011), 0.02);
+  return min(d, strap(ax, y, z, [0.106, 0.012, 0.552], [0.106, -0.092, 0.475], 0.016, 0.008));
 };
 /** Buckles and release handles. */
 const trim = (x: number, y: number, z: number) => {
@@ -190,9 +210,19 @@ const nets = (f: Sdf, lo: Vec3, hi: Vec3, h: number, part: Part, skin: (p: Vec3)
   const n = [0, 1, 2].map((k) => Math.ceil((hi[k]! - lo[k]!) / h) + 1) as Vec3;
   const [nx, ny, nz] = n;
   const g = new Float32Array(nx * ny * nz);
-  for (let k = 0, q = 0; k < nz; k++)
-    for (let j = 0; j < ny; j++)
-      for (let i = 0; i < nx; i++) g[q++] = f(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
+  // blocks of cells the surface cannot reach get one value; the distance at their middle says which
+  const B = 4;
+  const far = h * (B - 1) * 0.5 * Math.sqrt(3) * 1.3 + h * 2;
+  for (let K = 0; K < nz; K += B)
+    for (let J = 0; J < ny; J += B)
+      for (let I = 0; I < nx; I += B) {
+        const m = (B - 1) / 2;
+        const c = f(lo[0] + (I + m) * h, lo[1] + (J + m) * h, lo[2] + (K + m) * h);
+        const skip = abs(c) > far;
+        for (let k = K; k < min(nz, K + B); k++)
+          for (let j = J; j < min(ny, J + B); j++)
+            for (let i = I; i < min(nx, I + B); i++) g[(k * ny + j) * nx + i] = skip ? c : f(lo[0] + i * h, lo[1] + j * h, lo[2] + k * h);
+      }
   const id = new Int32Array(g.length).fill(-1);
   const at = (i: number, j: number, k: number) => (k * ny + j) * nx + i;
   const base = out.v.length / BODY_FLOATS;
@@ -222,7 +252,7 @@ const nets = (f: Sdf, lo: Vec3, hi: Vec3, h: number, part: Part, skin: (p: Vec3)
         const d = f(...p);
         if (abs(d) < h) { p[0] -= N[0] * d; p[1] -= N[1] * d; p[2] -= N[2] * d; N = grad(); }
         let ao = 0;
-        for (const r of [0.012, 0.03, 0.065, 0.12]) ao += min(1, max(0, whole(p[0] + N[0] * r, p[1] + N[1] * r, p[2] + N[2] * r) / r));
+        for (const r of [0.012, 0.03, 0.065, 0.12]) ao += min(1, max(0, room(p[0] + N[0] * r, p[1] + N[1] * r, p[2] + N[2] * r) / r));
         const s = skin(p).sort((a, b) => b[1] - a[1]).slice(0, 4);
         while (s.length < 4) s.push([0, 0]);
         const sum = s.reduce((x, y) => x + y[1], 0);
@@ -245,10 +275,26 @@ const nets = (f: Sdf, lo: Vec3, hi: Vec3, h: number, part: Part, skin: (p: Vec3)
 };
 const whole: Sdf = (x, y, z) => min(z > 0.6 ? 9 : suit(x, y, z), z > 0.55 ? min(shell(x, y, z), visor(x, y, z)) : 9, y > 0.02 ? rig(x, y, z) : 9);
 
+/** `whole` between the points of a lattice filled as it is asked for: occlusion needs no more. */
+const Q = 0.012, QX = 126, QY = 48, QZ = 164;
+let lattice = new Float32Array(0);
+const node = (i: number, j: number, k: number) => {
+  const q = (k * QY + j) * QX + i;
+  const v = lattice[q]!;
+  return v === v ? v : (lattice[q] = whole((i - QX / 2) * Q, (j - 22) * Q, (k - 82) * Q));
+};
+const room = (x: number, y: number, z: number) => {
+  const a = min(QX - 1.001, max(0, x / Q + QX / 2)), b = min(QY - 1.001, max(0, y / Q + 22)), c = min(QZ - 1.001, max(0, z / Q + 82));
+  const i = Math.floor(a), j = Math.floor(b), k = Math.floor(c), u = a - i, v = b - j, w = c - k;
+  const l = (k: number) => (node(i, j, k) * (1 - u) + node(i + 1, j, k) * u) * (1 - v) + (node(i, j + 1, k) * (1 - u) + node(i + 1, j + 1, k) * u) * v;
+  return l(k) * (1 - w) + l(k + 1) * w;
+};
+
 export const buildBody = (): BodyMesh => {
   const out = { v: [] as number[], i: [] as number[] };
+  lattice = new Float32Array(QX * QY * QZ).fill(NaN);
   const rigid = (b: Bone) => (): [number, number][] => [[b, 1]];
-  nets(suit, [-0.64, -0.2, -0.88], [0.64, 0.2, 0.65], 0.0085, Part.Suit, (p) => {
+  nets(suit, [-0.64, -0.2, -0.88], [0.64, 0.2, 0.65], 0.0072, Part.Suit, (p) => {
     groups(...p);
     const low = min(...grp);
     return Array.from(grp, (d, b): [number, number] => [b, exp(-(d - low) * 60)]).filter((x) => x[1] > 0.004);
@@ -262,10 +308,10 @@ export const buildBody = (): BodyMesh => {
       return w <= 0 ? [[Bone.FootL + i, 1]] : w >= 1 ? [[Bone.ShinL + i, 1]] : [[Bone.FootL + i, 1 - w], [Bone.ShinL + i, w]];
     }, out);
   }
-  nets(shell, [-0.15, -0.21, 0.6], [0.15, 0.18, 0.92], 0.0052, Part.Shell, rigid(Bone.Head), out);
-  nets(visor, [-0.15, -0.2, 0.66], [0.15, 0.02, 0.85], 0.0052, Part.Visor, rigid(Bone.Head), out);
+  nets(shell, [-0.15, -0.21, 0.6], [0.15, 0.19, 0.92], 0.0048, Part.Shell, rigid(Bone.Head), out);
+  nets(visor, [-0.15, -0.2, 0.66], [0.15, 0.04, 0.85], 0.0048, Part.Visor, rigid(Bone.Head), out);
   nets(camera, [-0.045, -0.085, 0.865], [0.045, 0.01, 0.955], 0.0028, Part.Camera, rigid(Bone.Head), out);
-  nets(rig, [-0.17, -0.12, 0.02], [0.17, 0.26, 0.6], 0.0065, Part.Rig, rigid(Bone.Chest), out);
+  nets(rig, [-0.17, -0.12, 0.02], [0.17, 0.26, 0.6], 0.0056, Part.Rig, rigid(Bone.Chest), out);
   nets(trim, [-0.14, -0.145, 0.19], [0.14, -0.08, 0.48], 0.0035, Part.Trim, rigid(Bone.Chest), out);
   return { v: new Float32Array(out.v), i: new Uint32Array(out.i) };
 };
