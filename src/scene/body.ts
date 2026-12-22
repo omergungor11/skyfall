@@ -312,7 +312,7 @@ export const buildBody = (): BodyMesh => {
   nets(shell, [-0.15, -0.21, 0.6], [0.15, 0.19, 0.92], 0.0055, Part.Shell, rigid(Bone.Head), out);
   nets(visor, [-0.15, -0.2, 0.66], [0.15, 0.04, 0.85], 0.006, Part.Visor, rigid(Bone.Head), out);
   nets(camera, [-0.045, -0.085, 0.865], [0.045, 0.01, 0.955], 0.0028, Part.Camera, rigid(Bone.Head), out);
-  nets(rig, [-0.17, -0.13, 0.02], [0.17, 0.26, 0.6], 0.006, Part.Rig, rigid(Bone.Chest), out);
+  nets(rig, [-0.17, -0.13, 0.004], [0.17, 0.26, 0.6], 0.006, Part.Rig, rigid(Bone.Chest), out);
   nets(trim, [-0.14, -0.145, 0.19], [0.14, -0.08, 0.48], 0.0035, Part.Trim, rigid(Bone.Chest), out);
   return { v: new Float32Array(out.v), i: new Uint32Array(out.i) };
 };
