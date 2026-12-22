@@ -293,12 +293,12 @@ void main(){
   // project along the slope of the heights themselves, which the bake holds sample by sample at its finest level:
   // the filtered normal is too soft at a cliff and smears the texture down it, drawn triangles show as pyramids
   vec3 F = N;
-  if (N.y < .95 && dist < 2500.) {
+  if (dist < 2500.) {
     float k = inStrip(P.xz);
     vec2 f = textureLod(uBake, P.xz/SZ+.5, 0.).xy;
     if (k > 0.) f = mix(f, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 0.).xy, k);
     F = normalize(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y));
-    F = normalize(mix(F, N, max(smoothstep(900.,2500.,dist), smoothstep(.88,.95,N.y))));
+    F = normalize(mix(F, N, smoothstep(900.,2500.,dist)));
   }
   vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.1,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
@@ -373,7 +373,7 @@ void main(){
   float lit = clamp(lum/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
   float lean = dot(N.xz, normalize(vec2(1.,-.35)));
   float hold = F.y + (ledge*.34*smoothstep(.44,.60,n2.b) + clamp(bumpUp,-.4,.4)*.22 + (blockH-.5)*.16)*rocky - .06*lean - .34*abs(lit) + .10*lit + .30*(n1.b-.5) + .22*(n2.b-.5) + .20*(1.-r0.w)*bare + .20*(1.-r1.w)*bare*wide + .16*(1.-r2.w)*mid + .12*(1.-g0.w)*mid;
-  hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit)); // rime over the lip
+  hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.45,.75,F.y); // rime over the lip, not on the flanks below it
   float edge = mix(1.04, .70, line);
   float snow = smoothstep(edge-.05, edge+.07, hold)*smoothstep(0.,.12,line);
   snow = max(snow*(1.-.6*forest), white);
