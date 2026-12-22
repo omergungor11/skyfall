@@ -49,7 +49,7 @@ float fold_ = -9.;
 #define FOLD folds
 #endif
 vec3 wing(vec2 w, float side, float k){
-  float u = w.x*w.x, v = w.y; vec3 X = uAx[0], Y = uAx[1], Z = uAx[2]; vec3 a, b; float R, ribs, loose = 1.-uInflate;
+  float u = pow(w.x,1.6), v = w.y; vec3 X = uAx[0], Y = uAx[1], Z = uAx[2]; vec3 a, b; float R, ribs, loose = 1.-uInflate;
   if (k < 1.5) {
     int o = int(k)*7; float d = k*2.-1.; vec3 S = uJ[o], E = uJ[o+1], W = uJ[o+2], H = uJ[o+3], K = uJ[o+4];
     vec3 dir = normalize(mix(normalize(E-S), normalize(W-E), smoothstep(.3,.7,v)));
@@ -66,13 +66,14 @@ vec3 wing(vec2 w, float side, float k){
     float h = nose*body*(1.-.44*uInflate*gs*smoothstep(0.,.12,q))*(1.-.45*in_*aft)*smoothstep(1.,.985,q);
     h += .0028*nose*(1.-aft)*n2(vec2(v*46.,gx*22.+k*5.));
     if (side < 0.) h -= .020*smoothstep(.095,.108,gx)*smoothstep(.160,.145,gx)*smoothstep(.5,.75,rib)*smoothstep(.05,.12,v)*smoothstep(.93,.86,v)*uInflate;
-    h += FOLD(vec2(gx,v*.55), gc, v, k + (side > 0. ? 0. : .25))*smoothstep(.02,.10,gx);
+    // stretched, each skin has its own creases; slack, both fall into the same folds and cannot cut through each other
+    float fold = FOLD(vec2(gx,v*.55), gc, v, k)*smoothstep(.02,.10,gx)*mix(1., side, uInflate*(1.-.7*(k < .5 ? uSlack.x : uSlack.y)));
     float fl = uFlutter*mix(.06,.009,uInflate)*u*u*sin(3.1416*v)*n2(vec2(uTime*13.+k*7.+v*3.,u*3.+k));
     vec3 p = mix(a,b,u);
     // the panel is sewn to the flank and the thigh: no daylight between wing and body
     float hz = dot(H,Z), fall = clamp((hz-dot(p,Z))/max(.05,hz-dot(K,Z)),0.,1.), x = dot(p,X)*d, to = mix(.085, dot(mix(H,K,fall),X)*d, smoothstep(0.,.15,fall));
     p -= X*d*max(0.,x-to)*in_*smoothstep(.03,.14,gx)*(1.-uUnzip);
-    return p + Y*(side*h*(side > 0. ? 1. : .86) + fl + .025*uInflate*sin(3.1416*v)*u*(1.-u)*2.);
+    return p + Y*(side*h*(side > 0. ? 1. : .86) + fold + fl + .025*uInflate*sin(3.1416*v)*u*(1.-u)*2.);
   }
   // legs: chord runs down between them past the ankles, span across
   vec3 dl = normalize(uJ[5]-uJ[4]), dr = normalize(uJ[12]-uJ[11]);
@@ -82,10 +83,10 @@ vec3 wing(vec2 w, float side, float k){
   gc = .88; gx = u*gc; gs = 1.-c;
   float open = mix(1.,.45,uSlack.z), h = (mix(.092,.052,u)*pow(1.-u*u*u,.6)*open + .002)*smoothstep(0.,.05,u)*mix(.5,1.,uInflate)*smoothstep(1.,.99,u);
   h *= 1.-.42*uInflate*gs*smoothstep(0.,.08,min(v,1.-v));
-  h += FOLD(vec2(gx,v*(.12+.42*u)), gc, v, 2. + (side > 0. ? 0. : .25))*arch;
+  float fold = FOLD(vec2(gx,v*(.12+.42*u)), gc, v, 2.)*arch*mix(1., side, uInflate*(1.-.7*uSlack.z));
   if (side < 0.) h -= .018*smoothstep(.02,.04,gx-.09)*smoothstep(.15,.13,gx)*smoothstep(.55,.8,c)*uInflate;
   float fl = uFlutter*mix(.05,.008,uInflate)*u*u*arch*n2(vec2(uTime*13.+v*3.,u*3.+7.));
-  return a + Y*(side*h + fl + .02*uInflate*arch*u);
+  return a + Y*(side*h + fold + fl + .02*uInflate*arch*u);
 }
 void main(){
   float side = aW.z, k = aW.w; const float e = .006;
@@ -160,9 +161,9 @@ void main(){
     cloth_ = arm > .5 ? vec2(t,P.y+fr) : abs(vC.y) > .5 ? P.xz : P.yz;
     float lx = ax-(.092+.0702*(-.045-P.z)), leg = step(P.z,-.115-.4*max(0.,.10-ax));
     if (arm > .5) {
-      alb = RED; float guard = fr-.026-.012*sin(t*9.); // tough black panel along the front of the sleeve
+      alb = RED; float guard = min(fr-.026-.012*sin(t*9.), t-.070); // tough black panel along the front of the sleeve
       alb = mix(alb, INK*1.2, smoothstep(-px,px,guard)); alb = mix(alb, CHALK, thin_(guard,.0028)); seam(guard+.006, t, 1.);
-      alb = mix(alb, INK*1.2, smoothstep(-px,px,t-.505)); alb = mix(alb, CHALK, thin_(t-.500,.004)); seam(t-.29, P.y+fr, 1.-smoothstep(0.,.01,guard)); seam(t-.022, P.y+fr, 1.);
+      alb = mix(alb, INK*1.2, smoothstep(-px,px,t-.505)); alb = mix(alb, CHALK, thin_(t-.500,.004)); seam(t-.29, P.y+fr, 1.-smoothstep(0.,.01,guard)); 
       float pad = smoothstep(.055,.050,abs(t-.29))*smoothstep(.0,.004,guard); H += pad*.0022*keep(.02)*sin(t*420.); rough = mix(rough,.5,pad);
     } else if (leg > .5) {
       float edge = lx-.022-.05*smoothstep(-.3,-.8,P.z)+.03*smoothstep(-.35,-.1,P.z); alb = mix(INK, RED, smoothstep(-px,px,edge)); alb = mix(alb, CHALK, thin_(edge,.0028)); seam(edge-.007, P.z, 1.);
@@ -227,7 +228,7 @@ void main(){
   else if (part == 10) { // wings: P = metres from the leading edge, span, panel; vC = side, seam, chord
     float gc = max(.01,vC.z), q = P.x/gc, v = P.y, span = P.z < 1.5 ? .55 : .12+.42*q, back = step(0.,vC.x), ribs = P.z < 1.5 ? 7. : 6.; thin = .45; weave = 1.; cloth_ = vec2(P.x, v*span);
     float id = floor(v*ribs), tone = .90+.20*hash12(vec2(id*3.+P.z*17., back*5.+2.)), rx = (fract(v*ribs+.5)-.5)/ribs*span, inner = step(.5/ribs,v)*step(v,1.-.5/ribs), hem = gc-P.x, aft = smoothstep(.055,.10,P.x);
-    H = wingFold(vec2(P.x,v*span), gc, v, P.z + (back > .5 ? .5 : .75), 2.1, uInflate)*.8*keep(.03)*aft; cavity = H*1.5;
+    H = wingFold(vec2(P.x,v*span), gc, v, P.z + (back > .5 ? .1 : .35), 2.1, uInflate)*.8*keep(.03)*aft; cavity = H*1.5;
     float pk = inner*aft; seam(rx, P.x, pk); H += pk*uInflate*keep(.035)*.0030*exp(-abs(rx)/.016)*n2(vec2(P.x*62., id+floor(v*ribs+.5)*7.)); // gathered along the ribs
     if (P.z < 1.5) {
       float e = q + (v-.5)*.50 - .60; alb = mix(RED*tone, INK*1.15*tone, smoothstep(-.003,.003,e)); alb = mix(alb, CHALK, max(band(e+.012,.026), band(e-.052,.0075))); seam((e+.045)*gc, v*span, 1.); 
@@ -262,7 +263,7 @@ void main(){
     if (sheen > .4) { vec2 h = abs(N.y) > .5 ? P.xz : P.yz; float dirt = texture(uDetail, h*1.7).b; alb *= .82+.36*dirt; rough = clamp(rough+.12*(dirt-.5),.3,1.); }
     alb = mix(alb, alb*1.5+.05, clamp(stitch,0.,1.)*near*.8);
   }
-  float cs = heroShadow(vRel + Ng*.010, .0008); float sh = mix(cs, 1., part == 11 ? .6 : 0.)*uSunVis;
+  float cs = heroShadow(vRel + Ng*(suit_ ? mix(.028,.010,smoothstep(.0,.45,dot(Ng,SUN))) : .010), .0008); float sh = mix(cs, 1., part == 11 ? .6 : 0.)*uSunVis;
   float nlr = dot(N,SUN), nl = max(0.,nlr), nv = max(.02,dot(N,V)); vec3 Hv = normalize(SUN+V); float nh = max(0.,dot(N,Hv)), vh = max(0.,dot(V,Hv));
   float snowy = smoothstep(700.,1300.,uCam.y);
   vec3 snow = SUNLIGHT*.13*uSunVis, amb;
