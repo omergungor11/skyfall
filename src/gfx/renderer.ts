@@ -11,6 +11,7 @@ import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
 import { Chalets } from "../scene/chalets";
 import { Crags } from "../scene/crags";
+import { Solids } from "../play/hit";
 import { Water } from "../scene/water";
 import { Hero } from "../scene/hero";
 import { Puff } from "../scene/puff";
@@ -108,6 +109,11 @@ export class Renderer {
   private frames = 0;
   private last: { vp: Mat4; eye: Vec3; time: number; cut: string } | null = null;
   readonly treeCount: number;
+  /** what a player can fly into: everything drawn here that looks solid */
+  solids(): Solids {
+    const crags = this.crags.boxes.map(({ k }) => ({ k, s: this.crags.shapes[k.shape]! }));
+    return new Solids({ crags, stones: this.rocks.stones, trunks: this.trees.trunks });
+  }
   get head(): Vec3 {
     return this.hero.eye;
   }

@@ -8,7 +8,7 @@ import type { Terrain } from "../world/terrain";
 import type { Flight } from "../physics/flight";
 import type { World } from "../world/load";
 import { fbm, rng } from "../math/noise";
-import { add, addScaled, clamp, cross, dot, len, norm, quatRotate, scale, sub } from "../math/vec";
+import { add, addScaled, clamp, smoothstep, cross, dot, len, norm, quatRotate, scale, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 // Scanned rock standing out of the walls. The heightfield cannot hold a ledge or a block on a sheer face, so
@@ -74,6 +74,12 @@ export const place = (k: Crag, x: number, y: number, z: number): Vec3 => {
     k.c[1] + k.t[1] * X + k.b[1] * Y + k.n[1] * Z,
     k.c[2] + k.t[2] * X + k.b[2] * Y + k.n[2] * Z,
   ];
+};
+
+/** The same with the ragged rim tucked back, as the vertex shader draws a crag seen from in front. */
+export const drawnPoint = (k: Crag, s: Shape, x: number, y: number, z: number): Vec3 => {
+  const q = Math.pow((x / s.half[0]) ** 4 + (y / s.half[1]) ** 4, 0.25);
+  return addScaled(place(k, x, y, z), k.n, -TUCK * smoothstep(0.6, 0.95, q));
 };
 
 /** Oriented box round everything a crag draws: centre and half extents along t, b, n. */
@@ -454,9 +460,11 @@ export class Crags {
   readonly count: number;
   /** each crag and the box round it, for whoever flies past */
   readonly boxes: { k: Crag; b: ReturnType<typeof bounds> }[] = [];
+  /** and the scans they are cut from */
+  readonly shapes: Shape[];
 
   constructor(private gl: GL, world: World, flight: Flight) {
-    const shapes = parseShapes(world.crags.mesh);
+    const shapes = (this.shapes = parseShapes(world.crags.mesh));
     const all = placeCrags(world.terrain, flight, shapes);
     this.count = all.length;
     this.half = shapes.map((s) => s.half);
@@ -601,8 +609,8 @@ void main(){
   float g1 = dot(w, vec3(texture(uScan,vec3(P.z,-P.y,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.z,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.y,0.)/vec3(13.,13.,1.)).b));
   vec3 grit = texture(uDetail, P.xz/2.3 + P.y*.31).rgb - .5;
   gX = dFdx(vRel); gY = dFdy(vRel);
-  vec3 stone_ = dist < 800. ? mix(limestone(P, vShade.z, vWall)*vShade.y, vTone, smoothstep(350.,800.,dist)) : vTone;
-  vec3 alb = stone_*vShade.x*clamp(mix(1., 2.*g1, .75), .4, 1.6)
+  vec3 stone_ = limestone(P, bedAt(P), normalize(vec3(vWall.x, min(vWall.y, .25), vWall.z)))*vShade.y;
+  vec3 alb = stone_*clamp(mix(1., 2.*g1, .7), .4, 1.6)
     *mix(1., clamp(bright,.35,1.6), (.65+.35*seam)*mix(.35,1.,front))*mix(.8,1.2,smoothstep(.2,.85,r.b))*mix(.62,1.,smoothstep(.55,1.,r.a))*(1.+.4*grit.z*exp(-dist/60.));
   // fresh snow on whatever faces up, from the same altitude as on the ground
   float line = smoothstep(1050., 2050., P.y);
