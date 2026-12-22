@@ -6,6 +6,7 @@ import { ATMOS, DEPTH, FAR_PLANE, HEIGHT, NOISE, SUN, TONEMAP } from "./glsl";
 import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
 import { Chalets } from "../scene/chalets";
+import { Water } from "../scene/water";
 import { Hero } from "../scene/hero";
 import { Puff } from "../scene/puff";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
@@ -57,6 +58,7 @@ export class Renderer {
   private trees: Trees;
   private rocks: Rocks;
   private chalets: Chalets;
+  private water: Water;
   private grass: Grass;
   private smoke: Smoke;
   private flecks: Flecks;
@@ -92,6 +94,7 @@ export class Renderer {
     this.land.maps.uShade = this.trees.shade;
     this.rocks = new Rocks(gl, terrain, flight);
     this.chalets = new Chalets(gl, terrain);
+    this.water = new Water(gl, terrain);
     this.grass = new Grass(gl);
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
@@ -191,6 +194,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.land.draw(frame, cam, see);
     this.rocks.draw(frame, this.land.maps, cam, see);
     this.chalets.draw(frame, this.land.maps);
+    this.water.draw(frame, this.land.maps, cam, see);
     this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
     this.trees.draw(frame, this.land.maps, cam, see, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });

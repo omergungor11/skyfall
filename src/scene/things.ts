@@ -2,6 +2,8 @@ import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
 import { Chalets } from "./chalets";
+import { inStream } from "./water";
+import { MEADOW } from "./meadow";
 import { CLOUDSHADE, SHADOW } from "./land";
 import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
 import type { World } from "../world/load";
@@ -29,10 +31,12 @@ const conifer = (whorls: number, arms: number): Float32Array => {
     }
   };
   if (whorls === 1) {
-    // three crossed cut-outs; the shader saws branches into their edges
+    // three crossed cut-outs; the shader saws each kind's outline into them
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * 3.1416;
-      p(a, 0.23, 0.03, 2, 0, 1); p(a, -0.23, 0.03, 2, 0, -1); p(a, 0, 1, 2, 1, 0);
+      // across is measured in units of a spruce's half width, so the shader can cut any crown from the card
+      const L = () => p(a, -0.23, 0.03, 2, 0, -1), R = () => p(a, 0.23, 0.03, 2, 0, 1), l = () => p(a, -0.025, 1, 2, 1, -0.11), t = () => p(a, 0.025, 1, 2, 1, 0.11);
+      R(); L(); l(); R(); l(); t();
     }
     return new Float32Array(v);
   }
@@ -59,6 +63,9 @@ const conifer = (whorls: number, arms: number): Float32Array => {
   return new Float32Array(v);
 };
 
+/** Kinds of tree: the same branches, shaped and coloured by the shader. */
+const SPRUCE = 0, FIR = 1, LARCH = 2, BROADLEAF = 3, SNAG = 4;
+
 export class Trees {
   private chunks: Chunk[] = [];
   private prog: Program;
@@ -76,28 +83,52 @@ export class Trees {
     const cells = new Map<number, number[]>();
     let total = 0;
     const step = 7.5;
+    const put = (px: number, pz: number, h: number, size: number, kind: number) => {
+      const key = Math.floor((px + half) / CHUNK) * 1000 + Math.floor((pz + half) / CHUNK);
+      let c = cells.get(key);
+      if (!c) cells.set(key, (c = []));
+      c.push(px, h - 0.3, pz, size, rand(), kind);
+      total++;
+    };
     for (let z = -half; z < half; z += step)
       for (let x = -half; x < half; x += step) {
         const px = x + (rand() - 0.5) * step * 1.7;
         const pz = z + (rand() - 0.5) * step * 1.7;
         const keep = rand();
         const size = rand();
+        const pick = rand();
         const h = heightAt(t, px, pz);
         if (h > 1350) continue;
         // a tree stands wherever the photograph shows dark green
         const [r, g, b] = world.colour(px, pz);
         const lum = 0.3 * r + 0.55 * g + 0.15 * b;
-        if (g < Math.max(r, b) * 1.02 || keep > smoothstep(0.1, 0.045, lum)) continue;
+        const dense = smoothstep(0.1, 0.045, lum);
+        // at the edge of the wood, where the photograph is only half dark, young growth and bushes
+        const edge = keep > dense;
+        if (g < Math.max(r, b) * 1.02 || (edge && (lum > 0.13 || keep > dense + 0.08))) continue;
         const n = normalAt(t, px, pz, 5);
         if (n[1] < 0.6) continue;
         const s = px - EDGE_X;
         if (s > 0 && s < 2300 && Math.abs(pz - couloir(s)) < 13) continue;
-        if (Math.hypot(px - land[0], pz - land[2]) < 24 || Chalets.blocks(px, pz)) continue;
-        const key = Math.floor((px + half) / CHUNK) * 1000 + Math.floor((pz + half) / CHUNK);
-        let c = cells.get(key);
-        if (!c) cells.set(key, (c = []));
-        c.push(px, h - 0.3, pz, (9 + 15 * size) * mix(1, 0.5, smoothstep(700, 1300, h)), rand(), 0);
-        total++;
+        if (Math.hypot(px - land[0], pz - land[2]) < 24 || Chalets.blocks(px, pz) || inStream(px, pz)) continue;
+        // small clearings: thinned to nothing in the middle, young trees round it
+        const glade = smoothstep(0.2, 0.36, fbm(px / 55 + 7.3, pz / 55 - 2.1, 3));
+        if (glade > 0.9 && pick > 0.05) continue;
+        const stand = fbm(px / 85 - 4.7, pz / 85 + 9.2, 3);
+        const age = Math.min(1, Math.max(0, 0.55 + stand * 0.9 + (size - 0.5) * 0.9));
+        let tall = mix(7, 27, age) * mix(1, 0.3, glade) * mix(1, 0.5, smoothstep(700, 1300, h));
+        // broadleaf keeps to the warm valley floor and the water, larch takes the higher slopes in patches
+        const mixed = fbm(px / 110 + 21, pz / 110 - 13, 3);
+        const warm = smoothstep(330, 180, h + 90 * stand);
+        const wet = h < 300 && inStream(px, pz, 26);
+        const k = rand();
+        let kind = k < 0.28 ? FIR : SPRUCE;
+        if (rand() < warm * smoothstep(-0.08, 0.18, mixed) * 0.85 + (wet ? 0.45 : 0)) kind = BROADLEAF;
+        else if (h > 230 && rand() < 0.03 + 0.75 * smoothstep(0.08, 0.3, fbm(px / 160 - 31, pz / 160 + 5, 3))) kind = LARCH;
+        if (rand() < (h > 800 ? 0.05 : 0.014)) kind = SNAG;
+        if (kind === BROADLEAF) tall *= 0.66;
+        if (edge) (tall = 1.6 + 5 * size * size), (kind = pick < 0.6 ? BROADLEAF : kind === SNAG ? SPRUCE : kind);
+        put(px, pz, h, tall, kind);
       }
     this.total = total;
     this.shade = this.splat(cells);
@@ -114,27 +145,68 @@ export class Trees {
     }
     this.prog = createProgram(gl, "trees",
       `layout(location=0) in vec3 aP; layout(location=1) in vec3 aT; layout(location=2) in vec4 iP; layout(location=3) in vec2 iR;
-${COMMON}${DEPTH}${HEIGHT} out vec3 vRel, vN, vT; out float vR, vSun, vAo;
+${COMMON}${DEPTH}${HEIGHT}${NOISE} out vec3 vRel, vN, vT, vQ; out float vR, vSun, vAo, vKind, vY;
 void main(){
-  float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; p.xz = r*p.xz*(.8+.5*fract(iR.x*7.));
-  vec3 P = iP.xyz + p*iP.w; P.xz += .012*iP.w*p.y*p.y*sin(uTime*1.3+iR.x*30.);
-  vRel = P-uCam; vN = normalize(vec3(p.x, .10+.05*p.y, p.z)); vT = aT; vR = iR.x;
+  float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; vec3 T = aT; float kind = iR.y;
+  float wide = .8+.55*fract(iR.x*7.);
+  if (kind == ${BROADLEAF}.) {
+    // the cone's branches pushed out into a lumpy round crown
+    float lump = .7+.6*hash12(vec2(aP.x*37.+aP.z*91., aP.y*53.)+iR.x*19.);
+    float u = (p.y-.57)/.46, crown = .40*sqrt(max(0., 1.-u*u));
+    if (aT.x > 1.5) { float to = .40/abs(aP.x == 0. && aP.z == 0. ? 1. : length(aP.xz)); p.xz *= to; T.z *= to; }
+    else if (aT.x >= 0.) { float R = .225*pow(max(0.,1.-p.y), .8)+.012; p.xz *= min(2.2, crown/R)*lump; p.y += (lump-1.)*.09; }
+    else p.xz *= 2.2;
+    wide = .85+.4*fract(iR.x*7.);
+  } else if (kind == ${FIR}.) wide *= .66;
+  else if (kind == ${LARCH}.) wide *= .9;
+  else if (kind == ${SNAG}. && aT.x >= 0. && aT.x < 1.5) p.xz *= aT.z == 0. && aT.y == .5 ? .22 : .5;
+  p.xz = r*p.xz*wide;
+  vQ = p*iP.w; vec3 P = iP.xyz + vQ; P.xz += .012*iP.w*p.y*p.y*sin(uTime*1.3+iR.x*30.);
+  vRel = P-uCam; vT = T; vR = iR.x; vKind = kind; vY = aP.y;
+  vN = kind == ${BROADLEAF}. ? normalize(vec3(p.x, (p.y-.5)*.8+.02, p.z)) : normalize(vec3(p.x, .10+.05*p.y, p.z));
   vec3 n; surface(iP.xz, n, vSun, vAo); gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vN, vT; in float vR, vSun, vAo; out vec4 o; uniform sampler2D uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
+      `in vec3 vRel, vN, vT, vQ; in float vR, vSun, vAo, vKind, vY; out vec4 o; uniform sampler2D uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
   float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(vN); vec3 P = vRel+uCam;
+  int kind = int(vKind+.5); bool leafy = kind == ${BROADLEAF}, bare = kind == ${SNAG};
+  // clusters of leaves at their own size, whatever the card
+  float leaf = leafy ? texture(uDetail, (vQ.xz + vQ.y*vec2(.71,.53))/3.1 + vR).a : 1.;
+  if (leafy && vT.x >= 0. && leaf < .62*exp(-dist/110.)) discard;
   float cl = exp(-dist/90.), s = vT.y, a = abs(vT.z), ao, nd = texture(uDetail, vec2(s*1.3+vR*5., vT.z*.8+vT.x*2.3+vR)).b;
-  // needles: twigs angled off the branch, ragged towards the edge
-  if (vT.x > 1.5) { float y = s, e = a/max(.02,1.-y), saw = fract(y*11.+vR*9.+a*.8); if (e > .42+.58*(1.-saw)+(nd-.5)*.5) discard; ao = mix(.35,1.,e)*mix(.55,1.,y); }
-  else ao = 0.;
-  float twig = abs(fract(s*9. - a*2.6)-.5)*2.;
-  if (vT.x > 0. && vT.x < 1.5 && a > .02 && twig < (a*1.5-.25+(nd-.5)*1.4)*min(1.,cl*1.6)) discard;
-  vec3 alb = (.5+nd)*mix(vec3(.026,.050,.022), vec3(.066,.085,.034), fract(vR*13.7)); if (vT.x < 1.5) ao = clamp(vT.x,.12,1.)*mix(.55,1.,s);
-  float sn = smoothstep(820.,1350.,P.y+260.*(vR-.5))*smoothstep(.62,.86, nd+.36*s*(1.-.8*a))*step(0.,vT.x);
+  if (vT.x > 1.5) {
+    float y = s, e, full = 1.;
+    if (leafy) { float u = (y-.58)/.45; full = 1.74*sqrt(max(0., 1.-u*u)) + (y < .2 ? .12 : 0.); e = a/max(.001,full); if (e > .86+(nd-.5)*1.1) discard; ao = mix(.45,1.,e)*mix(.5,1.,y); }
+    else if (bare) { if (a > .11*(1.-.5*y) + .5*step(.86, fract(y*9.+vR*5.))*step(.4,y)*(1.-y)) discard; ao = .6; }
+    else { e = a/max(.02,1.-y); float saw = fract(y*11.+vR*9.+a*.8); if (e > .42+.58*(1.-saw)+(nd-.5)*.5) discard; if (kind == ${LARCH} && nd < .44) discard; ao = mix(.35,1.,e)*mix(.55,1.,y); }
+  } else {
+    ao = clamp(vT.x,.12,1.)*mix(.55,1.,s);
+    if (leafy) {
+      // clumps of leaves: ragged cards, holes through to the dark inside
+      float ragged = texture(uDetail, vec2(s*2.2+vR*7.+vT.x*3.1, vT.z*.9+vR*3.)).b;
+      if (vT.x > 0. && ragged + .25*(1.-a) < .50*min(1.,.35+cl)+.10 && a > .02) discard;
+      ao = mix(.5,1.,s)*mix(.45,1.,smoothstep(.15,.9,vY));
+    } else if (bare) {
+      if (vT.x > 0. && a > .02 && (s > .22+.5*step(.7,fract(nd*5.)) || nd < .5)) discard;
+      ao = .7;
+    } else {
+      float twig = abs(fract(s*9. - a*2.6)-.5)*2.;
+      if (vT.x > 0. && a > .02 && twig < (a*1.5-.25+(nd-.5)*1.4)*min(1.,cl*1.6) + (kind == ${LARCH} ? (.62-nd)*cl*1.5 : 0.)) discard;
+    }
+  }
+  // colour runs in stands, then differs tree by tree
+  float stand = texture(uDetail, (P.xz)/640.+.3).b, own = fract(vR*13.7);
+  vec3 alb = mix(vec3(.022,.045,.024), vec3(.066,.084,.032), clamp(own*.7+stand-.35,0.,1.));
+  if (kind == ${FIR}) alb = mix(vec3(.018,.040,.032), vec3(.034,.060,.038), own);
+  if (kind == ${LARCH}) alb = mix(mix(vec3(.105,.115,.030), vec3(.21,.145,.032), smoothstep(.3,.75,own*.5+stand*.9-.2)), vec3(.17,.09,.028), step(.92,own));
+  if (leafy) { float h = clamp(fract(vR*31.3)*.6 + (stand-.5)*1.6 + .2, 0., 1.); alb = h < .46 ? mix(vec3(.055,.095,.022), vec3(.115,.140,.030), h/.46) : h < .86 ? mix(vec3(.14,.14,.030), vec3(.23,.165,.030), (h-.46)/.4) : mix(vec3(.18,.082,.022), vec3(.115,.050,.022), (h-.86)/.14); }
+  if (bare) alb = mix(vec3(.11,.10,.09), vec3(.24,.22,.19), own);
+  alb *= .5+nd;
+  if (leafy) alb *= mix(1., .55+.75*leaf, exp(-dist/70.));
+  float sn = smoothstep(820.,1350.,P.y+260.*(vR-.5))*smoothstep(.62,.86, nd+.36*s*(1.-.8*a))*step(0.,vT.x)*(leafy || bare ? 0. : 1.);
   alb = mix(alb, vec3(.52,.56,.62), sn*.8); ao = mix(ao, max(ao,.7), sn);
-  if (vT.x < 0.) { alb = vec3(.05,.038,.030); ao = .5; }
-  float nl = max(0., dot(N,SUN)*.75+.25), back = pow(max(0.,dot(-V,SUN)),4.)*.5*(1.-sn);
+  if (vT.x < 0.) { alb = leafy ? vec3(.13,.115,.09) : bare ? vec3(.17,.155,.135) : vec3(.05,.038,.030); ao = .5; }
+  float nl = max(0., dot(N,SUN)*.75+.25), back = pow(max(0.,dot(-V,SUN)),4.)*(leafy ? .9 : .5)*(1.-sn)*(bare ? 0. : 1.);
   vec3 col = alb/PI*((SUNLIGHT*(nl+back))*vSun*cloudShade(P)*ao + SKYLIGHT*1.5*ao*vAo*(.6+.4*N.y));
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*vSun*cloudShade(P)*ao, col));
 }`);
@@ -153,7 +225,9 @@ void main(){
           const y = (q / 6) * size;
           const x = (list[k]! - (sx / sy) * y + SIZE / 2) / c - 0.5;
           const z = (list[k + 2]! - (sz / sy) * y + SIZE / 2) / c - 0.5;
-          const rad = (0.19 * size * (1 - q / 6)) / c + 0.35;
+          const kind = list[k + 5]!;
+          const spread = kind === BROADLEAF ? (q === 0 ? 0 : 0.36 * Math.sin((q / 6) * 3.14)) : (kind === SNAG ? 0.04 : kind === FIR ? 0.13 : 0.19) * (1 - q / 6);
+          const rad = (spread * size) / c + 0.35;
           for (let j = Math.max(0, Math.ceil(z - rad - 0.7)); j <= Math.min(n - 1, z + rad + 0.7); j++)
             for (let i = Math.max(0, Math.ceil(x - rad - 0.7)); i <= Math.min(n - 1, x + rad + 0.7); i++) {
               const v = 255 * Math.min(1, Math.max(0, rad + 0.5 - Math.hypot(i - x, j - z)));
@@ -298,26 +372,52 @@ export class Grass {
   constructor(private gl: GL) {
     this.mesh = createMesh(gl, [2], new Float32Array([-1, 0, 1, 0, -0.6, 0.55, 1, 0, 0.6, 0.55, -0.6, 0.55, -0.6, 0.55, 0.6, 0.55, 0, 1]));
     this.prog = createProgram(gl, "grass",
-      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS; out vec3 vRel, vC, vN; out float vS;
+      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; out vec3 vRel, vC, vN; out float vS, vFar;
+${ATMOS}${CLOUDSHADE}${MEADOW}
 void main(){
   const float S = .15; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
   float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
-  vec3 nn; float sun, ao; surface(w,nn,sun,ao); float h = heightAt(w,false);
-  float patchy = texture(uDetail, w/19.).b; float tall = (.07+.20*e*e+.12*smoothstep(.5,.8,patchy))*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 9., d);
-  vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; tall *= inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h)*smoothstep(.7,.9,nn.y);
-  if (tall < .01) { gl_Position = vec4(2.); return; }
-  float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .007+.0011*d;
-  float bend = aP.y*aP.y*tall*(.35+.4*b); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));
-  vec3 P = vec3(w.x,h-.02,w.y); P.xz += r*aP.x*wid + (vec2(-r.y,r.x)+wind)*bend; P.y += aP.y*tall;
-  vRel = P-uCam; vN = normalize(vec3(-r.y,1.3,r.x)); vS = sun;
-  ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55); vC = ph*.62*mix(vec3(.8,.9,.7), vec3(1.35,1.15,.8), .5*b+.5*smoothstep(.35,.7,patchy))*(.35+1.0*aP.y);
-  if (fract(a*91.) > .994) vC = mix(vC, fract(b*7.)>.5 ? vec3(.7,.6,.08) : vec3(.65,.65,.7), step(.9,aP.y));
+  float h = heightAt(w,false);
+  // most of the lattice is behind the camera or past the last blade: leave before the costly part
+  vec4 root = uVP*vec4(vec3(w.x,h,w.y)-uCam, 1.);
+  if (d > ${((BLADES * 0.15) / 2).toFixed(1)} || root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) { gl_Position = vec4(2.); return; }
+  vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h);
+  if (grows <= 0.) { gl_Position = vec4(2.); return; }
+  vec3 nn; float sun, ao; surface(w,nn,sun,ao); grows *= smoothstep(.7,.9,nn.y);
+  Meadow m = meadowAt(w, smoothstep(.9,.97,nn.y)*smoothstep(330.,230.,h), texture(uDetail,w/310.).b, texture(uDetail,w/47.).b, texture(uDetail,w/7.3).b);
+  // tufts: blades stand thicker and taller in clumps
+  float clump = smoothstep(.40,.66, texture(uDetail, w/5.3).b);
+  float tall = (.06 + .14*e*e + .13*clump + .08*m.lush)*(1.-.35*m.dry);
+  tall = mix(tall, .035+.035*e, m.mown);
+  float pick = fract(a*91.+e*7.);
+  float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.006+.04*max(m.dry, clump*.4)), pick);
+  if (flower > 0.) tall = .09+.16*e;
+  if (seed > 0.) tall = .22+.18*e;
+  tall *= grows*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 8., d);
+  if (tall < .012) { gl_Position = vec4(2.); return; }
+  float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .006+.0011*d;
+  float y = aP.y, x = aP.x*wid; bool head = gl_VertexID >= 6 && flower+seed > 0.;
+  if (flower+seed > 0.) { if (head) { x = aP.x == 0. ? 0. : sign(aP.x)*(flower > 0. ? .016+.0012*d : .004+.0006*d); y = aP.y > .9 ? 1. : flower > 0. ? .93 : .86; } else { x *= .45; y *= 1.5; } }
+  float bend = y*y*tall*(.3+.5*b)*(1.-.6*flower); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));
+  vec3 P = vec3(w.x,h-.02,w.y); P.xz += r*x + (vec2(-r.y,r.x)+wind)*bend; P.y += y*tall;
+  if (head && flower > 0.) P.xz += vec2(-r.y,r.x)*(aP.y > .9 ? .022+.0014*d : -.012);
+  vRel = P-uCam; vN = normalize(vec3(-r.y,1.3,r.x));
+  float tree = texture(uShade, w/SZ+.5).r*smoothstep(.45,.7,nn.y);
+  vS = sun*(1.-.85*tree)*cloudShade(P);
+  ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55);
+  vec3 ground = ph*.62*m.tint;
+  vC = ground*mix(vec3(.86,.95,.9), vec3(1.22,1.12,.82), b)*mix(.45+.95*aP.y, .8+.4*aP.y, m.mown);
+  if (seed > 0. && head) vC = mix(ground*1.3, vec3(.17,.125,.055), .4+.5*b);
+  if (flower > 0. && head) vC = m.bloom*(.8+.4*e);
+  // far blades fade into the colour of the ground under them
+  vFar = smoothstep(6., 19., d); if (!(head && flower > 0.)) vC = mix(vC, ground, vFar*.75);
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vC, vN; in float vS; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${SHADOW}
+      `in vec3 vRel, vC, vN; in float vS, vFar; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${SHADOW}
 void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(vRel,.002); vec3 N = normalize(vN);
-  vec3 c = vC/PI*(SUNLIGHT*sh*(.35+.6*max(0.,dot(N,SUN)) + .7*pow(max(0.,dot(-V,SUN)),3.)) + SKYLIGHT*1.5);
-  o = vec4(aerial(c,uCam.y,-V,d), .55*sh); }`);
+  float lit = mix(.35+.6*max(0.,dot(N,SUN)) + .7*pow(max(0.,dot(-V,SUN)),3.), .5, vFar);
+  vec3 c = vC/PI*(SUNLIGHT*sh*lit + SKYLIGHT*1.45);
+  o = vec4(aerial(c,uCam.y,-V,d), sunShare(vC/PI*SUNLIGHT*sh*lit, c)); }`);
   }
   draw(frame: U, maps: U, cam: Vec3, above: number) {
     if (above > 14 || cam[1] > 1300) return;
