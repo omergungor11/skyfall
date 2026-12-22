@@ -251,6 +251,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uDetail: this.land.maps.uDetail!, uRes: [iw, ih],
       uCamVel: scale(sub(cam, f.prevCam.eye), 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
       uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06, uMip: Math.log2(iw / w),
+      uLine: taa ? 0.45 : 0.32, // least half width of a line in drawn pixels: without MSAA a thinner one breaks into dashes
     };
 
     bind(gl, this.shadow);
