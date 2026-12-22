@@ -397,7 +397,7 @@ void main(){
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
   // a second, rotated reading at an odd scale hides the tile
   vec3 Q = vec3(P.x*.79-P.z*.61, P.y, P.x*.61+P.z*.79), qX = vec3(gX.x*.79-gX.z*.61, gX.y, gX.x*.61+gX.z*.79), qY = vec3(gY.x*.79-gY.z*.61, gY.y, gY.x*.61+gY.z*.79);
-  vec4 n0 = texture(uDetail,P.xz/310.), n1 = texture(uDetail,P.xz/47.), n2 = texture(uDetail,P.xz/7.3);
+  vec4 n0 = texture(uDetail,P.xz/310.), n1 = texture(uDetail,P.xz/47.), n2 = dist < 4500. ? texture(uDetail,P.xz/7.3) : vec4(.5);
   float f_ = smoothstep(900.,4500.,dist);
   if (f_ > 0.) { vec4 a = texture(uDetail,Q.xz/2300.), b = texture(uDetail,Q.xz/710.+.4); n0 = mix(n0, a, f_*.7); n1 = mix(n1, mix(b,vec4(.5),.4), f_); n2 = mix(n2, vec4(.5), f_); }
 
@@ -411,7 +411,7 @@ void main(){
   float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
   float forest = green*smoothstep(.085,.045,lum);
   // snow lies in fields metres across, not in single pixels of the photograph
-  vec3 field = dist < 900. ? photo(P.xz, 3.2*smoothstep(900.,250.,dist)) : flat_; float fl = dot(field, vec3(.3,.55,.15));
+  vec3 field = steep >= 1. ? soft : dist < 900. ? photo(P.xz, 3.2*smoothstep(900.,250.,dist)) : flat_; float fl = dot(field, vec3(.3,.55,.15));
   float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep);
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
   float bare = max(steep, (1.-green)*.75);
@@ -420,12 +420,13 @@ void main(){
   // One or the other, never both on top of each other
   float hang = smoothstep(.62,.50, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
   vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
+  float bed = steep > 0. ? bedAt(P) : 0.;
   if (steep > 0.) {
-    float bed = bedAt(P), tone = mix(1., clamp(gray/.12, .8, 1.2), .8);
+    float tone = mix(1., clamp(gray/.12, .8, 1.2), .8);
     rock = limestone(P, bed, F)*tone;
   }
-  if (hang > 0.) {
-    float bed = bedAt(P), wx = facing(F), a = wx > .5 ? P.z : P.x; vec2 bd = vec2(dot(gX,DIP), dot(gY,DIP));
+  if (steep > 0. && hang > 0.) {
+    float wx = facing(F), a = wx > .5 ? P.z : P.x; vec2 bd = vec2(dot(gX,DIP), dot(gY,DIP));
     vec2 q = vec2(a, bed), dx = vec2(wx > .5 ? gX.z : gX.x, bd.x), dy = vec2(wx > .5 ? gY.z : gY.x, bd.y);
     // two sizes of the same thing: the small one near, the large one carries the far side of the valley
     float big = smoothstep(150.,900.,dist), lod = .5*log2(max(1e-6, .5*(dot(dx,dx)+dot(dy,dy)))) + 3.6;
@@ -442,8 +443,8 @@ void main(){
     if (dist < 130.) { vec4 r = wallScan(P, bed, bd, wx, 4.3, 1.); float m = smoothstep(130.,40.,dist); shade_ *= mix(1., clamp(r.w,.4,1.6), .7*m); rg -= r.xyz*.7*m; }
     rock *= mix(1., shade_, hang); RG += rg*hang;
   }
-  if (hang < 1. && bare > .05) {
-    float k = (1.-hang)*bare; vec3 rg = vec3(0.); float shade_ = 1.;
+  if (hang < 1. && bare > .05 && smooth_ < .97) { // flatter than this the snow or the turf covers it
+    float k = (1.-hang)*bare*smoothstep(.97,.92,smooth_); vec3 rg = vec3(0.); float shade_ = 1.;
     vec4 a = texture(uRock, Q.xz/71.); slab = a.b; rg.xz += (a.rg-.5)*2.; rg = vec3(rg.x*.79+rg.z*.61, 0., rg.z*.79-rg.x*.61);
     if (dist < 700.) { float m = smoothstep(700.,250.,dist); vec4 b = texture(uRock, P.xz/23.); slab = mix(slab, slab*.55+b.b*.45, m); rg.xz += (b.rg-.5)*1.5*m; shade_ *= mix(1., b.a, .6*m); }
     if (mid > .03) { vec4 r = flatScan(P, gX, gY, 11., 1.); shade_ *= mix(1., clamp(r.w,.35,1.7), .75*mid); rg -= r.xyz*.8*mid; slab += (r.w-1.)*.10*mid; }
@@ -467,8 +468,8 @@ void main(){
   // a slope of turf: heather and bilberry in patches, straw between, and the little steps that grazing and frost press into it
   float sod = turf*(1.-forest)*smoothstep(330.,520.,P.y)*smoothstep(600.,200.,dist);
   if (sod > .01) {
-    float patch_ = smoothstep(.50,.57, n2.b*.62 + n1.b*.38), pale = smoothstep(.47,.40, n2.b*.55 + n1.b*.45);
-    vec3 c = mix(vec3(1.), vec3(.74,.58,.56), patch_); c = mix(c, vec3(1.34,1.34,1.30), pale);
+    float heath = smoothstep(.50,.57, n2.b*.62 + n1.b*.38), pale = smoothstep(.47,.40, n2.b*.55 + n1.b*.45);
+    vec3 c = mix(vec3(1.), vec3(.74,.58,.56), heath); c = mix(c, vec3(1.34,1.34,1.30), pale);
     float t = P.y/1.3 + 2.2*n1.b + 1.5*n2.b, w = fwidth(t), step_ = smoothstep(.985,.94,smooth_), f = fract(t);
     step_ *= smoothstep(.40,.56,n0.b*.5+n1.b*.5)*smoothstep(.45,.12,w);
     float riser = smoothstep(0.,.10+w,f)*smoothstep(.42+w,.30,f);
