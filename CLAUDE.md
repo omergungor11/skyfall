@@ -2,6 +2,9 @@
 
 Tarayıcıda çalışan, gerçek aerodinamikle hesaplanan sinematik wingsuit uçuşu. Runtime bağımlılığı yok.
 
+- **GitHub**: https://github.com/omergungor11/skyfall (public)
+- Her sürümde README'nin "Versions" bölümünü ve gerekiyorsa docs/ görsellerini güncelle, `vX.Y` tag'i at.
+
 ## Workspace
 
 ```

@@ -6,4 +6,5 @@
 | 2 | Uçuş fiziği + testler | DONE |
 | 3 | WebGL2 motoru, sahne, post | DONE |
 | 4 | Yönetmen, arayüz, ses | DONE |
-| 5 | GitHub'da yayın | PENDING |
+| 5 | GitHub'da yayın (v0.1) | DONE |
+| 6 | v0.2: gerçekçi pilot, arazi detayı, ışık | PLANNING |

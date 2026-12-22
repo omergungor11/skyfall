@@ -59,6 +59,18 @@ pnpm typecheck
 
 With `pnpm exec vite --port 4181` running, `pnpm shots` saves stills and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
+## Versions
+
+**v0.1** (22 December 2026)
+- first complete film: 20 shots, 112 seconds
+- flight physics, eroded mountain, forest, clouds, smoke, parachute, synthesised sound
+- film, chase, helmet and orbit cameras
+
+**Next, v0.2**
+- a realistic pilot and wingsuit in place of the current simple figure
+- finer rock, snow and ground detail
+- better lighting and anti-aliasing
+
 ## License
 
 MIT
