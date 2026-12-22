@@ -92,6 +92,9 @@ void main(){ const float e = 1./${n}.; vec2 c = rock(uv); float x = rock(uv+vec2
   fullscreen(gl);
   gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
   gl.generateMipmap(gl.TEXTURE_2D);
+  // cliffs are seen at a graze: eight taps of anisotropy cost more here than they show
+  const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 2);
   return t.color!;
 };
 
@@ -274,10 +277,10 @@ vec4 scan(vec3 p, vec3 w, float size, float layer){
 void stone(vec3 p, float bed, vec3 w, vec2 size, out vec3 G, out float h, out float c){
   G = vec3(0.); h = 0.; c = 0.;
   vec2 k = 1./size; vec3 dx = gX, dy = gY; vec4 t;
-  if (w.x > .02) { t = textureGrad(uRock, vec2(p.z,bed)*k, vec2(dx.z,dx.y)*k, vec2(dy.z,dy.y)*k); G += vec3(0.,t.g-.5,t.r-.5)*w.x; h += t.b*w.x; c += t.a*w.x; }
-  if (w.y > .02) { t = textureGrad(uRock, p.xz*k, dx.xz*k, dy.xz*k); G += vec3(t.r-.5,0.,t.g-.5)*w.y; h += t.b*w.y; c += t.a*w.y; }
-  if (w.z > .02) { t = textureGrad(uRock, vec2(p.x,bed)*k, vec2(dx.x,dx.y)*k, vec2(dy.x,dy.y)*k); G += vec3(t.r-.5,t.g-.5,0.)*w.z; h += t.b*w.z; c += t.a*w.z; }
-  float sum = dot(w, step(vec3(.02), w)); h /= sum; c /= sum;
+  if (w.x > .2) { t = textureGrad(uRock, vec2(p.z,bed)*k, vec2(dx.z,dx.y)*k, vec2(dy.z,dy.y)*k); G += vec3(0.,t.g-.5,t.r-.5)*w.x; h += t.b*w.x; c += t.a*w.x; }
+  if (w.y > .2) { t = textureGrad(uRock, p.xz*k, dx.xz*k, dy.xz*k); G += vec3(t.r-.5,0.,t.g-.5)*w.y; h += t.b*w.y; c += t.a*w.y; }
+  if (w.z > .2) { t = textureGrad(uRock, vec2(p.x,bed)*k, vec2(dx.x,dx.y)*k, vec2(dy.x,dy.y)*k); G += vec3(t.r-.5,t.g-.5,0.)*w.z; h += t.b*w.z; c += t.a*w.z; }
+  float sum = dot(w, step(vec3(.2), w)); h /= sum; c /= sum; G /= sum;
 }
 void main(){
   gX = dFdx(vRel); gY = dFdy(vRel);
@@ -287,15 +290,17 @@ void main(){
   // a wall is only a few samples wide from above: read it coarser, or their columns show as stripes
   float cliff = smoothstep(.72,.45,N.y)*(1.-inStrip(P.xz)*.6);
   if (cliff > 0. && farMix(P.xz) <= 0.) { vec4 c = textureLod(uBake, P.xz/SZ+.5, 2.6); N = normalize(mix(N, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); }
-  // project along the slope of the heights themselves: the baked normal is too soft at a cliff and smears the
-  // texture down it, the drawn triangles are flat and show as pyramids
+  // project along the slope of the heights themselves, which the bake holds sample by sample at its finest level:
+  // the filtered normal is too soft at a cliff and smears the texture down it, drawn triangles show as pyramids
   vec3 F = N;
-  if (N.y < .95) {
-    float e = mix(mix(4., 1.4, inStrip(P.xz)), 32., farMix(P.xz));
-    F = normalize(vec3(heightAt(P.xz-vec2(e,0),false)-heightAt(P.xz+vec2(e,0),false), 2.*e, heightAt(P.xz-vec2(0,e),false)-heightAt(P.xz+vec2(0,e),false)));
+  if (N.y < .95 && dist < 2500.) {
+    float k = inStrip(P.xz);
+    vec2 f = textureLod(uBake, P.xz/SZ+.5, 0.).xy;
+    if (k > 0.) f = mix(f, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 0.).xy, k);
+    F = normalize(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y));
     F = normalize(mix(F, N, max(smoothstep(900.,2500.,dist), smoothstep(.88,.95,N.y))));
   }
-  vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.02,0.); w /= w.x+w.y+w.z;
+  vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.1,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
   // a second, rotated reading at an odd scale hides the tile
   vec3 Q = vec3(P.x*.79-P.z*.61, P.y+P.x*.13, P.x*.61+P.z*.79);
@@ -330,30 +335,31 @@ void main(){
   alb *= clamp(grain, .25, 1.9);
 
   // the rock itself: beds that dip a little, ledges on them, joints and broken blocks across
-  float rocky = smoothstep(.90,.66,F.y)*(1.-green*.8), far_ = smoothstep(1600.,500.,dist), ledge = 0., under = 0., bumpUp = 0., blockH = .5;
+  float rocky = smoothstep(.84,.62,F.y)*(1.-green*.8), far_ = smoothstep(1000.,400.,dist), ledge = 0., under = 0., bumpUp = 0., blockH = .5;
   vec3 RG = vec3(0.);
-  if (rocky*far_ > .01) {
+  if (rocky*far_ > .06) {
     float bed = P.y + .16*P.x - .09*P.z + 9.*(n1.b-.5) + 2.2*(n2.b-.5);
     vec3 g1_, g2_; float h1, h2, c1, c2;
     stone(P, bed, w, vec2(34.,19.), g1_, h1, c1);
-    stone(Q, bed*1.13, w, vec2(8.3,5.4), g2_, h2, c2);
     float m2 = smoothstep(340.,90.,dist); // small blocks further out only weave a pattern
+    g2_ = vec3(0.); h2 = h1; c2 = 1.;
+    if (m2 > 0.) stone(Q, bed*1.13, w, vec2(8.3,5.4), g2_, h2, c2);
     // shelves: a lit, snow-holding top over a shadowed overhang, broken into lengths
     float t = bed/6.4 + 1.6*n1.b + .45*(h1-.5), L = fract(t), aa = clamp((abs(dot(gX, vec3(.16,1.,-.09))) + abs(dot(gY, vec3(.16,1.,-.09))))/6.4, .01, .5);
-    float keep = smoothstep(.40,.58, texture(uDetail, vec2((P.x+P.z)/19., floor(t)*.137)).b)*smoothstep(.45,.2,aa)*smoothstep(.72,.48,F.y); // on gentle ground a bed is a contour line, not a shelf
+    float keep = smoothstep(.40,.58, textureLod(uDetail, vec2((P.x+P.z)/19., floor(t)*.137), 1.5).b)*smoothstep(.45,.2,aa)*smoothstep(.72,.48,F.y); // on gentle ground a bed is a contour line, not a shelf
     ledge = smoothstep(0.,.02+aa,L)*smoothstep(.20+aa,.08,L)*keep;
     under = smoothstep(.70,.99,L)*smoothstep(1.,.99-aa,L)*keep;
     float wally = smoothstep(.78,.50,F.y);
-    float tone = texture(uDetail, vec2(bed/47., (P.x-P.z)/1400.)).b, thin = texture(uDetail, vec2(bed/11.+.3, (P.x+P.z)/600.)).b;
-    vec3 stain = mix(vec3(1.), vec3(1.09,1.0,.88), smoothstep(.54,.74,texture(uDetail, vec2((P.x+P.z)/61., bed/29.)+.31).b));
-    blockH = mix(h1, h2, .4);
+    float tone = textureLod(uDetail, vec2(bed/47., (P.x-P.z)/1400.), 1.5).b, thin = textureLod(uDetail, vec2(bed/11.+.3, (P.x+P.z)/600.), 1.5).b;
+    vec3 stain = mix(vec3(1.), vec3(1.09,1.0,.88), smoothstep(.54,.74,textureLod(uDetail, vec2((P.x+P.z)/61., bed/29.)+.31, 1.5).b));
+    blockH = mix(h1, h2, .4*m2);
     float shade_ = mix(1., mix(.55,1.45,smoothstep(.22,.82,h1)), .75) * mix(1., mix(.65,1.35,smoothstep(.22,.82,h2)), .7*m2)
       * mix(.45,1.,smoothstep(.6,1.,c1)) * mix(1., mix(.55,1.,smoothstep(.55,1.,c2)), m2)
       * mix(1., mix(.72,1.28,smoothstep(.3,.7,tone)) * mix(.85,1.15,smoothstep(.35,.65,thin)), wally) // bed colours only where beds crop out: on gentle ground they are contour lines * (1.-.45*under) * (1.+.2*ledge)
-      * (1.-.3*smoothstep(.56,.74,texture(uDetail, vec2((P.x+P.z)/27.+n1.b*.6, P.y/120.+n0.b)).b)*(1.-ledge)*wally);
-    alb *= mix(vec3(1.), stain*shade_, rocky*far_);
-    RG = (g1_*1.5 + g2_*1.3*m2)*rocky*far_;
-    RG += vec3(0., (under*.9 - ledge*1.3), 0.)*rocky*far_;
+      * (1.-.3*smoothstep(.56,.74,textureLod(uDetail, vec2((P.x+P.z)/27.+n1.b*.6, P.y/120.+n0.b), 1.5).b)*(1.-ledge)*wally);
+    float amt = max(0., rocky*far_-.06)/.94; // starts from nothing where the branch does
+    alb *= mix(vec3(1.), stain*shade_, amt);
+    RG = (g1_*1.5 + g2_*1.3*m2 + vec3(0., under*.9 - ledge*1.3, 0.))*amt;
     bumpUp = normalize(F - RG).y - F.y;
     if (near > .03) { vec4 r3 = scan(P, w, 1.6, 1.); alb *= mix(1., clamp(r3.w,.4,1.7), .7*near*rocky); RG -= r3.xyz*.6*near*rocky; }
   }

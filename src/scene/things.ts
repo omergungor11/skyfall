@@ -224,7 +224,8 @@ export class Rocks {
       const key = `${Math.floor(x / RC)},${Math.floor(z / RC)},${Math.floor(rand() * 3)}`;
       let c = cells.get(key);
       if (!c) cells.set(key, (c = []));
-      c.push(x, h - size * (0.1 + 0.35 * rand()), z, size, rand(), rand());
+      const sunk = 0.1 + 0.35 * rand();
+      c.push(x, h - size * sunk, z, size, rand(), rand(), sunk);
     };
     for (let i = 0; i < 90000; i++) {
       // most lie in the couloir and at the foot of its walls, in drifts
@@ -247,21 +248,21 @@ export class Rocks {
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
-      const inst = { buffer, layout: [4, 2] };
+      const inst = { buffer, layout: [4, 3] };
       this.piles.push({
-        x: (cx + 0.5) * RC, z: (cz + 0.5) * RC, y: list[1]!, k, n: list.length / 6,
+        x: (cx + 0.5) * RC, z: (cz + 0.5) * RC, y: list[1]!, k, n: list.length / 7,
         near: createMesh(gl, [3], shapes[k]!.near, undefined, inst), far: createMesh(gl, [3], shapes[k]!.far, undefined, inst),
       });
     }
     this.prog = createProgram(gl, "rocks",
-      `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec2 iR;
+      `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec3 iR;
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint, vGround; out float vSun, vAo, vH, vUp, vSize;
 void main(){
   float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; b *= .5; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
   float d = distance(iP.xyz,uCam); float s = iP.w*smoothstep(1.2,3.5,d-iP.w)*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
   vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vSize = iP.w; vec3 n; surface(iP.xz, n, vSun, vAo); vGround = n;
   if (s < .02) { gl_Position = vec4(2.); return; }
-  vRel = iP.xyz + p*s - uCam; vUp = dot(iP.xyz + p*s - vec3(iP.x, heightAt(iP.xz,false), iP.z), n); gl_Position = logz(uVP*vec4(vRel,1.));
+  vRel = iP.xyz + p*s - uCam; vUp = dot(p*s - vec3(0., iR.z*iP.w, 0.), n); gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
       `in vec3 vRel, vL, vTint, vGround; in float vSun, vAo, vH, vUp, vSize; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
