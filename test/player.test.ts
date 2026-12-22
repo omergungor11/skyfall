@@ -26,7 +26,8 @@ const person = (flare: number) => (p: Player, s: Sample) => {
     const dz = (x < 0 ? couloir(x - EDGE_X) : -308) - s.p[2];
     const off = (s.v[0] * dz - s.v[2] * 120) / h / Math.hypot(120, dz);
     p.input.turn = off > 0.06 ? 1 : off < -0.06 ? -1 : 0;
-    p.input.pitch = s.agl < 25 ? 1 : s.agl > 60 && s.p[0] < -300 ? -1 : 0;
+    // a dive is let go two seconds of sink before the old 60 m mark: it is much faster than it was
+    p.input.pitch = s.agl < 25 ? 1 : s.agl > 60 + 2 * Math.max(0, -s.v[1] - 20) && s.p[0] < -300 ? -1 : 0;
     if (p.hint(floor).startsWith("Space now")) p.action();
   } else {
     p.input.turn = 0;

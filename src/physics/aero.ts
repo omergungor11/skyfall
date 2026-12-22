@@ -32,6 +32,16 @@ export const SUIT = {
   area: 1.55,
   /** drag area of the body with the wings not yet pressurised */
   bodyCdA: 0.55,
+  /**
+   * Arms swept, legs closed. Straight down at 1500 m this drag settles near 405 km/h and at the dive's 63 degrees near 385,
+   * just short of the fastest wingsuit flight on record: 396.88 km/h, Fraser Corsan 2017 (guinnessworldrecords.com).
+   * No dive here lasts long enough to get there.
+   */
+  tuckArea: 1.0,
+  tuckCdA: 0.135,
+  /** Arms and legs stretched to the seams in a pull-out: more cloth, and less drag for the same lift. */
+  wideArea: 1.8,
+  wideGain: 0.12,
 };
 export const CANOPY = { area: 24 };
 

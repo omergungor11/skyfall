@@ -156,7 +156,8 @@ const start = async () => {
       draw();
     },
     /** Fly by script: hold turn and pitch for some seconds, pressing the action key first if asked. */
-    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number }) => {
+    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number; from?: [yaw: number, pitch: number, dist: number] }) => {
+      if (o.from) [player.yaw, player.pitch, player.dist] = o.from; // the Free camera
       if (o.restart) player.restart();
       view = o.view ?? view;
       if (o.press) player.action();

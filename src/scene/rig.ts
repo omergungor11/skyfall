@@ -80,14 +80,17 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
   const prep = s.phase === Phase.Canopy ? smoothstep(9, 2, s.agl) : 0;
   const joy = s.phase >= Phase.Run ? smoothstep(ev.land + 5, ev.land + 6, t) : 0;
   const stride = (t - ev.land) * 11;
-  const buffet = 0.014 * smoothstep(20, 60, speed) * spread;
+  const buffet = (0.014 * smoothstep(20, 60, speed) + 0.016 * smoothstep(62, 90, speed)) * spread;
   const sway = (k: number) => buffet * noise2(t * 7, k * 5.3);
   const idle = 1 - spread;
+  // a dive folds the body into a dart; a pull-out throws it open against the air
+  const tuck = s.tuck * spread;
+  const flare = s.flare * spread;
 
   // spine: a slight arch in flight, a slouch and shifting weight on the edge
-  const arch = 0.1 * spread + 0.26 * punch - 0.42 * crouch - 0.05 * idle + 0.006 * Math.sin(t * 1.9) * idle;
+  const arch = 0.1 * spread - 0.13 * tuck + 0.2 * flare + 0.26 * punch - 0.42 * crouch - 0.05 * idle + 0.006 * Math.sin(t * 1.9) * idle;
   const chest = mul(about([1, 0, 0], arch), about([0, 0, 1], 0.03 * noise2(t * 0.3, 4) * idle + s.bank * 0.05 * spread));
-  const look = 0.72 * spread + 0.62 * crouch + 0.3 * punch - 0.16 * idle * (1 - reach) - 0.35 * reach + 0.05 * noise2(t * 0.5, 7);
+  const look = 0.72 * spread - 0.5 * tuck + 0.16 * flare + 0.62 * crouch + 0.3 * punch - 0.16 * idle * (1 - reach) - 0.35 * reach + 0.05 * noise2(t * 0.5, 7);
   const head = mul(chest, mul(about([0, 0, 1], 0.16 * noise2(t * 0.35, 2) * (0.4 + idle * 0.6)), about([1, 0, 0], look - arch)));
 
   const bones = new Float32Array(BONES * 16);
@@ -119,6 +122,11 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
     const steer = clamp(s.bank * d * 0.5, -0.25, 0.25) * spread;
     let up = norm([d * mix(0.3, 0.93, spread), 0.06 + steer * 0.3 + sway(i) * 3, mix(-1, -0.34 - steer, spread)]);
     let fore = norm([d * mix(0.14, 0.9, spread), mix(-0.3, 0.02, spread) + sway(i + 2) * 5, mix(-1, -0.42 - steer, spread)]);
+    // swept: hands beside the thighs, still clear of them so the wing keeps its cloth. Wide: arms level with the shoulders, pushed up by the load
+    up = norm(mix3(up, [d * 0.4, 0.1 + sway(i) * 3, -0.92 - steer * 0.5], tuck));
+    fore = norm(mix3(fore, [d * 0.27, 0.03 + sway(i + 2) * 5, -0.96 - steer * 0.5], tuck));
+    up = norm(mix3(up, [d * 0.97, 0.16 + sway(i) * 3, -0.1 - steer], flare));
+    fore = norm(mix3(fore, [d * 0.93, 0.26 + sway(i + 2) * 5, -0.2 - steer], flare));
     up = norm(mix3(up, [d * 0.6, -0.14, mix(0.8, -0.15, s.brake * reach)], reach));
     fore = norm(mix3(fore, [d * -0.05, -0.14, mix(1, 0.75, s.brake)], reach));
     if (d > 0) {
@@ -147,8 +155,8 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
 
     const st = Math.sin(stride + (i ? Math.PI : 0)) * running;
     const kick = sway(i + 6) * 2;
-    let th = norm([d * mix(0.09, 0.31, spread), 0.02 * spread + trail * (0.22 + 0.16 * d) - st * 0.55 - prep * 0.35 - 0.14 * reach * (1 - running) + kick, -1]);
-    let shin = norm([d * mix(0.05, 0.28, spread), 0.06 * spread + 0.03 * idle + trail * (0.75 - 0.3 * d) + Math.max(0, -st) * 0.9 + 0.14 * reach * (1 - prep) + kick, -1]);
+    let th = norm([d * (mix(0.09, 0.31, spread) - 0.2 * tuck + 0.09 * flare), 0.02 * spread + 0.07 * flare + trail * (0.22 + 0.16 * d) - st * 0.55 - prep * 0.35 - 0.14 * reach * (1 - running) + kick, -1]);
+    let shin = norm([d * (mix(0.05, 0.28, spread) - 0.2 * tuck + 0.09 * flare), 0.06 * spread + 0.1 * flare - 0.03 * tuck + 0.03 * idle + trail * (0.75 - 0.3 * d) + Math.max(0, -st) * 0.9 + 0.14 * reach * (1 - prep) + kick, -1]);
     let toe = norm([d * mix(0.18, 0.08, spread), -1, -2.2 * spread - 1.6 * trail - 0.55 * reach * (1 - prep) * (1 - running)]);
     if (planted > 0) {
       // feet stay on the rock while the hips move: two-bone reach, knee forward
@@ -186,6 +194,6 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
   return {
     bones, joints, axes: [X, Y, Z], shoulders: shoulders as [Vec3, Vec3], bend,
     eye: app(W, add(neck, app(head, [0, -0.15, 0.44]))),
-    flutter: smoothstep(8, 45, speed),
+    flutter: smoothstep(8, 45, speed) + 1.2 * smoothstep(55, 90, speed) * spread,
   };
 };
