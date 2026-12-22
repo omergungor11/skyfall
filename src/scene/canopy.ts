@@ -34,6 +34,7 @@ export const canopyMesh = () => {
   };
   for (let s = 0; s < STATIONS; s++) for (let k = 0; k < 6; k++) line(s * 6 + k); // 4 upper lines, 2 lower
   for (let k = 0; k < 10; k++) line(100 + k); // steering lines
+  for (let k = 0; k < 2; k++) line(117 + k); // toggles
   for (let k = 0; k < 4; k++) line(120 + k); // risers
   line(130); // bridle
   for (let k = 0; k < 12; k++) line(140 + k); // pilot chute lines
@@ -101,18 +102,19 @@ void main(){
       if (f < .5) { a = uGrip[int(L)]; b = g; wd = .0018; } else if (f < 1.5) { a = g; b = mid; wd = .0016; }
       else { float q = (f-2.)*.17+.03; a = mid; b = sail(L < .5 ? q : 1.-q, .995, -1.); }
       sag = .4*(1.-uChute);
-    } else if (id < 125.) { float k = id-120., L = floor(k/2.), f = mod(k,2.); a = uSh[int(L)] + uCF*(.035-.07*f); b = corner(L,f) - uCU*.03; wd = .013; }
+    } else if (id < 119.) { a = uGrip[int(id-117.)]; b = a + normalize(corner(id-117.,1.)-a+1e-6)*.12*smoothstep(.55,.95,uChute); wd = .010; }
+    else if (id < 125.) { float k = id-120., L = floor(k/2.), f = mod(k,2.); a = uSh[int(L)] + uCF*(.035-.07*f); b = corner(L,f) - uCU*.03; wd = .013; }
     else if (id < 135.) { a = mix(uCRoot, sail(.5,.42,1.), smoothstep(.0,.6,uOut)); b = pcAt(); wd = .006; sag = .25*smoothstep(.5,1.,uChute); }
     else { float k = id-140.; b = pilotChute(vec2(k/12.,1.)); a = pcAt() - uAir*.45*smoothstep(0.,.25,uOut); wd = .0012; }
     vec3 q = mix(a,b,t), d = normalize(b-a+1e-6); float bow = 4.*t*(1.-t);
     q += (uAir*.35 + cross(d,uAir)*.2*vn(vec2(uTime*6.,id)))*bow*sag*length(b-a)*.25; q = drape(q,.02);
     vec3 see = normalize(q+uHero), e = normalize(cross(d,see)+1e-6);
     if (wd > .01 && uShadowPass < .5) wd *= smoothstep(.45,.8,length(q+uHero)); // straps right at the helmet would bar the view
-    float px = uPix*length(q+uHero), hw = max(wd, uShadowPass > .5 ? .005 : .32*px); bool strap = id >= 119.5 && id < 125.;
+    float px = uPix*length(q+uHero), hw = max(wd, uShadowPass > .5 ? .005 : .32*px); bool strap = id >= 116.5 && id < 125.;
     if (uThin > 1.5) { float r = hw/px; hw = (max(r,.5)+.5)*px; vB = vec3(aP.z*hw/px, r, 0.); }
     if (strap ? uThin > 1.5 : uThin > .5 && uThin < 1.5) hw = 0.;
     p = q + e*aP.z*hw; n = normalize(-see + e*aP.z*.7);
-    vPart = 12.; vC = strap ? vec3(.022) : id < 99. ? vec3(.42,.42,.40) : id < 119. ? vec3(.40,.30,.08) : vec3(.05); place(p,n); return;
+    vPart = 12.; vC = strap ? (id < 119. ? vec3(.45,.33,.06) : vec3(.022)) : id < 99. ? vec3(.42,.42,.40) : id < 119. ? vec3(.40,.30,.08) : vec3(.05); place(p,n); return;
   }
   const float e = .004; vec2 w = aP.xy, h = vec2(w.x > .5 ? -e*.25 : e*.25, w.y > .5 ? -e : e); vec3 pu, pv; float seam;
   if (kind == 0) { h.y = w.y < .02 ? .0012 : h.y; pu = sail(w.x+h.x,w.y,aP.z); pv = sail(w.x,w.y+h.y,aP.z); p = sail(w.x,w.y,aP.z); }

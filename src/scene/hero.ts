@@ -22,14 +22,24 @@ void place(vec3 p, vec3 n){ vRel = p+uHero; vN = n; gl_Position = uShadowPass > 
 
 /** Skinned body: bones carry bind space straight to offsets from the pilot. */
 const BODY_VS = `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aA; layout(location=3) in vec4 aI; layout(location=4) in vec4 aW;
-uniform mat4 uBones[${BONES}]; uniform float uPack, uInflate; ${VS}${SUIT_FOLDS}
+uniform mat4 uBones[${BONES}]; uniform float uPack, uInflate, uFist; ${VS}${SUIT_FOLDS}
+/* the four fingers roll around whatever the hand holds: measured along the hand from the knuckles, and up from the palm */
+void fist(inout vec3 p, inout vec3 n){
+  vec3 w = vec3(sign(p.x)*${REST.wrist[1]![0].toFixed(5)}, ${REST.wrist[1]![1].toFixed(5)}, ${REST.wrist[1]![2].toFixed(5)}), a = vec3(sign(p.x)*${REST.arm[1]![0].toFixed(5)}, 0., ${REST.arm[1]![2].toFixed(5)});
+  float u = dot(p-w,a), s = u-.088, t = p.y-w.y, v = dot(p-w, vec3(a.z*-sign(p.x),0.,a.x*sign(p.x)));
+  if (s <= 0. || v > .052) return;
+  float R = .027/uFist, h = R + t + uFist*(s*.32 + max(0.,s-.044)*.55), q = s/R, c = cos(q), k = sin(q), nu = dot(n,a);
+  p += a*(h*k-s); p.y = w.y - R + h*c;
+  n += a*(nu*c+n.y*k-nu); n.y = n.y*c-nu*k;
+}
 float fold_ = -9.; // found once: the velocity pass runs all this twice, and folds hardly change within a frame
 void main(){
   mat4 m = uBones[int(aI.x)]*aW.x + uBones[int(aI.y)]*aW.y + uBones[int(aI.z)]*aW.z + uBones[int(aI.w)]*aW.w;
   vec3 p = aP; if (aA.y == 5. && p.y > .12) p.y = .12 + (p.y-.12)*mix(1., .5, uPack); // the empty container goes flat
   if (aA.y == 0.) { if (fold_ < -8.) { float seen = (1.-uShadowPass)*smoothstep(14.,9.,length(uHero))*smoothstep(.60,.55,p.z); fold_ = seen > 0. ? suitFold(p, false)*seen : 0.; fold_ -= .014*uInflate*smoothstep(.25,.29,abs(p.x))*step(0.,p.z); } /* the arm stays inside a full sleeve */ p += aN*fold_; }
+  vec3 an = aN; if (aA.y == 1. && uFist > .01) fist(p, an);
   vB = aP; vC = aN; vPart = aA.y; vAO = aA.x;
-  place((m*vec4(p,1.)).xyz, normalize(mat3(m)*aN));
+  place((m*vec4(p,1.)).xyz, normalize(mat3(m)*an));
 }`;
 
 /**
@@ -57,7 +67,7 @@ vec3 wing(vec2 w, float side, float k){
     vec3 root = mix(H,K,.94) + X*d*.045, tip = W - Z*.155 + dir*.012; ribs = 7.;
     float rib = pow(abs(sin(3.1416*ribs*v)),.7);
     b = mix(root, tip, v) + Z*((.045+.075*uInflate)*sin(3.1416*v) + .010*uInflate*rib);
-    b = mix(b, a - Z*(.20-.07*v) + Y*.03, uUnzip); R = mix(.070,.050,smoothstep(0.,.9,v))*mix(.55,1.,uInflate);
+    b = mix(b, a - Z*(.20-.07*v) + Y*.03, uUnzip); R = mix(.070,.050,smoothstep(0.,.9,v))*mix(.84,1.,smoothstep(0.,.18,v))*mix(.55,1.,uInflate);
     gc = max(length(b-a), .08); gx = u*gc; float n = .078, q = clamp((gx-n)/(gc-n),0.,1.);
     float aft = smoothstep(.0,.25,q), in_ = pow(1.-v,5.); gs = 1.-rib;
     float nose = sqrt(max(0.,1.-pow(1.-min(gx/n,1.),2.)));
@@ -145,7 +155,7 @@ vec3 around(vec3 R, float snowy){
   float ridge = .10 + .06*sin(az*3.+1.) + .035*sin(az*7.+.4) + .02*sin(az*17.) + .012*sin(az*41.) + .55*smoothstep(.1,-.9,a.x);
   float up = smoothstep(-.012,.012, el-ridge); vec3 s = sky(normalize(vec3(R.x,max(.02,R.y),R.z)), uCam.y);
   float t = clamp(el/ridge,0.,1.); vec2 w = vec2(a.x-a.y,a.x+a.y)*4.; float rib = .5+.8*n3(vec3(w,el*9.))+.25*n3(vec3(w*2.7,el*21.+3.)); vec3 lit = vec3(.60,.65,.74)*(.35+uSunVis);
-  vec3 rock = mix(vec3(.09,.11,.15), lit*1.5, smoothstep(.35,.75,rib*.6+t*.45)*step(0.,el));
+  vec3 rock = mix(vec3(.09,.11,.15), lit*1.5, smoothstep(.15,1.05,rib*.6+t*.45)*step(0.,el));
   vec3 low = mix(vec3(.05,.075,.05), vec3(.10,.12,.15), snowy); vec3 land = mix(low, mix(vec3(.10,.14,.06),lit*1.6,snowy), smoothstep(-.10,-.8,R.y));
   return mix(mix(land, rock, smoothstep(-.06,.03,el)), s, up);
 }
@@ -195,7 +205,7 @@ void main(){
   } else if (part == 2) { // boot: rubber tread, pale midsole, leather, laces
     vec2 q = vec2(ax-(.092+.0702*.833), P.z+.878); float sole = smoothstep(-.056,-.058,q.y), tread = smoothstep(-.0755,-.0775,q.y); weave = 0.; sheen = .25; rough = .5; alb = vec3(.034,.034,.037); cloth_ = P.xy;
     H = .0016*keep(.02)*n3(P*70.); float toe = smoothstep(-.135,-.139,P.y+q.y*.4); alb = mix(alb, vec3(.05), toe); seam(P.y+q.y*.4+.133, q.x+q.y, 1.-sole); seam(P.y-.035+q.y*.3, q.y+q.x, 1.-sole);
-    float lace = smoothstep(.026,.023,abs(q.x))*step(P.y,-.02)*step(-.03,q.y); alb = mix(alb, vec3(.012), lace); alb = mix(alb, CHALK*.8, lace*thin_(fract((P.z*1.+P.y*.55)*52.+abs(q.x)*9.)/52.-.0096,.0022));
+    float lace = smoothstep(.026,.023,abs(q.x))*step(P.y,-.02)*step(-.03,q.y); alb = mix(alb, vec3(.012), lace); alb = mix(alb, vec3(.20), lace*thin_(fract((P.z*1.+P.y*.55)*52.+abs(q.x)*9.)/52.-.0096,.0022));
     alb = mix(alb, RED, thin_(q.y-.090,.007)); alb = mix(alb, WEB, smoothstep(.098-px,.098+px,q.y));
     alb = mix(alb, vec3(.26,.27,.28), sole); alb = mix(alb, RED*.9, sole*thin_(q.y+.0605,.0018)); rough = mix(rough,.7,sole);
     float lug = step(.0, sin(P.y*260.)); vec3 rub = mix(vec3(.030), vec3(.085), lug*.5); rub = mix(rub, RED*.75, smoothstep(.024,.021,abs(q.x))*(smoothstep(.034,.031,abs(P.y+.125))+smoothstep(.026,.023,abs(P.y-.045)))); alb = mix(alb, rub, tread); rough = mix(rough,.8,tread);
@@ -384,6 +394,7 @@ export class Hero {
     this.u = {
       uBones: p.bones, uJ: p.joints, uAx: new Float32Array(p.axes.flat()), uInflate: s.inflate, uFlutter: p.flutter,
       uFold: this.folds(p.bones), uSlack: this.slack(p.joints), uLoose: 1 - 0.4 * s.inflate,
+      uFist: smoothstep(ev.open - 0.7, ev.open, s.t) * (1 - smoothstep(ev.land + 1.2, ev.land + 2, s.t)),
       uUnzip: smoothstep(ev.open - 1.4, ev.open + 0.6, s.t) , uPack: smoothstep(ev.deploy + 0.3, ev.deploy + 0.9, s.t),
     };
     this.flying = s.phase >= Phase.Deploy;
@@ -403,7 +414,9 @@ export class Hero {
     const air = v > 1 ? scale(s.v, -1 / v) : norm([-F[0], -0.35, -F[2]]);
     const j = p.joints;
     Object.assign(this.u, {
-      uCU: up, uCF: F, uCR: cross(F, up), uCRoot: root, uSh: new Float32Array([...a, ...b]), uGrip: new Float32Array([j[18]!, j[19]!, j[20]!, j[39]!, j[40]!, j[41]!]),
+      uCU: up, uCF: F, uCR: cross(F, up), uCRoot: root, 
+      // the canopy counts from the pilot's left, the rig from the right
+      uSh: new Float32Array([...b, ...a]), uGrip: new Float32Array([j[39]!, j[40]!, j[41]!, j[18]!, j[19]!, j[20]!]),
       uAir: air, uGround: [...n, dot(n, o)], uBrake: [Math.min(1, s.brake + 0.5 * Math.max(0, -s.bank)), Math.min(1, s.brake + 0.5 * Math.max(0, s.bank))],
       uChute: s.chute, uOut: smoothstep(0, 0.85, since), uSlide: smoothstep(1.5, 4.4, since), uWind: smoothstep(3, 12, v),
     });
