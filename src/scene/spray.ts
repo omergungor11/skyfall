@@ -8,10 +8,10 @@ type U = Record<string, UniformValue>;
 
 /** Seconds a puff lives, puffs and crumbs per touch (sixty touches a second), and wisps of drifting snow round the camera. */
 export const LIFE = 2.4;
-const PUFFS = 32;
+const PUFFS = 24;
 const CRUMBS = 12;
-const WISPS = 1000;
-const WAKE = 34;
+const WISPS = 850;
+const WAKE = 26;
 const CHIPS = 1500;
 const FLOATS = 20;
 const MOST = Math.ceil(LIFE * 60) + 4;
@@ -124,7 +124,7 @@ vec4 own(){ return vec4(aS.x, fract(aS.yzw + fract(iV.w*60.*vec3(.7548777,.56984
 const CARD = `out vec2 vQ; out vec3 vRel, vTone; out float vA, vSeed, vSize, vUp;
 void card(vec3 at, vec3 along, vec2 size, float a, float seed, vec3 tone){
   vRel = at - uCam; float d = length(vRel); a *= smoothstep(.7, 3., d); vA = a; vSeed = seed; vTone = tone; vSize = min(size.x,size.y); vQ = aQ; vUp = aQ.y;
-  if (a < .004) { gl_Position = vec4(2.); return; }
+  if (a < .008) { gl_Position = vec4(2.); return; }
   vec3 z = vRel/d, x = along - z*dot(along,z); float lx = length(x); x = mix(normalize(cross(z,vec3(0.,1.,0.))), x/max(lx,1e-3), step(.05,lx)); vec3 y = cross(x,z); size.x = mix(size.y, size.x, lx); if (y.y < 0.) y = -y;
   vRel += x*aQ.x*size.x + y*aQ.y*size.y; gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
@@ -152,7 +152,7 @@ void main(){ vec4 S = own();
   p += (R*side*mix(2.,11.,r2) + n*mix(.6,6.5,r3*r3)*(.4+.9*gust) + iV.xyz*mix(.05,1.5,r3*r2))*e;
   p += (vec3(-1.2,.15,.6) + .6*vec3(sin(r1*40.+t*2.1), .6*sin(r2*40.+t*2.7), cos(r3*40.+t*1.9)))*t - n*.22*t*t;
   float size = mix(.22,.6,r2) + mix(.6,1.5,r3)*(1.-exp(-1.4*t));
-  float a = iP.w*mix(.10, .19, snow)*smoothstep(.15,.8,gust)*smoothstep(0.,.04,t)*exp(-1.1*t)*smoothstep(life, life*.4, t);
+  float a = iP.w*mix(.125, .235, snow)*smoothstep(.15,.8,gust)*smoothstep(0.,.04,t)*exp(-1.1*t)*smoothstep(life, life*.4, t);
   card(p + n*size*.35, normalize(iV.xyz), vec2(size*1.9,size), a, r1*3.+r2*5., mix(${DUST}, ${POWDER}, snow));
 }`;
 
@@ -164,7 +164,7 @@ void main(){ vec4 S = own();
   vec3 d = normalize(iV.xyz), R = normalize(iR.xyz), up = normalize(cross(R, d));
   float turn = side*(r1*6.28 + t*11.), wide = (.05+.10*S.z) + t*mix(.5,1.9,S.z);
   vec3 p = iC.xyz + iV.xyz*(S.x/60. + .19*(1.-exp(-5.*t))) + iR.xyz*side*(1.+.7*t) + (R*cos(turn) + up*sin(turn))*wide;
-  float size = mix(.05,.13,S.w) + t*mix(.5,1.5,S.w), a = min(1.,iP.w)*mix(.10,.20,snow)*smoothstep(0.,.05,t)*exp(-2.6*t)*smoothstep(.55,.35,t);
+  float size = mix(.05,.13,S.w) + t*mix(.5,1.5,S.w), a = min(1.,iP.w)*mix(.125,.25,snow)*smoothstep(0.,.05,t)*exp(-2.6*t)*smoothstep(.55,.35,t);
   card(p, d, vec2(size*2.4,size), a, S.z*5.+S.w*3., mix(${DUST}, ${POWDER}, snow));
 }`;
 
@@ -179,7 +179,7 @@ void main(){
   vec2 k = vec2(dot(g-w*uTime, normalize(w)), dot(g, normalize(vec2(-w.y,w.x))));
   float gust = smoothstep(.40,.62, textureLod(uDetail, k*vec2(.006,.035), 2.).b);
   float rise = high ? mix(.4,4.6,aS.z) : mix(.1,.9,aS.z*aS.z);
-  float a = uGrip*(.4+.6*sun)*mix(.45,1.,snow)*(high ? mix(.03,.20,gust)*(1.+1.6*uBurst)*(1.-.55*aS.z) : mix(.02,.17,gust)*mix(1.,.5,aS.z))*smoothstep(B*.5,B*.3,d);
+  float a = uGrip*(.4+.6*sun)*mix(.45,1.,snow)*(high ? mix(.03,.23,gust)*(1.+1.6*uBurst)*(1.-.55*aS.z) : mix(.02,.195,gust)*mix(1.,.5,aS.z))*smoothstep(B*.5,B*.3,d);
   vec3 along = high ? normalize(uCamVel+1e-4) : normalize(vec3(w.x,0.,w.y));
   vec2 size = high ? vec2(mix(1.2,2.6,aS.w), mix(.25,.7,fract(aS.w*5.))) : vec2(mix(2.6,5.5,aS.w), mix(.45,1.1,aS.z));
   card(vec3(g.x, y+rise, g.y), along, size, a, aS.z*5.+aS.w, mix(${DUST}, ${POWDER}, snow));
@@ -189,7 +189,7 @@ const SOFT_FS = `in vec2 vQ; in vec3 vRel, vTone; in float vA, vSeed, vSize, vUp
 uniform sampler2D uDetail, uDepth; uniform float uSunVis; uniform vec3 uCam;
 ${DEPTH}${ATMOS}
 void main(){
-  float r = dot(vQ,vQ); if (r > 1.) discard;
+  float r = dot(vQ,vQ); if (vA*1.6*(1.-r) < .003) discard;
   // torn by noise that belongs to the puff, so that many of them read as one ragged cloud
   float n = texture(uDetail, vQ*vec2(.05,.09)+vSeed*.37).b*.5 + texture(uDetail, vQ*vec2(.16,.30)+vSeed*.71).b*.32 + texture(uDetail, vQ*vec2(.5,.9)+vSeed*.13).b*.18;
   float a = vA*smoothstep(.40,.92, n + .52*(1.-r)*(1.-r) - .18*r)*1.6*(1.-r);
