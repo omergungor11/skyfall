@@ -127,6 +127,14 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
   // what a person can fly into besides the ground: where the body was a tick ago
   const solid = input ? solids : undefined;
   let struck: Struck | null = null;
+  /** height of the ground under the pilot: where a wall is drawn as carved rock, of that rock */
+  const under = (): number => {
+    const h = ground(p[0], p[2]);
+    const w = solid?.walls;
+    if (!w?.carved(p[0], p[2])) return h;
+    const f = w.floor(p[0], p[1], p[2], h + 1);
+    return Number.isNaN(f) ? Math.min(h, p[1] - 60) : f;
+  };
   let body: ReturnType<typeof bodyAt> | null = null;
   let spare: ReturnType<typeof bodyAt> | undefined;
   // hands take a moment
@@ -165,7 +173,7 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
       pitch += (clamp(input.pitch, -1, 1) - pitch) * damp(14, DT);
     }
     const was = p;
-    const agl = p[1] - ground(p[0], p[2]);
+    const agl = p[1] - under();
     const wind = windAt(p, t, agl);
     const air = sub(v, wind);
     const V = Math.max(0.01, len(air));
@@ -278,7 +286,7 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
         hang = norm(add(scale(heading, Math.cos(theta)), [0, Math.sin(theta), 0]));
         go(Phase.Deploy);
       }
-      if (input && p[1] - ground(p[0], p[2]) < 0.45 && t > ev.exit + 0.4) outcome = "rock";
+      if (input && p[1] - under() < 0.45 && t > ev.exit + 0.4) outcome = "rock";
     } else if (phase === Phase.Deploy || phase === Phase.Canopy) {
       tuck -= tuck * damp(5, DT);
       flare -= flare * damp(5, DT);
@@ -416,7 +424,7 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
     const [x, y, z] = axes();
     return {
       t, phase, p: [...p], v: [...v], q: quatFromBasis(x, y, z), inflate, chute, brake,
-      canopyUp: [...canopyUp], g, alpha, bank, agl: p[1] - ground(p[0], p[2]), tuck, flare,
+      canopyUp: [...canopyUp], g, alpha, bank, agl: p[1] - under(), tuck, flare,
     };
   }
 

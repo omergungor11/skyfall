@@ -18,6 +18,7 @@ import { parseShapes, placeApart } from "./scene/crags";
 import type { Crag } from "./scene/crags";
 import { heightAt, SEA } from "./world/terrain";
 import type { Terrain } from "./world/terrain";
+import { Walls } from "./play/walls";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -50,7 +51,7 @@ const start = async () => {
   const [cliffs, crags] = await walls;
   r.land.addCliffs(cliffs);
   r.crags.stand(crags);
-  const player = new Player(terrain, r.crags.boxes, r.solids());
+  const player = new Player(terrain, r.crags.boxes, r.solids(new Walls(lay, cliffs)));
   player.near.off = q.has("plain"); // for before-and-after pictures by script
   const floor = heightAt(terrain, 450, -308);
 

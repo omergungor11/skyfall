@@ -8,8 +8,8 @@ import type { Vec3 } from "../math/vec";
 // Cliffs as solid rock instead of heights. Where the ground is steep near the flight, the heights are read as a volume:
 // a point is rock or air. The volume is smoothed, which takes out the one-metre columns a map makes of a wall; then
 // beds and blocks are set back into it, each by its own amount, which gives ledges, corners and overhangs. Its surface
-// is drawn in place of the grid (scene/cliffs.ts). Physics never sees it: heightAt stays as measured, and rock is only
-// ever taken away from it, bar a few decimetres.
+// is drawn in place of the grid (scene/cliffs.ts), and a player collides with those very triangles (play/walls.ts). The
+// film's flight never sees it: heightAt stays as measured, and rock is only ever taken away from it, bar a few decimetres.
 
 const [W, D] = [STRIP.w, STRIP.d];
 /** Metres from the flight line where the fine surface has given way to the coarse one for good. */
@@ -345,6 +345,13 @@ export const carve = (l: Lay) => {
     return read(j * W + i, u, v, y, (h[q]! * (1 - fx) + h[q + 1]! * fx) * (1 - fz) + (h[q + W]! * (1 - fx) + h[q + W + 1]! * fx) * fz - y, -1);
   };
   return { any, at: (i: number, j: number, y: number, column: number) => read(j * W + i, i, j, y, h[j * W + i]! - y, column) };
+};
+
+/** Is a spot on the map drawn as carved rock, and not as the grid? */
+export const carvedIn = (l: Lay) => (x: number, z: number): boolean => {
+  const i = Math.floor(x - STRIP.x);
+  const j = Math.floor(z - STRIP.z);
+  return i >= 0 && j >= 0 && i < W && j < D && l.mask[j * W + i]! > 127;
 };
 
 /** One chunk as the GPU takes it. */

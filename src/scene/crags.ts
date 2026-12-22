@@ -5,7 +5,7 @@ import { CLOUDSHADE, LIMESTONE } from "./land";
 import { Director, sampleFlight } from "../film/director";
 import { heightAt, normalAt, STRIP } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
-import { bedOf, carve, survey } from "../world/cliff";
+import { bedOf, carve, carvedIn, survey } from "../world/cliff";
 import type { Lay } from "../world/cliff";
 import type { Flight } from "../physics/flight";
 import { fbm, rng } from "../math/noise";
@@ -203,11 +203,7 @@ type Rock = (x: number, y: number, z: number) => boolean;
 const standing = (t: Terrain, lay: Lay): { rock: Rock; carved: (x: number, z: number) => boolean } => {
   const h = drawn(t);
   const volume = carve(lay).any;
-  const carved = (x: number, z: number) => {
-    const i = Math.floor(x - STRIP.x);
-    const j = Math.floor(z - STRIP.z);
-    return i >= 0 && j >= 0 && i < STRIP.w && j < STRIP.d && lay.mask[j * STRIP.w + i]! > 127;
-  };
+  const carved = carvedIn(lay);
   return { carved, rock: (x, y, z) => (carved(x, z) ? volume(x, y, z) > 0 : y <= h(x, z)) };
 };
 

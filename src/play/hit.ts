@@ -1,4 +1,4 @@
-// What looks solid is solid: scanned crags, boulders and tree trunks. The ground itself stays with heightAt.
+// What looks solid is solid: scanned crags, boulders, tree trunks and carved walls. The rest of the ground stays with heightAt.
 // The body is a flat cross of balls; each is followed from one physics tick to the next, so nothing is flown through.
 
 import { bounds, drawnPoint } from "../scene/crags";
@@ -7,6 +7,7 @@ import { boulder, placeStone, SHAPES, SOLID } from "../scene/stones";
 import type { Stone } from "../scene/stones";
 import { len, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
+import type { Walls } from "./walls";
 
 /** Balls that stand for the body: right, back, head (body axes, metres) and radius. A touch smaller than what is drawn. */
 export const BODY: readonly (readonly [number, number, number, number])[] = [
@@ -17,6 +18,7 @@ export const BODY: readonly (readonly [number, number, number, number])[] = [
   [0.52, 0, 0.18, 0.14], [-0.52, 0, 0.18, 0.14], // wings at the elbows
   [0.3, 0, -0.62, 0.14], [-0.3, 0, -0.62, 0.14], // wing between the legs
 ];
+const RADII = BODY.map((b) => b[3]);
 /** and a radius round the middle that holds them all */
 const REACH = 0.95;
 
@@ -34,10 +36,12 @@ export type Struck = "rock" | "tree";
 export interface Obstacles {
   /** What the body met moving from one set of ball places to the next, or null. */
   touch(from: Float64Array, to: Float64Array): Struck | null;
+  /** the walls that are drawn carved: there heightAt is not what is seen */
+  readonly walls?: Walls;
 }
 
 /** Floats a triangle: three corners, the middle of a ball round them and its radius. */
-const T = 13;
+export const T = 13;
 /** Triangles that lie together, under one ball, so that most are never looked at. */
 const BUNCH = 20;
 interface Solid {
@@ -77,8 +81,10 @@ const pack = (corners: Vec3[]) => {
   return { t, balls };
 };
 
+/** From the triangle's nearest point to p, after a call of `near`. */
+export const NEAREST = new Float64Array(3);
 /** Squared distance from p to the triangle at t[o]. */
-const near = (t: Float32Array, o: number, px: number, py: number, pz: number): number => {
+export const near = (t: Float32Array, o: number, px: number, py: number, pz: number): number => {
   const ax = t[o]!, ay = t[o + 1]!, az = t[o + 2]!;
   const abx = t[o + 3]! - ax, aby = t[o + 4]! - ay, abz = t[o + 5]! - az;
   const acx = t[o + 6]! - ax, acy = t[o + 7]! - ay, acz = t[o + 8]! - az;
@@ -97,11 +103,14 @@ const near = (t: Float32Array, o: number, px: number, py: number, pz: number): n
     else (v = vb / (va + vb + vc)), (w = vc / (va + vb + vc));
   }
   const x = apx - abx * v - acx * w, y = apy - aby * v - acy * w, z = apz - abz * v - acz * w;
+  NEAREST[0] = x;
+  NEAREST[1] = y;
+  NEAREST[2] = z;
   return x * x + y * y + z * z;
 };
 
 /** Does the way from p to q pass through the triangle at t[o]? */
-const crosses = (t: Float32Array, o: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number): boolean => {
+export const crosses = (t: Float32Array, o: number, px: number, py: number, pz: number, qx: number, qy: number, qz: number): boolean => {
   const dx = qx - px, dy = qy - py, dz = qz - pz;
   const ax = t[o]!, ay = t[o + 1]!, az = t[o + 2]!;
   const ex = t[o + 3]! - ax, ey = t[o + 4]! - ay, ez = t[o + 5]! - az;
@@ -122,8 +131,10 @@ const crosses = (t: Float32Array, o: number, px: number, py: number, pz: number,
 export class Solids implements Obstacles {
   private solids = new Map<number, Solid[]>();
   private posts = new Map<number, Post[]>();
+  readonly walls?: Walls;
 
-  constructor(of: { crags?: readonly { k: Crag; s: Shape }[]; stones?: readonly Stone[]; trunks?: readonly Trunk[] }) {
+  constructor(of: { walls?: Walls; crags?: readonly { k: Crag; s: Shape }[]; stones?: readonly Stone[]; trunks?: readonly Trunk[] }) {
+    this.walls = of.walls;
     const unit = SHAPES.map((s) => boulder(s, 2));
     for (const { k, s } of of.crags ?? []) {
       // the middle level of detail: within a few centimetres of the finest, a quarter of its triangles
@@ -162,6 +173,7 @@ export class Solids implements Obstacles {
     const x = to[3]!, y = to[4]!, z = to[5]!;
     const step = Math.hypot(x - from[3]!, y - from[4]!, z - from[5]!);
     const all = REACH + step + 0.35;
+    if (this.walls?.touch(from, to, RADII, all)) return "rock";
     const i = Math.floor(x / CELL), j = Math.floor(z / CELL);
     for (const s of this.solids.get(key(i, j)) ?? []) {
       const dx = x - s.mid[0], dy = y - s.mid[1], dz = z - s.mid[2];
