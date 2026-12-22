@@ -211,41 +211,68 @@ const discShape = (): Float32Array => {
 // ----------------------------------------------------------- shaders ---
 /**
  * Where an instance stands: on the ground as it is drawn, with the colour and snow the terrain shader would give that spot.
+ * The same for every corner of it, so it is worked out once an instance, by transform feedback, and only when it shows.
  * The push inwards repeats TERRAIN_VS in land.ts, and the snow rule follows TERRAIN_FS: change them together.
  */
-const SEAT = `uniform vec3 uCam, uExit; uniform mat4 uVP; uniform float uTime; uniform sampler2D uDetail, uRock, uPhotoS;
+const SEAT_VS = `layout(location=1) in vec4 iP; layout(location=2) in vec2 iR; uniform float uRange;
+uniform vec3 uCam, uExit; uniform mat4 uVP; uniform float uTime; uniform sampler2D uDetail, uRock, uPhoto, uPhotoS, uPhotoF;
 ${DEPTH}${HEIGHT}
-struct Seat { vec3 p; vec3 n; vec3 ground; float snow; float sun; float ao; float green; };
-Seat seat(vec3 at){
-  Seat s; surface(at.xz, s.n, s.sun, s.ao);
-  s.p = at;
+out vec4 oP, oN, oC; out vec2 oM;
+vec3 pic(vec2 p, float blur){
+  vec3 c = textureLod(uPhoto, p/SZ+.5, blur).rgb; float s = inStrip(p), k = farMix(p);
+  if (s > 0.) c = mix(c, textureLod(uPhotoS, (p-ST.xy)/ST.zw, blur+1.).rgb, s);
+  if (k > 0.) c = mix(c, textureLod(uPhotoF, p/FS+.5, max(0.,blur-4.)).rgb*1.15, k);
+  return vec3(min(c.r,c.g*1.07), c.g, min(c.b,c.g*.93));
+}
+const vec3 LUM = vec3(.3,.55,.15);
+void main(){
+  vec3 at = iP.xyz; float dist = distance(at,uCam);
+  vec4 clip = uVP*vec4(at-uCam,1.);
+  gl_Position = vec4(2.);
+  /* most of what is laid out lies outside the picture or past its range */
+  if (dist*(1.+.4*fract(iR.y*7.)) >= uRange || clip.w < -3. || abs(clip.x) > clip.w*1.1+4. || abs(clip.y) > clip.w*1.1+4.) { oP = oN = oC = vec4(0.); oM = vec2(0.); return; }
+  vec3 N; float sun, ao; surface(at.xz, N, sun, ao);
+  vec3 P = at;
   float far = max(abs(at.x-uCam.x), abs(at.z-uCam.z));
   if (far < 420.) {
-    float rock = smoothstep(.86,.62,s.n.y), lod = log2(max(3.2, far/14.)*27.);
-    vec3 b = pow(abs(s.n), vec3(4.)); b /= b.x+b.y+b.z;
+    float rock = smoothstep(.86,.62,N.y), lod = log2(max(3.2, far/14.)*27.);
+    vec3 b = pow(abs(N), vec3(4.)); b /= b.x+b.y+b.z;
     float d = textureLod(uRock,at.zy/41.,lod).b*b.x + textureLod(uRock,at.xz/41.,lod).b*b.y + textureLod(uRock,at.xy/41.,lod).b*b.z;
     float amp = smoothstep(420.,150.,far)*smoothstep(5.,22.,distance(at.xz,uExit.xz));
-    s.p -= s.n*amp*(rock*min(2., max(0.,.74-d)*4.) + (1.-rock)*max(0.,.6-d)*.3);
+    P -= N*amp*(rock*min(2., max(0.,.74-d)*4.) + (1.-rock)*max(0.,.6-d)*.3);
   }
-  vec2 uv = (at.xz-ST.xy)/ST.zw;
-  vec3 c = textureLod(uPhotoS, uv, 1.).rgb, soft = textureLod(uPhotoS, uv, 6.).rgb;
-  float lum = dot(c,vec3(.3,.55,.15)), gray = dot(soft,vec3(.3,.55,.15));
-  s.ground = c;
-  s.green = smoothstep(-.02,.12, (c.g-max(c.r,c.b)*.96)/max(.03,lum));
+  /* the ground over a few metres, and over ten */
+  float strip = inStrip(at.xz);
+  vec2 f = textureLod(uBake, at.xz/SZ+.5, .6).xy, g = textureLod(uBake, at.xz/SZ+.5, 1.5).xy;
+  if (strip > 0.) { f = mix(f, textureLod(uStripBake, (at.xz-ST.xy)/ST.zw, 1.8).xy, strip); g = mix(g, textureLod(uStripBake, (at.xz-ST.xy)/ST.zw, 3.4).xy, strip); }
+  float Fy = sqrt(max(.01,1.-dot(f,f))), smooth_ = sqrt(max(.01,1.-dot(g,g)));
+  vec3 flat_ = pic(at.xz, 1.), soft = pic(at.xz, 5.), field = dist < 900. ? pic(at.xz, 3.2*smoothstep(900.,250.,dist)) : flat_;
+  float lum = dot(flat_,LUM), gray = dot(soft,LUM), fl = dot(field,LUM), steep = smoothstep(.80,.60,Fy);
+  float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
+  float forest = green*smoothstep(.085,.045,lum);
+  float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep)*smoothstep(150.,450.,at.y);
   float n0 = textureLod(uDetail,at.xz/310.,0.).b, n1 = textureLod(uDetail,at.xz/47.,0.).b, n2 = textureLod(uDetail,at.xz/7.3,0.).b;
-  float alt = at.y + 260.*(n0-.5) + 70.*(n1-.5), line = smoothstep(1050.,2050.,alt), lit = clamp(lum/max(.03,gray)-1., -.7, .7);
-  float hold = s.n.y - .06*dot(s.n.xz, vec2(.944,-.330)) - .34*abs(lit) + .10*lit + .30*(n1-.5) + .22*(n2-.5) + .05;
-  float edge = mix(1.04,.70,line);
-  s.snow = smoothstep(edge-.05, edge+.07, hold)*smoothstep(0.,.12,line);
-  float white = smoothstep(.38,.60,lum)*smoothstep(.35,.12,(max(c.r,c.b)-min(c.r,c.b))/max(.05,lum))*smoothstep(150.,450.,at.y);
-  s.snow = max(s.snow, white);
-  return s;
-}
-/* most of what is laid out lies outside the picture or past its range: leave before the costly part */
-bool unseen(vec3 at, float range){
-  vec4 c = uVP*vec4(at-uCam,1.);
-  return distance(at,uCam) > range || c.w < -3. || abs(c.x) > c.w*1.1+4. || abs(c.y) > c.w*1.1+4.;
-}
+  float line = smoothstep(1050., 2050., at.y + 260.*(n0-.5) + 70.*(n1-.5));
+  float lit = clamp(fl/max(.03,gray)-1., -.7, .7), lean = dot(N.xz, vec2(.944,-.330));
+  float apart = smoothstep(.47,.61, n0*.55+n1*.45), bare = max(steep, (1.-green)*.75);
+  float slab = textureLod(uRock, vec2(at.x*.79-at.z*.61, at.x*.61+at.z*.79)/71., 1.).b;
+  slab = mix(slab, slab*.55+textureLod(uRock, at.xz/23., 1.).b*.45, smoothstep(700.,250.,dist));
+  float hold = mix(Fy, smooth_, .65) - .06*lean - .16*abs(lit) + .12*lit + .22*(n1-.5) + .16*(n0-.5) + .05*(n2-.5);
+  hold += .3*smoothstep(3.,.6,uExit.y-at.y)*smoothstep(40.,12.,distance(at,uExit))*smoothstep(.55,.80,Fy);
+  float deep = (hold - mix(1.04,.67,line))*6. - (slab-.42)*mix(.5,4.,apart)*bare*smoothstep(.95,.78,smooth_);
+  deep = mix(deep - 1.2*forest, 1., white);
+  float snow = max(smoothstep(-.05,.08,deep)*smoothstep(0.,.12,line), white);
+  oP = vec4(P, 1.); oN = vec4(N, snow); oC = vec4(flat_, sun);
+  oM = vec2(ao, smoothstep(-.02,.12, (flat_.g-max(flat_.r,flat_.b)*.96)/max(.03,lum)));
+}`;
+/** floats a seat takes: oP, oN, oC, oM */
+const SEATED = 14;
+/** what the drawing shaders read it back with */
+const SEAT = `layout(location=3) in vec4 sP; layout(location=4) in vec4 sN; layout(location=5) in vec4 sC; layout(location=6) in vec2 sM;
+uniform vec3 uCam; uniform mat4 uVP; uniform float uTime; uniform sampler2D uDetail;
+${DEPTH}
+struct Seat { vec3 p; vec3 n; vec3 ground; float snow; float sun; float ao; float green; };
+Seat seated(){ return Seat(sP.xyz, sN.xyz, sC.rgb, sN.w, sC.w, sM.x, sM.y); }
 /* grows out of the ground as the camera comes, each at its own distance */
 float grown(vec3 at, float range, float draw_){ return smoothstep(range, range*.68, distance(at,uCam)*(1.+.4*draw_)); }
 mat2 spin(float a){ return mat2(cos(a),sin(a),-sin(a),cos(a)); }
@@ -269,8 +296,8 @@ void shade(vec3 alb, vec3 n, float ao, float soft, float back){
 
 const STONE_VS = (range: number) => `${HEAD}${SEAT}
 void main(){
-  if (unseen(iP.xyz, ${range.toFixed(1)})) { gl_Position = vec4(2.); return; }
-  Seat s = seat(iP.xyz); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.)) ;
+  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
+  Seat s = seated(); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.)) ;
   vec3 p = aP.xyz; p.xy = spin((iR.y-.5)*.7)*p.xy; p.xz = spin(iR.x*6.28)*p.xz;
   p.y *= .85 + .7*fract(iR.x*13.);
   float sunk = .14 + .24*fract(iR.y*11.);
@@ -305,8 +332,8 @@ void main(){
 
 const TUFT_VS = `${HEAD}${SEAT}
 void main(){
-  if (unseen(iP.xyz, ${SPEC.tuft.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
-  Seat s = seat(iP.xyz);
+  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
+  Seat s = seated();
   /* under deep snow only a few stalks get through */
   float thick = smoothstep(.65,1.,s.snow);
   float k = grown(iP.xyz, ${SPEC.tuft.range.toFixed(1)}, fract(iR.y*7.))*step(.62*thick, iR.x)*smoothstep(.68,.82,s.n.y)*smoothstep(360.,460.,iP.y);
@@ -334,8 +361,8 @@ void main(){
 
 const SHRUB_VS = `${HEAD}${SEAT}
 void main(){
-  if (unseen(iP.xyz, ${SPEC.shrub.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
-  Seat s = seat(iP.xyz);
+  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
+  Seat s = seated();
   float k = grown(iP.xyz, ${SPEC.shrub.range.toFixed(1)}, fract(iR.y*7.))*(1.-.6*smoothstep(.6,.95,s.snow))*step(iR.x, .35 + .65*max(s.green, 1.-s.snow))*smoothstep(.68,.8,s.n.y);
   if (k <= 0.) { gl_Position = vec4(2.); return; }
   vec3 p = aP.xyz; p.xz = spin(iR.x*40.)*p.xz; p.xz *= vec2(1.+.6*fract(iR.y*3.), .9); p *= iP.w*k;
@@ -359,8 +386,8 @@ void main(){
 
 const DRIFT_VS = `${HEAD}${SEAT}
 void main(){
-  if (unseen(iP.xyz, ${SPEC.drift.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
-  Seat s = seat(iP.xyz);
+  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
+  Seat s = seated();
   float k = grown(iP.xyz, ${SPEC.drift.range.toFixed(1)}, fract(iR.y*7.))*smoothstep(.55,.85,s.snow);
   if (k <= 0.) { gl_Position = vec4(2.); return; }
   /* all lie the way the wind blows, give or take */
@@ -391,8 +418,8 @@ out float vK;
 ${SEAT}
 const vec3 SUN_ = vec3(.317,.375,-.871);
 void main(){
-  if (unseen(iP.xyz, ${range.toFixed(1)})) { gl_Position = vec4(2.); return; }
-  Seat s = seat(iP.xyz); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.));
+  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
+  Seat s = seated(); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.));
   float r = iP.w*${wide.toFixed(2)}*k;
   /* stretched away from the sun, as long as the thing is tall */
   vec2 away = -normalize(SUN_.xz); float reach = iP.w*${tall.toFixed(2)}*k;
@@ -406,28 +433,54 @@ const SHADE_FS = `in float vK; out vec4 o; void main(){ float k = min(1., vK*1.7
 
 // ----------------------------------------------------------- drawing ---
 interface Tile { data: Float32Array; lo: number; hi: number }
-interface Batch { kind: Kind; prog: Program; mesh: Mesh; buffer: WebGLBuffer; from: number; to: number; list: Float32Array; n: number; shade?: { prog: Program; mesh: Mesh } }
+/** A list of instances and what the seat pass makes of it. */
+interface Seats { buffer: WebGLBuffer; out: WebGLBuffer; from: WebGLVertexArrayObject; range: number; list: Float32Array; n: number }
+interface Batch extends Seats { kind: Kind; prog: Program; mesh: Mesh; near: number; to: number; shade?: { prog: Program; mesh: Mesh } }
 
 export class Scree {
   private tiles = new Map<number, Tile>();
   private batches: Batch[];
   private clear: (x: number, y: number, z: number) => boolean;
   /** the boulders' own shadows are cast here: where each meets the ground, its size and draws */
-  private cast: { list: Float32Array; x: Float32Array; prog: Program; mesh: Mesh; buffer: WebGLBuffer; n: number };
+  private cast: Seats & { x: Float32Array; prog: Program; mesh: Mesh };
+  private sit: Program;
   constructor(private gl: GL, private terrain: Terrain, private flight: Flight, stones: readonly Stone[]) {
     this.clear = keepOut(terrain, flight);
     const program = (name: string, vs: string, fs: string) => createProgram(gl, name, vs, fs);
     const disc = discShape();
-    const batch = (kind: Kind, shape: Float32Array, prog: Program, room: number, from = 0, to = Infinity, shade?: Program): Batch => {
-      const buffer = gl.createBuffer();
+    this.sit = createProgram(gl, "seat", SEAT_VS, "void main(){}", ["oP", "oN", "oC", "oM"]);
+    const seats = (room: number, range: number): Seats => {
       const list = new Float32Array(room * FLOATS);
+      const buffer = gl.createBuffer();
+      const out = gl.createBuffer();
+      const from = gl.createVertexArray();
+      gl.bindVertexArray(from);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, list.byteLength, gl.DYNAMIC_DRAW);
-      const make = (data: Float32Array) => {
-        const m = createMesh(gl, [4], data, undefined, { buffer, layout: [4, 2] });
-        return m;
-      };
-      return { kind, prog, mesh: make(shape), buffer, from, to, list, n: 0, ...(shade && { shade: { prog: shade, mesh: make(disc) } }) };
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, FLOATS * 4, 0);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOATS * 4, 16);
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, out);
+      gl.bufferData(gl.ARRAY_BUFFER, room * SEATED * 4, gl.DYNAMIC_COPY);
+      return { buffer, out, from, range, list, n: 0 };
+    };
+    const mesh = (to: Seats, shape: Float32Array): Mesh => {
+      const m = createMesh(gl, [4], shape, undefined, { buffer: to.buffer, layout: [4, 2] });
+      gl.bindVertexArray(m.vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, to.out);
+      [4, 4, 4, 2].forEach((size, i) => {
+        gl.enableVertexAttribArray(3 + i);
+        gl.vertexAttribPointer(3 + i, size, gl.FLOAT, false, SEATED * 4, i * 16);
+        gl.vertexAttribDivisor(3 + i, 1);
+      });
+      gl.bindVertexArray(null);
+      return m;
+    };
+    const batch = (kind: Kind, shape: Float32Array, prog: Program, room: number, near = 0, to = Infinity, shade?: Program): Batch => {
+      const on = seats(room, SPEC[kind].range);
+      return { ...on, kind, prog, mesh: mesh(on, shape), near, to, ...(shade && { shade: { prog: shade, mesh: mesh(on, disc) } }) };
     };
     const stoneNear = program("scree", STONE_VS(SPEC.stone.range), STONE_FS);
     const stoneShade = program("screeShade", SHADE_VS(SPEC.stone.range, 1.3, 0.75), SHADE_FS);
@@ -436,12 +489,8 @@ export class Scree {
     const big = stones.filter((q) => q.size >= SOLID);
     const x = new Float32Array(big.length * FLOATS);
     big.forEach((q, i) => x.set([q.x, q.y + q.size * q.sunk, q.z, q.size, q.turn, q.tip], i * FLOATS));
-    {
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, x.byteLength, gl.DYNAMIC_DRAW);
-      this.cast = { x, list: new Float32Array(x.length), buffer, n: 0, prog: program("boulderShade", SHADE_VS(190, 1.25, 1.1), SHADE_FS), mesh: createMesh(gl, [4], disc, undefined, { buffer, layout: [4, 2] }) };
-    }
+    const on = seats(big.length, 190);
+    this.cast = { ...on, x, prog: program("boulderShade", SHADE_VS(190, 1.25, 1.1), SHADE_FS), mesh: mesh(on, disc) };
     const pebble = program("pebbles", STONE_VS(SPEC.pebble.range), STONE_FS);
     const tuft = program("tufts", TUFT_VS, TUFT_FS);
     this.batches = [
@@ -497,13 +546,32 @@ export class Scree {
           const [lo, hi] = [t.lo - cam[1] - 4, t.hi - cam[1] + 3];
           if (Math.hypot(flat, Math.max(0, lo, -hi)) > range || !see([x - 3, lo, z - 3], [x + TILE + 3, hi, z + TILE + 3])) continue;
           const d = Math.hypot(flat, Math.max(0, lo, -hi));
-          const b = into.find((b) => d >= b.from && d < b.to)!;
+          const b = into.find((b) => d >= b.near && d < b.to)!;
           const room = b.list.length - b.n * FLOATS;
           const part = t.data.length <= room ? t.data : t.data.subarray(0, room);
           b.list.set(part, b.n * FLOATS);
           b.n += part.length / FLOATS;
         }
     }
+  }
+
+  /** Sit every listed instance on the ground: one point each, nothing drawn. */
+  private seat(frame: U, maps: U) {
+    const gl = this.gl;
+    gl.enable(gl.RASTERIZER_DISCARD);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    for (const b of [...this.batches, this.cast]) {
+      if (!b.n) continue;
+      use(gl, this.sit, frame, maps, { uRange: b.range });
+      gl.bindVertexArray(b.from);
+      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, b.out);
+      gl.beginTransformFeedback(gl.POINTS);
+      gl.drawArrays(gl.POINTS, 0, b.n);
+      gl.endTransformFeedback();
+    }
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+    gl.bindVertexArray(null);
+    gl.disable(gl.RASTERIZER_DISCARD);
   }
 
   draw(frame: U, maps: U, cam: Vec3, see: Frustum) {
@@ -520,6 +588,7 @@ export class Scree {
       if (Math.abs(c.x[o]! - cam[0]) < 190 && Math.abs(c.x[o + 2]! - cam[2]) < 190) c.list.set(c.x.subarray(o, o + FLOATS), c.n++ * FLOATS);
     gl.bindBuffer(gl.ARRAY_BUFFER, c.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, c.list, 0, c.n * FLOATS);
+    this.seat(frame, maps);
     gl.disable(gl.CULL_FACE);
     // shadows first, on the bare ground: darkened, not painted over, and only where the sun reached
     gl.enable(gl.BLEND);

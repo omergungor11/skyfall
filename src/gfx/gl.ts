@@ -60,10 +60,12 @@ vec4 grad_(sampler2DArray s, vec3 p, vec2 x, vec2 y){ float k = exp2(uMip); retu
 #define textureGrad grad_
 `;
 
-export const createProgram = (gl: GL, name: string, vs: string, fs: string): Program => {
+/** `keep` names vertex outputs to be captured by transform feedback, interleaved. */
+export const createProgram = (gl: GL, name: string, vs: string, fs: string, keep?: string[]): Program => {
   const prog = gl.createProgram()!;
   gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, HEAD + vs, name + ".vert"));
   gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, HEAD + BIAS + fs, name + ".frag"));
+  if (keep) gl.transformFeedbackVaryings(prog, keep, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
     throw new Error(`link ${name}: ${gl.getProgramInfoLog(prog)}`);
