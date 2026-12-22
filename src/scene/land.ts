@@ -274,37 +274,44 @@ vec4 scan(vec3 p, vec3 w, float size, float layer){
   if (w.z > .02) { t = textureGrad(uScan,vec3(p.x,-p.y,layer),vec2(dx.x,-dx.y),vec2(dy.x,-dy.y)).rgb; t.xy = t.xy*2.-1.; s += vec4(t.x,t.y,0.,t.z*2.)*w.z; }
   return s;
 }
-// noise laid out along a wall, never across the map: along z where it faces x, along x where it faces z
-vec4 along(vec3 p, vec2 k, vec2 off, float wx){
-  vec4 a = textureGrad(uDetail, p.zy*k+off, gX.zy*k, gY.zy*k), b = textureGrad(uDetail, p.xy*k+off, gX.xy*k, gY.xy*k);
+// noise laid out along a wall, never across the map: along z where it faces x, along x where it faces z.
+// lod is that of one repeat per metre; plain lookups at a level are far cheaper than textureGrad
+vec4 along(vec3 p, vec2 k, vec2 off, float wx, float lod){
+  float l = lod + log2(max(k.x, k.y));
+  vec4 a = vec4(0.), b = vec4(0.); // most of a wall faces one way and pays for one reading
+  if (wx > 0.) a = textureLod(uDetail, p.zy*k+off, l);
+  if (wx < 1.) b = textureLod(uDetail, p.xy*k+off, l);
   return mix(b, a, wx);
 }
 // weathered limestone: grey by patch and bed, ochre seeps, pale scars where a slab came off, dark water streaks under ledges, lichen
 vec3 limestone(vec3 p, float bed, vec3 F){
-  float wx = smoothstep(.3,.7, abs(F.x)/max(1e-3, abs(F.x)+abs(F.z)));
-  vec4 a = along(p, vec2(1./170.,1./110.), vec2(.17,.53), wx), b = along(p, vec2(1./47.,1./33.), vec2(.61,.29), wx);
-  float layer = textureGrad(uDetail, vec2(bed/61., .71), vec2(gX.y/61., 0.), vec2(gY.y/61., 0.)).b;
+  float lod = .5*log2(max(1e-6, .5*(dot(gX,gX) + dot(gY,gY)))) + 9.;
+  float wx = smoothstep(.4,.6, abs(F.x)/max(1e-3, abs(F.x)+abs(F.z)));
+  vec4 a = along(p, vec2(1./170.,1./110.), vec2(.17,.53), wx, lod), b = along(p, vec2(1./47.,1./33.), vec2(.61,.29), wx, lod);
+  float layer = textureLod(uDetail, vec2(bed/61., .71), lod - 5.9).b;
   float upr = smoothstep(.74,.48,F.y); // on a slab these are contour lines
   vec3 c = mix(vec3(.150,.151,.152), vec3(.242,.233,.212), smoothstep(.36,.66, a.b*.45 + b.b*.25 + layer*.30));
-  float ochre = smoothstep(.55,.70, a.a*.12 + b.b*.38 + layer*.50)*(.35+.65*upr);
+  vec4 m = along(p, vec2(1./17.,1./12.), vec2(.4,.8), wx, lod); // the small patches: rust, scars, lichen
+  float ochre = smoothstep(.52,.67, a.a*.12 + b.b*.38 + layer*.50)*(.35+.65*upr);
   c = mix(c, vec3(.250,.178,.100), ochre*.75);
-  c = mix(c, vec3(.180,.095,.046), ochre*smoothstep(.55,.70, along(p, vec2(1./17.,1./12.), vec2(.4,.8), wx).b)*.6);
-  c = mix(c, vec3(.335,.300,.240), smoothstep(.63,.68, along(p, vec2(1./73.,1./52.), vec2(.83,.11), wx).b + .12*(b.b-.5))*.8);
+  c = mix(c, vec3(.180,.095,.046), ochre*smoothstep(.55,.70, m.b)*.6);
+  c = mix(c, vec3(.335,.300,.240), smoothstep(.63,.68, b.b*.55 + m.a*.10 + a.b*.45)*.8);
   float drop = fract(bed/23. + 1.3*a.b); // 1 just below the ledge the water comes off, gone further down
-  float run = along(p, vec2(1./23.,1./300.), vec2(.05,.37), wx).b*.65 + along(p, vec2(1./7.,1./150.), vec2(.55,.91), wx).b*.35;
-  c = mix(c, vec3(.042,.044,.047), smoothstep(.50,.60, run)*smoothstep(.0,.6,drop)*smoothstep(1.,.95,drop)*upr*.72);
-  c = mix(c, vec3(.110,.110,.082), smoothstep(.57,.72, along(p, vec2(1./10.,1./8.), vec2(.29,.66), wx).b)*smoothstep(.45,.65,a.b)*.4);
+  float run = along(p, vec2(1./19.,1./280.), vec2(.05,.37), wx, lod).b*.82 + m.b*.18;
+  c = mix(c, vec3(.042,.044,.047), smoothstep(.485,.565, run)*smoothstep(.0,.6,drop)*smoothstep(1.,.95,drop)*upr*.72);
+  c = mix(c, vec3(.110,.110,.082), smoothstep(.57,.72, 1.-m.b)*smoothstep(.45,.65,a.b)*.4);
   return c;
 }
 // the middle scale of a wall: ribs, gullies and hanging blocks taller than wide, with the shadows they throw on each other.
 // xy = slope along the wall and up, z = how far out it stands, w = in the shadow of a neighbour
 vec4 ribs(vec2 q, vec2 dx, vec2 dy, vec2 toSun){
+  float lod = .5*log2(max(1e-6, .5*(dot(dx,dx) + dot(dy,dy)))) + log2(1024./26.) + 2.;
   const vec2 k = 1./vec2(26.,47.);
   vec4 t = textureGrad(uRock, q*k, dx*k, dy*k);
   // shadows are read coarse: the sharp steps between blocks would cast shards
-  float h0 = textureGrad(uRock, q*k, dx*k*6., dy*k*6.).b;
-  float a = textureGrad(uRock, (q+toSun*1.4)*k, dx*k*6., dy*k*6.).b - h0, b = textureGrad(uRock, (q+toSun*3.6)*k, dx*k*6., dy*k*6.).b - h0;
-  return vec4(t.rg-.5, t.b, max(smoothstep(.0,.12, a-.03), smoothstep(.0,.18, b-.08)));
+  float h0 = textureLod(uRock, q*k, lod).b;
+  float a = textureLod(uRock, (q+toSun*2.4)*k, lod).b - h0;
+  return vec4(t.rg-.5, t.b, smoothstep(.0,.15, a-.05));
 }
 // fractured limestone, triplanar with flattened beds: xyz = slope in world space, h = height of the block face, c = joints
 void stone(vec3 p, float bed, vec3 w, vec2 size, out vec3 G, out float h, out float c){
@@ -357,7 +364,7 @@ void main(){
   float bed = P.y + .16*P.x - .09*P.z + 14.*(textureLod(uDetail, vec2((P.x+P.z)/520., P.y/430.), 4.).b-.5);
   // close by, a wall's colour is all rock: the photograph saw it edge on and only lends how light this side of the valley is
   if (steep > 0. && dist < 800.) {
-    float tone = clamp(dot(photo(P.xz, 6.5), vec3(.3,.55,.15))/.12, .85, 1.15);
+    float tone = clamp(gray/.12, .85, 1.15);
     wall = mix(limestone(P, bed, F)*tone, wall, smoothstep(350.,800.,dist));
   }
   float lum = dot(flat_, vec3(.3,.55,.15));
@@ -409,10 +416,10 @@ void main(){
     if (near > .03) { vec4 r3 = scan(P, w, 1.6, 1.); alb *= mix(1., clamp(r3.w,.4,1.7), .7*near*rocky); RG -= r3.xyz*.6*near*rocky; }
   }
   float cast_ = 0.;
-  float tall = steep*smoothstep(.74,.50,F.y)*smoothstep(420.,200.,dist);
+  float tall = steep*smoothstep(.74,.50,F.y)*smoothstep(280.,140.,dist);
   if (tall > 0.) {
     vec2 h = normalize(F.xz + 1e-4);
-    float wx = smoothstep(.3,.7, abs(h.x)/(abs(h.x)+abs(h.y))), facing = max(.3, dot(h, SUN.xz)/length(vec2(1.,SUN.y)));
+    float wx = smoothstep(.4,.6, abs(h.x)/(abs(h.x)+abs(h.y))), facing = max(.3, dot(h, SUN.xz)/length(vec2(1.,SUN.y)));
     vec4 a = wx > 0. ? ribs(P.zy, gX.zy, gY.zy, SUN.zy/facing) : vec4(0.), b = wx < 1. ? ribs(P.xy+17., gX.xy, gY.xy, SUN.xy/facing) : vec4(0.);
     vec3 lean_ = vec3(b.x*(1.-wx), a.y*wx + b.y*(1.-wx), a.x*wx);
     RG += lean_*.9*tall;
