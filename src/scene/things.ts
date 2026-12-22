@@ -3,6 +3,7 @@ import { createMesh, createProgram, drawMesh, texture2D, texture3D, updateMesh, 
 import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
 import { Chalets } from "./chalets";
 import { inStream } from "./water";
+import { MEADOW } from "./meadow";
 import { CLOUDSHADE, SHADOW } from "./land";
 import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
 import type { World } from "../world/load";
@@ -371,26 +372,47 @@ export class Grass {
   constructor(private gl: GL) {
     this.mesh = createMesh(gl, [2], new Float32Array([-1, 0, 1, 0, -0.6, 0.55, 1, 0, 0.6, 0.55, -0.6, 0.55, -0.6, 0.55, 0.6, 0.55, 0, 1]));
     this.prog = createProgram(gl, "grass",
-      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS; out vec3 vRel, vC, vN; out float vS;
+      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; out vec3 vRel, vC, vN; out float vS, vFar;
+${ATMOS}${CLOUDSHADE}${MEADOW}
 void main(){
   const float S = .15; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
   float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
   vec3 nn; float sun, ao; surface(w,nn,sun,ao); float h = heightAt(w,false);
-  float patchy = texture(uDetail, w/19.).b; float tall = (.07+.20*e*e+.12*smoothstep(.5,.8,patchy))*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 9., d);
-  vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; tall *= inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h)*smoothstep(.7,.9,nn.y);
-  if (tall < .01) { gl_Position = vec4(2.); return; }
-  float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .007+.0011*d;
-  float bend = aP.y*aP.y*tall*(.35+.4*b); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));
-  vec3 P = vec3(w.x,h-.02,w.y); P.xz += r*aP.x*wid + (vec2(-r.y,r.x)+wind)*bend; P.y += aP.y*tall;
-  vRel = P-uCam; vN = normalize(vec3(-r.y,1.3,r.x)); vS = sun;
-  ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55); vC = ph*.62*mix(vec3(.8,.9,.7), vec3(1.35,1.15,.8), .5*b+.5*smoothstep(.35,.7,patchy))*(.35+1.0*aP.y);
-  if (fract(a*91.) > .994) vC = mix(vC, fract(b*7.)>.5 ? vec3(.7,.6,.08) : vec3(.65,.65,.7), step(.9,aP.y));
+  Meadow m = meadowAt(w, smoothstep(.9,.97,nn.y)*smoothstep(330.,230.,h));
+  // tufts: blades stand thicker and taller in clumps
+  float clump = smoothstep(.40,.66, texture(uDetail, w/5.3).b);
+  float tall = (.06 + .17*e*e + .17*clump + .10*m.lush)*(1.-.35*m.dry);
+  tall = mix(tall, .035+.035*e, m.mown);
+  float pick = fract(a*91.+e*7.);
+  float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.012+.085*max(m.dry, clump*.4)), pick);
+  if (flower > 0.) tall = .09+.16*e;
+  if (seed > 0.) tall = .28+.24*e;
+  vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h)*smoothstep(.7,.9,nn.y);
+  tall *= grows*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 8., d);
+  if (tall < .012) { gl_Position = vec4(2.); return; }
+  float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .006+.0011*d;
+  float y = aP.y, x = aP.x*wid; bool head = gl_VertexID >= 6 && flower+seed > 0.;
+  if (flower+seed > 0.) { if (head) { x = aP.x == 0. ? 0. : sign(aP.x)*(flower > 0. ? .016+.0012*d : .007+.0009*d); y = aP.y > .9 ? 1. : flower > 0. ? .93 : .74; } else { x *= .45; y *= 1.5; } }
+  float bend = y*y*tall*(.3+.5*b)*(1.-.6*flower); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));
+  vec3 P = vec3(w.x,h-.02,w.y); P.xz += r*x + (vec2(-r.y,r.x)+wind)*bend; P.y += y*tall;
+  if (head && flower > 0.) P.xz += vec2(-r.y,r.x)*(aP.y > .9 ? .022+.0014*d : -.012);
+  vRel = P-uCam; vN = normalize(vec3(-r.y,1.3,r.x));
+  float tree = texture(uShade, w/SZ+.5).r*smoothstep(.45,.7,nn.y);
+  vS = sun*(1.-.85*tree)*cloudShade(P);
+  ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55);
+  vec3 ground = ph*.62*m.tint;
+  vC = ground*mix(vec3(.86,.95,.9), vec3(1.22,1.12,.82), b)*mix(.45+.95*aP.y, .8+.4*aP.y, m.mown);
+  if (seed > 0. && head) vC = vec3(.30,.215,.095)*(.7+.6*b);
+  if (flower > 0. && head) vC = m.bloom*(.8+.4*e);
+  // far blades fade into the colour of the ground under them
+  vFar = smoothstep(6., 19., d); if (!(head && flower > 0.)) vC = mix(vC, ground, vFar*.75);
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vC, vN; in float vS; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${SHADOW}
+      `in vec3 vRel, vC, vN; in float vS, vFar; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${SHADOW}
 void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(vRel,.002); vec3 N = normalize(vN);
-  vec3 c = vC/PI*(SUNLIGHT*sh*(.35+.6*max(0.,dot(N,SUN)) + .7*pow(max(0.,dot(-V,SUN)),3.)) + SKYLIGHT*1.5);
-  o = vec4(aerial(c,uCam.y,-V,d), .55*sh); }`);
+  float lit = mix(.35+.6*max(0.,dot(N,SUN)) + .7*pow(max(0.,dot(-V,SUN)),3.), .5, vFar);
+  vec3 c = vC/PI*(SUNLIGHT*sh*lit + SKYLIGHT*1.45);
+  o = vec4(aerial(c,uCam.y,-V,d), sunShare(vC/PI*SUNLIGHT*sh*lit, c)); }`);
   }
   draw(frame: U, maps: U, cam: Vec3, above: number) {
     if (above > 14 || cam[1] > 1300) return;

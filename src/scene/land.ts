@@ -8,6 +8,7 @@ import type { World } from "../world/load";
 import { rng } from "../math/noise";
 import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
+import { MEADOW } from "./meadow";
 
 const GRID = 128;
 const LEVELS = 11;
@@ -264,6 +265,7 @@ void main(){
 const TERRAIN_FS = `in vec3 vRel, vFace; in float vHole; out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
 uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
 vec3 gX, gY; // screen derivatives of position, taken once
+${MEADOW}
 // scanned surface, triplanar: xyz = slope in world space, w = brightness around 1
 vec4 scan(vec3 p, vec3 w, float size, float layer){
   float k = 1./size; p *= k; vec3 dx = gX*k, dy = gY*k; vec4 s = vec4(0.); vec3 t;
@@ -324,6 +326,7 @@ void main(){
   float alt = P.y + 260.*(n0.b-.5) + 70.*(n1.b-.5);
   alb = mix(alb, dot(alb,vec3(.3,.6,.1))*vec3(1.42,1.05,.52), green*(1.-forest)*smoothstep(450.,1100.,alt)*.75);
   alb = mix(alb, alb*vec3(1.15,1.25,1.0), forest);
+  alb = meadowGround(alb, P.xz, green*(1.-forest), smoothstep(.9,.97,N.y)*smoothstep(330.,230.,P.y), dist);
 
   // fresh snow: lies on ledges, thins out downhill, blown off what faces the wind
   float line = smoothstep(1050., 2050., alt);
