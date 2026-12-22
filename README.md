@@ -6,16 +6,21 @@ The mountain is real: measured heights and aerial photographs of the Swiss Alps,
 
 ![The jump](docs/edge.jpg)
 ![Down the couloir](docs/couloir.jpg)
+![Past the second cliff](docs/cliff.jpg)
 ![Under the parachute](docs/valley.jpg)
 
 ## Run it
 
+You need [Node.js](https://nodejs.org) (tested with version 22) and [pnpm](https://pnpm.io).
+
 ```bash
+git clone https://github.com/omergungor11/skyfall.git
+cd skyfall
 pnpm install
 pnpm dev
 ```
 
-Open the printed address in a desktop browser with WebGL2 and choose **Fly it yourself** or **Watch the film**. The first visit loads about 24 MB of terrain.
+Open the printed address in a desktop browser with WebGL2 and choose **Fly it yourself** or **Watch the film**. The first visit loads about 25 MB of terrain. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can.
 
 | Key | Flying | Film |
 |---|---|---|
@@ -142,6 +147,11 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - first complete film: 20 shots, 112 seconds
 - flight physics, eroded mountain, forest, clouds, smoke, parachute, synthesised sound
 - film, chase, helmet and orbit cameras
+
+**Known rough edges**
+- measured on one computer only, an Apple M5; there are no quality settings yet, and phones are not supported
+- the tops of cliffs and the lip at the exit still look angular
+- while you fly, the camera can pass through a piece of rock, and only the ground itself stops you
 
 **Next**
 - quality levels and faster loading, for weaker computers
