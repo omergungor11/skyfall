@@ -24,11 +24,11 @@ export const KINDS = ["pebble", "stone", "tuft", "shrub", "drift"] as const;
 export type Kind = (typeof KINDS)[number];
 /** Metres apart the places tried are, and metres from the camera the last of a kind is gone. */
 const SPEC: Record<Kind, { step: number; range: number }> = {
-  pebble: { step: 0.8, range: 55 },
-  stone: { step: 1.6, range: 170 },
-  tuft: { step: 0.7, range: 65 },
-  shrub: { step: 1.9, range: 190 },
-  drift: { step: 5, range: 230 },
+  pebble: { step: 0.8, range: 42 },
+  stone: { step: 1.6, range: 130 },
+  tuft: { step: 0.7, range: 48 },
+  shrub: { step: 1.9, range: 135 },
+  drift: { step: 5, range: 200 },
 };
 export const TILE = 24;
 /** x, y, z, size, two draws */
@@ -133,17 +133,16 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
 
 // ------------------------------------------------------------ shapes ---
 /** Floats a corner: position, a tint 0..1 along the thing. */
-const tuftShape = (): Float32Array => {
+const tuftShape = (blades: number): Float32Array => {
   const v: number[] = [];
   const r = rng(12);
-  const blades = 26;
   for (let i = 0; i < blades; i++) {
     const a = r() * 6.2832;
     const root = 0.11 * Math.sqrt(r());
     const [cx, cz] = [Math.cos(a), Math.sin(a)];
     const lean = 0.06 + 0.26 * r();
     const h = 0.16 + 0.2 * r();
-    const w = 0.009 + 0.005 * r();
+    const w = (0.009 + 0.005 * r()) * Math.sqrt(20 / blades);
     const p = (up: number, side: number) => {
       const out = root + lean * up * up;
       // gathered at the root, arching outwards and over
@@ -242,6 +241,11 @@ Seat seat(vec3 at){
   s.snow = max(s.snow, white);
   return s;
 }
+/* most of what is laid out lies outside the picture or past its range: leave before the costly part */
+bool unseen(vec3 at, float range){
+  vec4 c = uVP*vec4(at-uCam,1.);
+  return distance(at,uCam) > range || c.w < -3. || abs(c.x) > c.w*1.1+4. || abs(c.y) > c.w*1.1+4.;
+}
 /* grows out of the ground as the camera comes, each at its own distance */
 float grown(vec3 at, float range, float draw_){ return smoothstep(range, range*.68, distance(at,uCam)*(1.+.4*draw_)); }
 mat2 spin(float a){ return mat2(cos(a),sin(a),-sin(a),cos(a)); }
@@ -265,6 +269,7 @@ void shade(vec3 alb, vec3 n, float ao, float soft, float back){
 
 const STONE_VS = (range: number) => `${HEAD}${SEAT}
 void main(){
+  if (unseen(iP.xyz, ${range.toFixed(1)})) { gl_Position = vec4(2.); return; }
   Seat s = seat(iP.xyz); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.)) ;
   vec3 p = aP.xyz; p.xy = spin((iR.y-.5)*.7)*p.xy; p.xz = spin(iR.x*6.28)*p.xz;
   p.y *= .85 + .7*fract(iR.x*13.);
@@ -300,6 +305,7 @@ void main(){
 
 const TUFT_VS = `${HEAD}${SEAT}
 void main(){
+  if (unseen(iP.xyz, ${SPEC.tuft.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
   Seat s = seat(iP.xyz);
   /* under deep snow only a few stalks get through */
   float thick = smoothstep(.65,1.,s.snow);
@@ -328,6 +334,7 @@ void main(){
 
 const SHRUB_VS = `${HEAD}${SEAT}
 void main(){
+  if (unseen(iP.xyz, ${SPEC.shrub.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
   Seat s = seat(iP.xyz);
   float k = grown(iP.xyz, ${SPEC.shrub.range.toFixed(1)}, fract(iR.y*7.))*(1.-.6*smoothstep(.6,.95,s.snow))*step(iR.x, .35 + .65*max(s.green, 1.-s.snow))*smoothstep(.68,.8,s.n.y);
   if (k <= 0.) { gl_Position = vec4(2.); return; }
@@ -352,6 +359,7 @@ void main(){
 
 const DRIFT_VS = `${HEAD}${SEAT}
 void main(){
+  if (unseen(iP.xyz, ${SPEC.drift.range.toFixed(1)})) { gl_Position = vec4(2.); return; }
   Seat s = seat(iP.xyz);
   float k = grown(iP.xyz, ${SPEC.drift.range.toFixed(1)}, fract(iR.y*7.))*smoothstep(.55,.85,s.snow);
   if (k <= 0.) { gl_Position = vec4(2.); return; }
@@ -383,6 +391,7 @@ out float vK;
 ${SEAT}
 const vec3 SUN_ = vec3(.317,.375,-.871);
 void main(){
+  if (unseen(iP.xyz, ${range.toFixed(1)})) { gl_Position = vec4(2.); return; }
   Seat s = seat(iP.xyz); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.));
   float r = iP.w*${wide.toFixed(2)}*k;
   /* stretched away from the sun, as long as the thing is tall */
@@ -431,15 +440,21 @@ export class Scree {
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, x.byteLength, gl.DYNAMIC_DRAW);
-      this.cast = { x, list: new Float32Array(x.length), buffer, n: 0, prog: program("boulderShade", SHADE_VS(260, 1.25, 1.1), SHADE_FS), mesh: createMesh(gl, [4], disc, undefined, { buffer, layout: [4, 2] }) };
+      this.cast = { x, list: new Float32Array(x.length), buffer, n: 0, prog: program("boulderShade", SHADE_VS(190, 1.25, 1.1), SHADE_FS), mesh: createMesh(gl, [4], disc, undefined, { buffer, layout: [4, 2] }) };
     }
+    const pebble = program("pebbles", STONE_VS(SPEC.pebble.range), STONE_FS);
+    const tuft = program("tufts", TUFT_VS, TUFT_FS);
     this.batches = [
-      batch("pebble", stoneShape(5, 1), program("pebbles", STONE_VS(SPEC.pebble.range), STONE_FS), 12000),
-      batch("stone", stoneShape(23, 2), stoneNear, 5000, 0, 40, stoneShade),
-      batch("stone", stoneShape(23, 1), stoneNear, 24000, 40, Infinity, stoneShade),
-      batch("tuft", tuftShape(), program("tufts", TUFT_VS, TUFT_FS), 20000),
-      batch("shrub", shrubShape(650), shrub, 2500, 0, 30, shrubShade),
-      batch("shrub", shrubShape(64), shrub, 14000, 30, Infinity, shrubShade),
+      batch("pebble", stoneShape(5, 1), pebble, 4000, 0, 16),
+      batch("pebble", stoneShape(5, 0), pebble, 12000, 16),
+      batch("stone", stoneShape(23, 2), stoneNear, 2000, 0, 24, stoneShade),
+      batch("stone", stoneShape(23, 1), stoneNear, 6000, 24, 60, stoneShade),
+      batch("stone", stoneShape(23, 0), stoneNear, 24000, 60, Infinity),
+      batch("tuft", tuftShape(18), tuft, 8000, 0, 20),
+      batch("tuft", tuftShape(7), tuft, 20000, 20),
+      batch("shrub", shrubShape(420), shrub, 1500, 0, 22, shrubShade),
+      batch("shrub", shrubShape(56), shrub, 5000, 22, 75, shrubShade),
+      batch("shrub", shrubShape(20), shrub, 14000, 75, Infinity),
       batch("drift", driftShape(), program("drifts", DRIFT_VS, DRIFT_FS), 4000),
     ];
   }
@@ -502,7 +517,7 @@ export class Scree {
     const c = this.cast;
     c.n = 0;
     for (let o = 0; o < c.x.length; o += FLOATS)
-      if (Math.abs(c.x[o]! - cam[0]) < 260 && Math.abs(c.x[o + 2]! - cam[2]) < 260) c.list.set(c.x.subarray(o, o + FLOATS), c.n++ * FLOATS);
+      if (Math.abs(c.x[o]! - cam[0]) < 190 && Math.abs(c.x[o + 2]! - cam[2]) < 190) c.list.set(c.x.subarray(o, o + FLOATS), c.n++ * FLOATS);
     gl.bindBuffer(gl.ARRAY_BUFFER, c.buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, c.list, 0, c.n * FLOATS);
     gl.disable(gl.CULL_FACE);
