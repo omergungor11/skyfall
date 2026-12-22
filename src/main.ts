@@ -47,6 +47,7 @@ const start = async () => {
   let yaw = 2.6;
   let pitch = 0.25;
   let dist = 9;
+  let lift = 3;
   const sharp = Math.min(devicePixelRatio, 1.5);
   let scaleRes = sharp;
   const fine = r.scale; // TAA draws the scene at this share of the output, and gives that up first when frames run late
@@ -86,7 +87,7 @@ const start = async () => {
       const m = MODES[mode];
       if (m === "Chase") return director.chase(t, 6, 1.8, 0, 58);
       if (m === "Helmet" || (m === "Film" && at.shot.name === "pov")) return director.pov(t, head);
-      if (m === "Orbit") return director.orbit(t, yaw, pitch, dist);
+      if (m === "Orbit") return director.orbit(t, yaw, pitch, dist, lift);
       return at.shot.cam(t, x);
     };
     let cam = camAt(sim, at.x);
@@ -152,8 +153,8 @@ const start = async () => {
       }, !samples, samples || 1);
     },
     /** Orbit the pilot: for inspecting the model. */
-    look: (t: number, y: number, p: number, d: number) => {
-      [yaw, pitch, dist] = [y, p, d];
+    look: (t: number, y: number, p: number, d: number, up = 3) => {
+      [yaw, pitch, dist, lift] = [y, p, d, up];
       mode = 3;
       sim = t;
       draw();

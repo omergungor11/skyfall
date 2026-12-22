@@ -143,7 +143,8 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
 
     // the shoulder girdle rises with the arm
     const lift = 0.055 * smoothstep(-0.5, 0.9, up[2]);
-    const sh = add(via(chest, REST.waist, REST.shoulder[i]!), [d * -0.012 * lift * 10, 0, lift]);
+    const hang = smoothstep(-0.7, -0.95, up[2]) * idle; // and drops, a little inwards, when it just hangs
+    const sh = add(via(chest, REST.waist, REST.shoulder[i]!), [d * (-0.12 * lift - 0.024 * hang), 0, lift - 0.03 * hang]);
     const mUp = swing(REST.arm[i]!, up);
     const mFore = mul(swing(app(mUp, REST.arm[i]!), fore), mUp);
     const el = addScaled(sh, up, UPPER);
