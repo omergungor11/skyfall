@@ -290,10 +290,10 @@ void main(){
   // project along the slope of the heights themselves: the baked normal is too soft at a cliff and smears the
   // texture down it, the drawn triangles are flat and show as pyramids
   vec3 F = N;
-  if (N.y < .96 || dist < 200.) {
+  if (N.y < .95) {
     float e = mix(mix(4., 1.4, inStrip(P.xz)), 32., farMix(P.xz));
     F = normalize(vec3(heightAt(P.xz-vec2(e,0),false)-heightAt(P.xz+vec2(e,0),false), 2.*e, heightAt(P.xz-vec2(0,e),false)-heightAt(P.xz+vec2(0,e),false)));
-    F = normalize(mix(F, N, smoothstep(900.,2500.,dist)));
+    F = normalize(mix(F, N, max(smoothstep(900.,2500.,dist), smoothstep(.88,.95,N.y))));
   }
   vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.02,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
@@ -320,10 +320,10 @@ void main(){
   // relief and grain from the scans
   vec4 r0 = scan(Q, w, 58., 0.), r1 = vec4(0.,0.,0.,1.), r2 = r1, g0 = r1, g1 = r1;
   if (wide > .03) r1 = scan(P, w, 13., 0.);
-  if (mid > .03) r2 = scan(Q, w, 3.7, 1.);
+  if (mid > .03 && F.y > .6) r2 = scan(Q, w, 3.7, 1.); // on walls the fractured stone below does this job
   float bare = max(steep, (1.-green)*.75);
-  if (mid > .03) g0 = scan(P, w, 5.1, green > .5 ? 3. : 2.);
-  if (near > .03) g1 = scan(Q, w, 1.3, green > .5 ? 3. : 2.);
+  if (mid > .03 && steep < .98) g0 = scan(P, w, 5.1, green > .5 ? 3. : 2.);
+  if (near > .03 && steep < .98) g1 = scan(Q, w, 1.3, green > .5 ? 3. : 2.);
   float grain = mix(1., r0.w, .75*bare) * mix(1., r1.w, .75*bare*wide) * mix(1., r2.w, .65*bare*mid) * mix(1., g0.w, .6*(1.-steep)*mid) * mix(1., g1.w, .6*(1.-steep)*near);
   vec3 G = (r0.xyz*.55 + r1.xyz*.70*wide + r2.xyz*.6*mid)*bare + (g0.xyz*.45*mid + g1.xyz*.5*near)*(1.-steep);
   // the photograph's own contrast is relief too: dark side of every ledge
@@ -339,7 +339,7 @@ void main(){
     stone(Q, bed*1.13, w, vec2(8.3,5.4), g2_, h2, c2);
     float m2 = smoothstep(340.,90.,dist); // small blocks further out only weave a pattern
     // shelves: a lit, snow-holding top over a shadowed overhang, broken into lengths
-    float t = bed/6.4 + 1.6*n1.b + .45*(h1-.5), L = fract(t), aa = clamp(fwidth(bed)/6.4, .01, .5);
+    float t = bed/6.4 + 1.6*n1.b + .45*(h1-.5), L = fract(t), aa = clamp((abs(dot(gX, vec3(.16,1.,-.09))) + abs(dot(gY, vec3(.16,1.,-.09))))/6.4, .01, .5);
     float keep = smoothstep(.40,.58, texture(uDetail, vec2((P.x+P.z)/19., floor(t)*.137)).b)*smoothstep(.45,.2,aa)*smoothstep(.72,.48,F.y); // on gentle ground a bed is a contour line, not a shelf
     ledge = smoothstep(0.,.02+aa,L)*smoothstep(.20+aa,.08,L)*keep;
     under = smoothstep(.70,.99,L)*smoothstep(1.,.99-aa,L)*keep;
@@ -371,7 +371,7 @@ void main(){
   float edge = mix(1.04, .70, line);
   float snow = smoothstep(edge-.05, edge+.07, hold)*smoothstep(0.,.12,line);
   snow = max(snow*(1.-.6*forest), white);
-  vec4 s0 = scan(P, w, 9., 4.), s1 = near > .03 ? scan(Q, w, 1.9, 4.) : vec4(0.,0.,0.,1.);
+  vec4 s0 = snow > 0. ? scan(P, w, 9., 4.) : vec4(0.,0.,0.,1.), s1 = snow > 0. && near > .03 ? scan(Q, w, 1.9, 4.) : vec4(0.,0.,0.,1.);
   float rip = texture(uDetail, vec2(P.x*.9+P.z*.42+P.y*.7, P.z*.9-P.x*.42+P.y*.5)*vec2(.035,.16) + n2.b*.12).b; // wind crust
   vec3 sn = vec3(.60,.64,.69)*mix(.86,1.06,clamp(n1.b*.5+rip*.5,0.,1.))*mix(1.,s0.w,.35*mid);
   alb = mix(alb, sn, snow);
