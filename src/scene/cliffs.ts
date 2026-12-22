@@ -3,29 +3,17 @@ import { createProgram, use } from "../gfx/gl";
 import { DEPTH } from "../gfx/glsl";
 import { columns, STRIDE, UNIT } from "../world/cliff";
 import type { Chunk, Lay } from "../world/cliff";
+import { share } from "../world/work";
 import type { Vec3 } from "../math/vec";
 
 /** Metres over which each surface settles onto the next coarser one, which is drawn from there on. */
 const BANDS = [[55, 90], [150, 230]] as const;
 
-/** Carve every wall near the flight, off the main thread. */
-export const carveCliffs = (lay: Lay): Promise<Chunk[]> => {
-  const jobs = columns(lay);
-  const out: Chunk[][] = [];
-  let next = 0;
-  // each worker takes the next column when it is done with the last, so slow cores hold nobody up
-  const run = () =>
-    new Promise<void>((ok, no) => {
-      const w = new Worker(new URL("../world/cliff.worker.ts", import.meta.url), { type: "module" });
-      let k = -1;
-      const more = () => (next < jobs.length ? w.postMessage(jobs[(k = next++)]) : (w.terminate(), ok()));
-      w.onmessage = (e: MessageEvent<Chunk[]>) => ((out[k] = e.data), more());
-      w.onerror = (e) => no(new Error(e.message));
-      w.postMessage(lay);
-      more();
-    });
+/** Carve every wall near the flight, off the main thread. Null when that fails: then the grid stays as it is. */
+export const carveCliffs = (lay: Lay): Promise<Chunk[] | null> => {
   const n = Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 2));
-  return Promise.all(Array.from({ length: n }, run)).then(() => out.flat());
+  const make = () => new Worker(new URL("../world/cliff.worker.ts", import.meta.url), { type: "module" });
+  return share<[number, number], Chunk[]>("Carving the cliffs", n, make, lay, columns(lay)).then((c) => c && c.flat());
 };
 
 /** The carved walls, drawn with the ground's own fragment shader in place of its grid. */

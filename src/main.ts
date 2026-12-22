@@ -14,10 +14,11 @@ import { loadWorld } from "./world/load";
 import { survey } from "./world/cliff";
 import type { Chunk, Lay } from "./world/cliff";
 import { carveCliffs } from "./scene/cliffs";
-import { parseShapes, placeApart } from "./scene/crags";
+import { parseShapes, placeApart, placeCrags } from "./scene/crags";
 import type { Crag } from "./scene/crags";
 import { heightAt, SEA } from "./world/terrain";
 import type { Terrain } from "./world/terrain";
+import { ask } from "./world/work";
 import { Walls } from "./play/walls";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
@@ -26,18 +27,14 @@ const q = new URLSearchParams(location.search);
 const MODES = ["Film", "Chase", "Helmet", "Orbit"] as const;
 
 const loadBody = () =>
-  new Promise<BodyMesh>((ok, no) => {
-    const w = new Worker(new URL("./scene/body.worker.ts", import.meta.url), { type: "module" });
-    w.onmessage = (e: MessageEvent<BodyMesh>) => (ok(e.data), w.terminate());
-    w.onerror = (e) => no(new Error(e.message));
-  });
+  ask<BodyMesh>("Shaping the pilot", () => new Worker(new URL("./scene/body.worker.ts", import.meta.url), { type: "module" }), undefined, async () => (await import("./scene/body")).buildBody());
 
 const start = async () => {
   const canvas = $<HTMLCanvasElement>("view");
   const gl = createContext(canvas);
   let flight!: Flight;
   let lay!: Lay;
-  let walls!: Promise<[Chunk[], Crag[]]>;
+  let walls!: Promise<[Chunk[] | null, Crag[]]>;
   // the walls are carved and hung with rocks while the pictures are still coming in
   const ground = (t: Terrain, rocks: Uint8Array) => {
     flight = simulate(t);
@@ -50,8 +47,9 @@ const start = async () => {
   const r = new Renderer(gl, world, flight, body, lay);
   const [cliffs, crags] = await walls;
   r.land.addCliffs(cliffs);
-  r.crags.stand(crags);
-  const player = new Player(terrain, r.crags.boxes, r.solids(new Walls(lay, cliffs)));
+  // without carved walls the crags sit on the grid's, and those are what a player hits
+  r.crags.stand(cliffs ? crags : placeCrags(terrain, flight, r.crags.shapes, { ...lay, mask: new Uint8Array(lay.mask.length) }));
+  const player = new Player(terrain, r.crags.boxes, r.solids(cliffs ? new Walls(lay, cliffs) : undefined));
   player.near.off = q.has("plain"); // for before-and-after pictures by script
   const floor = heightAt(terrain, 450, -308);
 

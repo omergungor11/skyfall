@@ -216,7 +216,14 @@ export class Land {
     this.terrain = createProgram(gl, "terrain", TERRAIN_VS, TERRAIN_FS);
   }
 
-  addCliffs(chunks: Chunk[]) {
+  /** The carved walls take the grid's place where they stand; null leaves the grid whole. */
+  addCliffs(chunks: Chunk[] | null) {
+    const gl = this.gl;
+    if (!chunks) {
+      gl.deleteTexture((this.maps.uCarved as Tex).tex);
+      this.maps.uCarved = texture2D(gl, 1, 1, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, new Uint8Array(1));
+      return;
+    }
     this.cliffs = new Cliffs(this.gl, chunks, TERRAIN_FS);
   }
 

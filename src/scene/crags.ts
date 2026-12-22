@@ -7,6 +7,7 @@ import { heightAt, normalAt, STRIP } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { bedOf, carve, carvedIn, survey } from "../world/cliff";
 import type { Lay } from "../world/cliff";
+import { ask } from "../world/work";
 import type { Flight } from "../physics/flight";
 import { fbm, rng } from "../math/noise";
 import { add, addScaled, clamp, smoothstep, cross, dot, len, norm, quatRotate, scale, sub } from "../math/vec";
@@ -456,12 +457,7 @@ export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[], lay = survey(
 
 /** The same in a worker, while the pictures are still loading. */
 export const placeApart = (t: Terrain, f: Flight, shapes: Shape[], lay: Lay): Promise<Crag[]> =>
-  new Promise((ok, no) => {
-    const w = new Worker(new URL("./crags.worker.ts", import.meta.url), { type: "module" });
-    w.onmessage = (e: MessageEvent<Crag[]>) => (ok(e.data), w.terminate());
-    w.onerror = (e) => no(new Error(e.message));
-    w.postMessage([t, f, shapes, lay]);
-  });
+  ask("Placing the crags", () => new Worker(new URL("./crags.worker.ts", import.meta.url), { type: "module" }), [t, f, shapes, lay], () => placeCrags(t, f, shapes, lay));
 
 // ------------------------------------------------------------ drawing ---
 const CELL = 64;
