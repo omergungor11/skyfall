@@ -338,7 +338,7 @@ void main(){
   vec3 drawn = normalize(cross(gX, gY)); if (drawn.y < 0.) drawn = -drawn;
   // Only the steepness is taken from the triangle: which way the wall faces, and its light, stay smooth, or every facet shows
   vec3 lit_ = F;
-  float upright = mix(F.y, drawn.y, smoothstep(.72,.45,drawn.y)*smoothstep(.05,.30,F.y-drawn.y)*smoothstep(1400.,700.,dist));
+  float upright = mix(F.y, drawn.y, smoothstep(.72,.45,drawn.y)*smoothstep(.05,.30,F.y-drawn.y)*smoothstep(600.,300.,dist)); // further off, the photograph's snow and gullies say more than one facet
   F = vec3(normalize(F.xz + drawn.xz*.15 + 1e-4)*sqrt(max(0.,1.-upright*upright)), upright).xzy;
   vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.1,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
@@ -356,9 +356,9 @@ void main(){
   // beds bend slowly, and along the wall itself: noise laid out on the map would smear down a cliff into zigzags
   float bed = P.y + .16*P.x - .09*P.z + 14.*(textureLod(uDetail, vec2((P.x+P.z)/520., P.y/430.), 4.).b-.5);
   // close by, a wall's colour is all rock: the photograph saw it edge on and only lends how light this side of the valley is
-  if (steep > 0. && dist < 1800.) {
+  if (steep > 0. && dist < 800.) {
     float tone = clamp(dot(photo(P.xz, 6.5), vec3(.3,.55,.15))/.12, .85, 1.15);
-    wall = mix(limestone(P, bed, F)*tone, wall, smoothstep(800.,1800.,dist));
+    wall = mix(limestone(P, bed, F)*tone, wall, smoothstep(350.,800.,dist));
   }
   float lum = dot(flat_, vec3(.3,.55,.15));
   // shadows the camera caught are not paint: lift them towards the colour around
@@ -453,7 +453,7 @@ void main(){
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
   float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
   sun *= 1.-.85*shade*smoothstep(.45,.7,n.y); ao *= 1.-.35*shade;
-  sun *= cloudShade(P)*(1.-.6*cast_*(1.-snow));
+  sun *= cloudShade(P)*(1.-.45*cast_*(1.-snow));
   ao *= mix(1., clamp(.55+.45*r1.w,.5,1.05), bare*wide*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
