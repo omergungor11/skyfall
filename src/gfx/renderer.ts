@@ -14,12 +14,14 @@ import { Crags } from "../scene/crags";
 import { Water } from "../scene/water";
 import { Hero } from "../scene/hero";
 import { Puff } from "../scene/puff";
+import { Spray } from "../scene/spray";
+import type { Touch } from "../play/near";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
 import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
-import { add, clamp, cross, dot, invert4, len, lookAt, mul4, norm, ortho, perspective, scale, smoothstep, sub } from "../math/vec";
+import { add, clamp, cross, dot, invert4, len, lookAt, mix, mul4, norm, ortho, perspective, scale, smoothstep, sub } from "../math/vec";
 import type { Mat4, Vec3 } from "../math/vec";
 
 export interface Camera {
@@ -45,6 +47,8 @@ export interface FrameState {
   grainSeed: number;
   /** changes whenever the picture jumps (another shot, view or flight): history from before is worthless */
   cut?: string;
+  /** a player's flight close to the mountain: how close (0..1), and where the suit's air has touched it lately */
+  near?: { grip: number; touches: readonly Touch[] };
 }
 
 const BLOOM = 6;
@@ -68,13 +72,14 @@ export class Renderer {
   private hero: Hero;
   private trees: Trees;
   private rocks: Rocks;
-  private crags: Crags;
+  readonly crags: Crags;
   private chalets: Chalets;
   private water: Water;
   private grass: Grass;
   private smoke: Smoke;
   private flecks: Flecks;
   private puff: Puff;
+  private spray: Spray;
   private volume: Tex;
   private shadow: Target;
   private p: Record<string, Program>;
@@ -126,6 +131,7 @@ export class Renderer {
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
     this.puff = new Puff(gl);
+    this.spray = new Spray(gl);
     this.volume = cloudVolume(gl);
     this.shadow = createTarget(gl, 2048, 2048, null, "shadow");
     const mk = (n: string, fs: string) => createProgram(gl, n, FULLSCREEN, fs);
@@ -251,11 +257,12 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const focus = add(heroRel, scale(f.sample.canopyUp, f.sample.chute > 0 ? 3.2 : 0));
     const size = f.sample.chute > 0 || f.sample.phase >= 3 ? 24 : 5;
     const shadowM = mul4(ortho(size, size, 0.1, 160), lookAt(add(focus, scale(SUN, 40)), focus, [0, 1, 0]));
+    const grip = f.near?.grip ?? 0;
     const frame: Record<string, UniformValue> = {
       uCam: cam, uVP: vp, uTime: f.time, uHero: heroRel, uFocus: f.sample.p, uShadowM: shadowM, uShadow: this.shadow.depth!,
       uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uDetail: this.land.maps.uDetail!, uRes: [iw, ih],
-      uCamVel: scale(sub(cam, f.prevCam.eye), 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
-      uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06, uMip: Math.log2(iw / w),
+      uCamVel: scale(sub(cam, f.prevCam.eye), f.near ? 60 / Math.sqrt(150 * Math.max(1e-4, f.time - f.prevSample.t)) : 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
+      uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06 + 0.7 * grip, uNear: grip, uMip: Math.log2(iw / w),
       uThin: taa ? 1 : 0,
     };
 
@@ -283,7 +290,9 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     fullscreen(gl);
     this.smoke.update(this.flight, f.time, cam);
     this.smoke.draw(frame, this.land.maps);
-    this.flecks.draw(frame);
+    this.flecks.draw(frame, grip);
+    this.spray.update(f.near?.touches ?? []);
+    this.spray.draw(frame);
     this.puff.draw(frame, this.flight, f.time);
 
     if (this.msaa !== this.scene) {
@@ -308,6 +317,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     bind(gl, this.cloud);
     use(gl, this.p.clouds!, frame, this.land.maps, src, { uVol: this.volume, uMip: 0, uSeed: dither });
     fullscreen(gl);
+    this.spray.drawSoft(frame, this.land.maps, src, grip);
 
     const zoom = 1 / Math.tan((f.cam.fov * Math.PI) / 360);
     bind(gl, this.ao);
@@ -341,7 +351,8 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
 
     bind(gl, this.post);
     use(gl, this.p.comp!, frame, src, {
-      uScene: seen, uJit: jit, uRes: [w, h], uMip: 0, uPrev: prev, uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
+      uScene: seen, uJit: jit, uRes: [w, h], uMip: 0, uPrev: prev, // low over the ground a short streak keeps rock and snow apart; a dive may smear them
+      uStreak: mix(0.045, mix(0.026, 0.038, smoothstep(56, 80, len(f.sample.v))), grip), uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
       uFocusD: len(heroRel), uBlur: (f.cam.blur ?? 0) * zoom, uHeroR: f.sample.phase >= 3 ? 11 : 1.7, uSeed: (f.grainSeed + (taa ? 0 : dither * 7)) % 64,
     });
     fullscreen(gl);
@@ -387,21 +398,25 @@ const REL = `vec3 rel(vec2 uv, float z){ vec4 a = uInv*vec4(uv*2.-1.,1.,1.); vec
 return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
 
 // Horizon-based ambient occlusion, half resolution: seats boulders, trees and limbs on what they touch.
-const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uInv, uVP; uniform vec2 uRes; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
+const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uInv, uVP; uniform vec2 uRes; uniform vec3 uHero; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
 ${DEPTH}${NOISE}${REL}
 const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
 // always read and rebuild at texel centres: a half-res pixel otherwise sits exactly between four
 vec3 at(vec2 p){ ivec2 i = clamp(ivec2(p*uRes), ivec2(0), ivec2(uRes)-1); return rel((vec2(i)+.5)/uRes, viewZ(texelFetch(uDepth,i,0).r)); }
 void main(){
   vec2 uv = (floor(gl_FragCoord.xy)*2.+.5)/uRes; float z = viewZ(texelFetch(uDepth,ivec2(uv*uRes),0).r); o = vec4(1.); if (z > 1400.) return;
+  vec3 P = rel(uv,z), N = vec3(0.,1.,0.);
+  if (z < 260.) { vec2 e = 1./uRes; vec3 a = at(uv+vec2(e.x,0.))-P, b = P-at(uv-vec2(e.x,0.)), c = at(uv+vec2(0.,e.y))-P, d = P-at(uv-vec2(0.,e.y));
+    N = normalize(cross(dot(a,a)<dot(b,b)?a:b, dot(c,c)<dot(d,d)?c:d)); if (dot(N,P) > 0.) N = -N; }
   // sun shadows of whatever is on screen: every tree, boulder and ledge, marched towards the sun
-  { vec3 P = rel(uv,z); float L = clamp(z*.16, .5, 46.), j = fract(ign(gl_FragCoord.xy+uSeed*2.7)), lit = 1.;
+  { float own = length(uHero) < 1.5 ? 1.8 : 0.; // seen from the helmet, the wing at the edge of the picture hides the sun from nothing (its real shadow comes from the shadow map)
+    float L = clamp(z*.16, .5, 46.), j = fract(ign(gl_FragCoord.xy+uSeed*2.7)), lit = 1.;
     for(int i=0;i<20;i++){ float k = (float(i)+.25+.75*j)/20., t = L*k*k + z*.0012*uCoarse; vec4 q = uVP*vec4(P+SUN*t,1.); if (q.w < .1) break; vec2 s = q.xy/q.w*.5+.5; if (any(lessThan(s,vec2(0.)))||any(greaterThan(s,vec2(1.)))) break;
-      float d = q.w - viewZ(textureLod(uDepth,s,0.).r); if (d > (.02*t + z*.0009)*uCoarse && d < .55*t + .25 + z*.004) { lit = smoothstep(.55,1.,k); break; } }
+      float zz = viewZ(textureLod(uDepth,s,0.).r), d = q.w - zz; if (zz > own && d > (.02*t + z*.0009)*uCoarse && d < .55*t + .25 + z*.004) {
+        if (z < 260. && dot(rel(s,zz)-P, N) < .03*t + z*.002) continue; // flat ground seen at a low angle: one pixel of it spans more depth than the ray has climbed
+        lit = smoothstep(.55,1.,k); break; } }
     o.g = mix(lit, 1., smoothstep(900.,1400.,z)); }
   if (z > 260.) return;
-  vec2 e = 1./uRes; vec3 P = rel(uv,z), a = at(uv+vec2(e.x,0.))-P, b = P-at(uv-vec2(e.x,0.)), c = at(uv+vec2(0.,e.y))-P, d = P-at(uv-vec2(0.,e.y));
-  vec3 N = normalize(cross(dot(a,a)<dot(b,b)?a:b, dot(c,c)<dot(d,d)?c:d)); if (dot(N,P) > 0.) N = -N;
   float R = mix(.35, 1.6, smoothstep(2.,25.,z)), pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
   float th = ign(gl_FragCoord.xy+uSeed*5.588)*1.5708, j = fract(ign(gl_FragCoord.yx+uSeed*3.1)+.5), occ = 0.;
   for(int k=0;k<4;k++){ vec2 dir = vec2(cos(th),sin(th)); th += 1.5708; float m = 0.;
@@ -428,7 +443,7 @@ vec3 grab(vec2 p){
 void main(){ o = vec4(grab(uv),1.); }`;
 
 const COMPOSITE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uDepth; uniform vec2 uJit; uniform mat4 uInv, uPrev; uniform vec3 uCamD, uHero, uHeroD; uniform vec2 uRes;
-uniform float uFocusD, uBlur, uHeroR, uSeed;
+uniform float uFocusD, uBlur, uHeroR, uSeed, uStreak;
 ${DEPTH}${NOISE}${REL}
 // the depth of the small jittered drawing, asked for at an unshifted place
 float depthAt(vec2 p){ return viewZ(textureLod(uDepth,p+uJit,0.).r); }
@@ -440,7 +455,7 @@ void main(){
   // where was this surface when the shutter opened? the pilot moves on their own
   vec3 P = R + uCamD; if (z < 50000. && distance(R,uHero) < uHeroR) P -= uHeroD; if (z > 50000.) P = R;
   vec4 q = uPrev*vec4(P,1.); vec2 v = q.w > 0. ? uv - (q.xy/q.w*.5+.5) : vec2(0.);
-  float l = length(v*uRes); v *= min(1., uRes.y*.045/max(1e-3,l));
+  float l = length(v*uRes); v *= min(1., uRes.y*uStreak/max(1e-3,l));
   float j = ign(gl_FragCoord.xy + uSeed*5.588) - .5; vec3 c = vec3(0.); float w = 0.;
   int n = l > 1.2 ? 10 : 1;
   for (int i=0;i<n;i++){

@@ -8,6 +8,8 @@ import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
+import { Near } from "./near";
+import type { Boxed } from "./near";
 
 export const VIEWS = ["Helmet", "Chase", "Free"] as const;
 export type View = (typeof VIEWS)[number];
@@ -22,7 +24,11 @@ export class Player {
   pitch = 0.2;
   dist = 8;
 
-  constructor(private terrain: Terrain) {
+  /** how close the mountain is, and what that does to the camera */
+  readonly near: Near;
+
+  constructor(private terrain: Terrain, crags: readonly Boxed[] = []) {
+    this.near = new Near(terrain, crags);
     this.restart();
   }
   get flight() {
@@ -52,6 +58,9 @@ export class Player {
   }
 
   camera(view: View, t: number, head: Vec3): Camera {
+    return this.near.camera(view, this.follow(view, t, head), this.flight, t);
+  }
+  private follow(view: View, t: number, head: Vec3): Camera {
     const f = this.flight;
     if (view === "Helmet") return helmetDive(f, t, head);
     const s = sampleFlight(f, t);
@@ -74,8 +83,8 @@ export class Player {
       const buzz = 0.02 * smoothstep(25, 65, len(s.v));
       target = add(addScaled(addScaled(s.p, flat, 5), s.canopyUp, 2.6 * open), [buzz * noise2(t * 5, 1), buzz * noise2(t * 6, 2), buzz * noise2(t * 5, 3)]);
     }
-    let cam: Camera = { eye, target, fov: view === "Free" ? 50 : mix(60, 72, smoothstep(20, 65, len(s.v))), roll: view === "Free" || s.phase >= Phase.Deploy ? 0 : -s.bank * 0.35 };
-    if (view === "Chase") cam = chaseDive(cam, f, t, s.p);
+    const cam: Camera = { eye, target, fov: view === "Free" ? 50 : mix(60, 72, smoothstep(20, 65, len(s.v))), roll: view === "Free" || s.phase >= Phase.Deploy ? 0 : -s.bank * 0.35 };
+    if (view === "Chase") return chaseDive(cam, f, t, s.p);
     cam.eye[1] = Math.max(cam.eye[1], heightAt(this.terrain, cam.eye[0], cam.eye[2]) + 0.9);
     return cam;
   }

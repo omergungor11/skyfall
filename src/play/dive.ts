@@ -81,8 +81,9 @@ export const chaseDive = (cam: Camera, f: Flight, t: number, pilot: Vec3): Camer
   // over the pilot's back while they dive, so the swept arms show; a pull-out takes that height away again,
   // but no more, or the wings thrown wide would be seen edge on
   const over = norm(addScaled([0, 1, 0], h.dir, -h.dir[1]));
-  const eye = add(add(addScaled(cam.eye, back, away * h.on), scale(over, 1.5 * h.tuck * h.on)), soft3(h.heave, -0.5 * h.on, h.heave[1] > 0 ? 0.4 : 2.2));
-  const target = add(cam.target, soft3(h.heave, -0.16 * h.on, h.heave[1] > 0 ? 0.6 : 1));
+  const up = smoothstep(-1.5, 1, h.heave[1]); // blended: in a level turn the heave lies flat and flickers about zero
+  const eye = add(add(addScaled(cam.eye, back, away * h.on), scale(over, 1.5 * h.tuck * h.on)), soft3(h.heave, -0.5 * h.on, mix(2.2, 0.4, up)));
+  const target = add(cam.target, soft3(h.heave, -0.16 * h.on, mix(1, 0.6, up)));
   for (let c = 0; c < 3; c++) target[c]! += 0.075 * buffet(h, t, 31 + c);
   const fov = cam.fov + h.on * (13 * smoothstep(48, 80, h.speed) + soft(Math.max(0, h.surge) * 1.2, 5) - 8 * h.press);
   return { ...cam, eye, target, fov, load: h.press * h.on };

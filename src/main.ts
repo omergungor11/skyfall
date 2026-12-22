@@ -9,6 +9,7 @@ import type { View } from "./play/player";
 import { shutter } from "./play/dive";
 import { Sound } from "./audio/sound";
 import type { BodyMesh } from "./scene/body";
+import { LIFE } from "./scene/spray";
 import { loadWorld } from "./world/load";
 import { heightAt, SEA } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
@@ -32,7 +33,7 @@ const start = async () => {
   const flight = simulate(terrain);
   const director = new Director(flight, terrain);
   const r = new Renderer(gl, world, flight, body);
-  const player = new Player(terrain);
+  const player = new Player(terrain, r.crags.boxes);
   const floor = heightAt(terrain, 450, -308);
 
   let film = 0;
@@ -109,7 +110,7 @@ const start = async () => {
     const sh = shutter(s);
     const cam = player.camera(view, t, r.head);
     const hit = player.sim.outcome === "rock" || player.sim.outcome === "low";
-    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view }, true);
+    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view, near: player.near.scene(f, t, LIFE) }, true);
     frameNo++;
     telemetry(s);
     return { s, near: len(sub(cam.eye, s.p)) };
@@ -157,13 +158,14 @@ const start = async () => {
       draw();
     },
     /** Fly by script: hold turn and pitch for some seconds, pressing the action key first if asked. */
-    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number; from?: [yaw: number, pitch: number, dist: number] }) => {
+    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number; blind?: boolean; from?: [yaw: number, pitch: number, dist: number] }) => {
       if (o.from) [player.yaw, player.pitch, player.dist] = o.from; // the Free camera
       if (o.restart) player.restart();
       view = o.view ?? view;
       if (o.press) player.action();
       player.input.turn = o.turn ?? 0;
       player.input.pitch = o.pitch ?? 0;
+      if (o.blind) return void player.advance(o.for ?? 0);
       // the last quarter second frame by frame, as play would have drawn it
       const tail = Math.min(15, Math.floor((o.for ?? 0) * 60));
       player.advance((o.for ?? 0) - tail / 60);
@@ -360,7 +362,7 @@ const start = async () => {
         if (!paused) player.advance(dt);
         const d = drawFlight();
         const o = player.sim.outcome;
-        sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over);
+        sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over, { close: player.near.at(player.flight, player.clock), passes: player.near.passes(player.flight) });
         text("hint", paused ? "Paused. P to go on" : player.hint(floor));
         const show = player.over || (o !== "" && player.clock > player.flight.events.land + 4);
         if (show && $("end").hidden) {
