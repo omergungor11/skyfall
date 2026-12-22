@@ -16,7 +16,7 @@ import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
-import { add, clamp, cross, invert4, len, lookAt, mul4, norm, ortho, perspective, scale, smoothstep, sub } from "../math/vec";
+import { add, clamp, cross, dot, invert4, len, lookAt, mul4, norm, ortho, perspective, scale, smoothstep, sub } from "../math/vec";
 import type { Mat4, Vec3 } from "../math/vec";
 
 export interface Camera {
@@ -156,7 +156,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
   render(f: FrameState) {
     const gl = this.gl;
     const { w, h } = this;
-    const { vp } = viewProj(f.cam, w / h);
+    const { vp, fwd } = viewProj(f.cam, w / h);
     const cam = f.cam.eye;
     const prev = viewProj(f.prevCam, w / h).vp;
     const heroRel = sub(f.sample.p, cam);
@@ -253,7 +253,8 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     bind(gl, this.graded);
     use(gl, this.p.final!, {
       uSrc: this.post.color!, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip,
-      uExpo: 1.16 - 0.64 * smoothstep(450, 1500, cam[1]), // the operator opens up as snow gives way to forest
+      // the operator opens up as snow gives way to forest, and stops down when turning towards the sun
+      uExpo: (1.16 - 0.64 * smoothstep(450, 1500, cam[1])) * (1 - 0.24 * smoothstep(0.35, 0.9, dot(fwd, SUN))),
       uAspect: w / h,
     });
     fullscreen(gl);
@@ -336,7 +337,7 @@ void main(){
   x += texture(uBloom,uv).rgb*.028;
   if (uSunP.z > 0. && all(lessThan(abs(uSunP.xy), vec2(1.1)))) { // veiling glare and faint ghosts
     vec2 s = uSunP.xy*.5+.5; float vis = 0.; for(int i=0;i<8;i++){ float a = float(i)*.785; vis += step(.999, texture(uDepth, s+vec2(cos(a)/uAspect,sin(a))*.006).r); } vis /= 8.;
-    vec2 d = (uv-s)*vec2(uAspect,1.); x += vec3(1.,.8,.55)*vis*(.35*exp(-length(d)*3.2) + .05/(1.+length(d)*30.));
+    vec2 d = (uv-s)*vec2(uAspect,1.); x += vec3(1.,.8,.55)*vis*(.24*exp(-length(d)*3.6) + .05/(1.+length(d)*30.));
     for(int i=1;i<5;i++){ float k = float(i)*.42; vec2 g = (uv - mix(s, vec2(1.)-s, k*.8))*vec2(uAspect,1.); float R = .02+.028*fract(k*3.7);
       x += vis*.045*mix(vec3(.4,.8,1.),vec3(1.,.5,.25),fract(k*2.3))*smoothstep(R,R*.86,length(g)); }
   }

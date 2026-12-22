@@ -34,8 +34,11 @@ float dens(vec3 p, bool fine){
       }
     }
   }
-  vec3 e = (p-PUFF)/vec3(68.,44.,76.); float r = dot(e,e);
-  if (r < 1.) { float k = (1.-r)*.8 - .72 + .72*texture(uVol, p/230.).r; if (k > d) { d = k; a = .5+.5*e.y; } }
+  vec3 e = (p-PUFF)/vec3(96.,54.,108.);
+  if (dot(e,e) < 1.) { // pulled out of round by the noise itself, so it reads as a torn scrap rather than a ball
+    vec3 w = e + (vec3(texture(uVol,p/170.).r, texture(uVol,p/170.+.37).r, texture(uVol,p/170.+.71).r)-.5)*.85;
+    float k = (1.-dot(w*vec3(1.,1.35,1.),w))*.42 - .46 + .5*texture(uVol, p/190.+.11).r; k *= 1.-smoothstep(.6,1.,dot(e,e));
+    if (k > d) { d = k; a = .5+.5*e.y; } }
   if (d <= -.04) return 0.;
   if (fine) {
     // cauliflower above, torn wisps along the base
@@ -54,7 +57,7 @@ void main(){
     for(int i=0;i<18;i++){ float a1 = L*pow(float(i+1)/18.,1.7), t = mix(a0,a1,jj), dt = a1-a0; a0 = a1; vec3 p = uCam+d*t;
       if (max(abs(p.x),abs(p.z)) > SZ*.5) break; float s = texture(uSunH, p.xz/SZ+.5).r; float shade = smoothstep(12.,-25.,p.y-s);
       float m = BM*exp(-max(p.y,-200.)/HM); dark += shade*m*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph; }
-    dark *= vec3(1.07,.95,.80)*14.*.9; }
+    dark *= vec3(1.07,.95,.80)*12.*.9; }
   float t0 = 0., t1 = min(D, 26000.);
   if (abs(d.y) > 1e-4) { float a = (Y0-uCam.y)/d.y, b = (Y1-uCam.y)/d.y; t0 = max(t0, min(a,b)); t1 = min(t1, max(a,b)); }
   else if (uCam.y < Y0 || uCam.y > Y1) t1 = 0.;

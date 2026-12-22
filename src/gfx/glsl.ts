@@ -32,7 +32,7 @@ float depthExp(float h0, float dy, float dist, float H){
 vec3 scatter(vec3 dir){
   float c = dot(dir, SUN);
   float pr = .0597*(1.+c*c);
-  float g = .73, g2 = g*g;
+  float g = .69, g2 = g*g;
   float pm = .1194*(1.-g2)*(1.+c*c)/((2.+g2)*pow(max(1e-4,1.+g2-2.*g*c),1.5));
   return vec3(pr, pm, c);
 }
@@ -46,7 +46,7 @@ vec3 aerial(vec3 col, float h0, vec3 dir, float dist){
   vec3 s = scatter(dir);
   // the longer the path, the bluer the air's own light: distant ridges step back in layers and the horizon stays pale blue, not grey
   vec3 sun = mix(vec3(.92,.96,1.03), vec3(.70,.86,1.11), smoothstep(.05,.7,tr.b))*16.;
-  const vec3 low = vec3(1.07,.95,.80)*14.; // haze takes the colour of the low sun
+  const vec3 low = vec3(1.07,.95,.80)*12.; // haze takes the colour of the low sun
   vec3 ins = (tr*s.x*1.25*sun + vec3(tm)*(s.y*low+.030*sun))/(tr + tm*1.1 + 1e-9);
   return col*T + ins*(1.-T);
 }

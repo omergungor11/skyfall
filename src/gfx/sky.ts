@@ -23,7 +23,7 @@ void main(){
     a *= smoothstep(.015,.16,d.y);
     vec3 s = scatter(d);
     // thin ice glows towards the sun and is only a pale veil away from it
-    c = mix(c, c*.62 + vec3(.98,.99,1.)*(1.9+9.*s.y), a);
+    c = mix(c, c*.62 + vec3(.98,.99,1.)*(1.9+5.*s.y), a);
   }
   float m = dot(d,SUN); c += vec3(1.,.86,.68)*(smoothstep(.99994,.99997,m)*900. + 5.*pow(max(0.,m),2200.));
   c *= 1. + (ign(gl_FragCoord.xy)-.5)*.012; // no bands in the long gradient
