@@ -152,6 +152,8 @@ const unit = (n: number) => (n & 1023) / 1023;
 
 const near = new Float64Array(9);
 const face = new Float64Array(9);
+/** which of the nine was nearest, as cell numbers */
+const cell_ = { i: 0, j: 0 };
 /** Blocks of one bed seen from above: cells with their own setback (0..1) and a slightly turned face; `soft` metres from one to the next. */
 const blocks = (x: number, z: number, bed: number, size: number, soft: number, turn: number): number => {
   const o = hash(bed, 1, 7);
@@ -167,7 +169,7 @@ const blocks = (x: number, z: number, bed: number, size: number, soft: number, t
     const dz = b + 0.5 + (unit(n >>> 10) - 0.5) * 0.8 - v;
     const d = Math.sqrt(dx * dx + dz * dz) * size;
     near[k] = d;
-    if (d < least) least = d;
+    if (d < least) (least = d), (cell_.i = a), (cell_.j = b);
     face[k] = unit(n >>> 20) + turn * ((unit(n >>> 4) - 0.5) * dx + (unit(n >>> 14) - 0.5) * dz);
   }
   let sum = 0;
@@ -233,9 +235,16 @@ export const setback = (x: number, y: number, z: number, column = -1): number =>
   // broken walls and quiet ones
   const wild = 0.55 + 0.6 * smoothstep(-0.35, 0.45, noise2((x + z) / 46 + 9.1, y / 38 + 2.2));
   const big = step(b, x, z, 11, 2, 0.6, 1, 0.5, 2.8, column);
+  block.bed = last.bed;
+  block.k = last.k;
+  block.i = last.i;
+  block.j = last.j;
   const small = step(b, x, z, 4.4, 1, 0.5, 2, 0.4, 1.8, column);
   return Math.min(DEEPEST, LEAST + wild * (3.4 * smoothstep(0.05, 0.95, big) + 1.1 * Math.max(0, small)));
 };
+/** the large block the last answer came from: its cell on the map, its bed, and which of the thick beds that is */
+const block = { i: 0, j: 0, bed: 0, k: 0 };
+const last = { i: 0, j: 0, bed: 0, k: 0 };
 /** One size of block over beds, each made of `of` drawn ones; `edge` is half the height of the step from bed to bed. */
 const step = (b: number, x: number, z: number, size: number, of: number, soft: number, seed: number, edge: number, turn: number, column: number) => {
   let k = Math.floor((b * NB) / 128 / of);
@@ -248,6 +257,10 @@ const step = (b: number, x: number, z: number, size: number, of: number, soft: n
   edge = Math.min(edge, thick * 0.3);
   const bed = run(k, seed);
   let v = recall(x, z, bed, size, soft, seed, turn, column);
+  last.bed = bed;
+  last.k = k;
+  last.i = cell_.i;
+  last.j = cell_.j;
   if (f < edge || f > thick - edge) {
     const other = run(f < edge ? k - 1 : k + 1, seed);
     if (other !== bed) v += (recall(x, z, other, size, soft, seed, turn, column) - v) * 0.5 * (1 - Math.min(f, thick - f) / edge);
@@ -256,15 +269,17 @@ const step = (b: number, x: number, z: number, size: number, of: number, soft: n
   return v + ((hash(bed, seed, 9) & 255) / 255 - 0.35) * 0.7 * (0.5 - t) + 0.3 * smoothstep(0.26, 0.06, t);
 };
 /** Seen from above a block is the same all the way up its bed, so a column asks once: two beds of each size are kept. */
-const kept = { bed: new Int32Array(55 * 55 * 4), v: new Float64Array(55 * 55 * 4) };
+const kept = { bed: new Int32Array(55 * 55 * 4), v: new Float64Array(55 * 55 * 4), i: new Int32Array(55 * 55 * 4), j: new Int32Array(55 * 55 * 4) };
 const recall = (x: number, z: number, bed: number, size: number, soft: number, seed: number, turn: number, column: number) => {
   if (column < 0) return blocks(x, z, bed, size, soft, turn);
   const k = column * 4 + (seed - 1) * 2 + (((bed - seed) / 5) & 1);
-  if (kept.bed[k] !== bed) (kept.bed[k] = bed), (kept.v[k] = blocks(x, z, bed, size, soft, turn));
+  if (kept.bed[k] !== bed) (kept.bed[k] = bed), (kept.v[k] = blocks(x, z, bed, size, soft, turn)), (kept.i[k] = cell_.i), (kept.j[k] = cell_.j);
+  cell_.i = kept.i[k]!;
+  cell_.j = kept.j[k]!;
   return kept.v[k]!;
 };
 /** Some beds run together with the one above. */
-const run = (i: number, seed: number) => ((hash(i, seed, 3) & 1023) < 330 ? i + 1 : i) * 5 + seed;
+const run = (i: number, seed: number) => ((hash(i, seed, 3) & 1023) < (seed === 1 ? 100 : 330) ? i + 1 : i) * 5 + seed; // seldom with large blocks: their sides would stand as one straight edge through four beds
 
 /** Gaussian weights for a point between samples, at 64 places. */
 const K = new Float32Array(64 * 6);
@@ -299,8 +314,51 @@ export const carve = (l: Lay) => {
     }
     return sum * 1.8;
   };
+  // Every large block has one flat face, laid through the smooth ground at its middle: bulges are cut off along it. Without that a
+  // wall that swells and hollows bends every bed on it into curves, and looks molten
+  const faces = new Map<string, Float64Array | null>();
+  const flat = (): Float64Array | null => {
+    const id = `${block.i} ${block.j} ${block.bed} ${block.k}`;
+    let q = faces.get(id);
+    if (q !== undefined) return q;
+    q = null;
+    const o = hash(block.bed, 1, 7);
+    const n = hash(block.i, block.j, block.bed);
+    const x = (block.i + 0.5 + (unit(n) - 0.5) * 0.8 - (o & 255) / 29) * 11;
+    const z = (block.j + 0.5 + (unit(n >>> 10) - 0.5) * 0.8 - ((o >>> 8) & 255) / 29) * 11;
+    const u = x - STRIP.x - 0.5, v = z - STRIP.z - 0.5;
+    const i = Math.round(u), j = Math.round(v);
+    if (i > 24 && j > 24 && i < W - 25 && j < D - 25) {
+      const k = j * W + i;
+      const l = Math.hypot(nx[k]!, nz[k]!);
+      if (l > 60) {
+        const [ax, az] = [nx[k]! / l, nz[k]! / l];
+        const off = bedOf(x, 0, z);
+        const mid = edgeOf(block.k, 2) - off;
+        const high = edgeOf(block.k + 1, 2) - off;
+        // how far out from the middle the ground ends at the foot and at the head of the bed
+        const end = (y: number): number => {
+          let was = soft(u - 7 * ax, v - 7 * az, y);
+          if (was <= 0) return NaN;
+          for (let d = -6; d <= 7; d++) {
+            const f = soft(u + d * ax, v + d * az, y);
+            if (f <= 0) return d - 1 + was / (was - f);
+            was = f;
+          }
+          return NaN;
+        };
+        const a = end(mid + 0.5), b = end(high - 0.5);
+        if (a === a && b === b) q = Float64Array.of(u, v, ax, az, mid, a, (b - a) / (high - mid - 1));
+      }
+    }
+    faces.set(id, q);
+    return q;
+  };
   /** is there air on both sides of a crest, `d` samples away? */
-  const open = (k: number, d: number, crest: number) => smoothstep(0, 3, crest - Math.max(h[k - d]!, h[k + d]!));
+  const open = (k: number, d: number, crest: number) => {
+    const fall = crest - Math.max(h[k - d]!, h[k + d]!);
+    return smoothstep(0, 3, fall) * smoothstep(11, 7, fall); // one that stood higher than it is thick would be a blade, and has long since fallen
+  };
   /** at sample (i, j), or off it by less than one when `plain` was read between samples */
   const read = (k: number, u: number, v: number, y: number, plain: number, column: number): number => {
     const m = mask[k]! / 255;
@@ -317,9 +375,15 @@ export const carve = (l: Lay) => {
       const own = smoothstep(0.2, 0.8, m) * s * (0.6 + 0.4 * smoothstep(-4, 1, behind));
       // most points are clear of the surface however far the rock is set back: the dear part is for the rest
       let g = soft(u + ax * LEAST * own, v + az * LEAST * own, y);
-      if (g > -L && soft(u + ax * DEEPEST * own, v + az * DEEPEST * own, y) < L) {
+      const least = g > -L ? soft(u + ax * DEEPEST * own, v + az * DEEPEST * own, y) : L;
+      if (g > -L && least < L) {
         const c = setback(u + STRIP.x + 0.5, y, v + STRIP.z + 0.5, column) * own;
         g = soft(u + ax * c, v + az * c, y);
+        const q = g > least ? flat() : null;
+        if (q) {
+          const out = q[5]! + q[6]! * (y - q[4]!) - (u - q[0]!) * q[2]! - (v - q[1]!) * q[3]! - c;
+          if (out < g) g += (Math.max(out, least) - g) * own;
+        }
       }
       if (plain > 0 && g < L) {
         // a fin only a few samples wide is air to the soft reading: there the measured rock stays, less its outer column,
@@ -574,9 +638,39 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
         if (z === z && s > 0 !== z > 0) quad(k, S * S, 1, s > 0);
         if (y === y && s > 0 !== y > 0) quad(k, 1, S, s > 0);
       }
+    t = swept(n, t);
     if (t) out.push(pack(l, F.any, [STRIP.x + i0 + A + 0.5, y0 + A, STRIP.z + j0 + A + 0.5], n, t));
   }
   return out;
+};
+
+const root = new Int32Array(MOST);
+const size = new Int32Array(MOST);
+const loose = new Uint8Array(MOST);
+/** Takes away the crumbs: closed bits of a few metres hanging in the air or shut in the rock. Those that reach the edge of the chunk stay, the neighbour draws them too. */
+const swept = (n: number, tris: number): number => {
+  for (let v = 0; v < n; v++) (root[v] = v), (size[v] = 0), (loose[v] = 1);
+  const top = (v: number): number => {
+    while (root[v] !== v) v = root[v] = root[root[v]!]!;
+    return v;
+  };
+  for (let t = 0; t < tris; t += 3) {
+    const a = top(tri[t]!);
+    root[top(tri[t + 1]!)] = a;
+    root[top(tri[t + 2]!)] = a;
+  }
+  for (let v = 0; v < n; v++) {
+    const a = top(v);
+    size[a]!++;
+    for (let d = 0; d < 3; d++) if (pos[v * 3 + d]! < 1 || pos[v * 3 + d]! > N - 1) loose[a] = 0;
+  }
+  let to = 0;
+  for (let t = 0; t < tris; t += 3) {
+    const a = top(tri[t]!);
+    if (loose[a] && size[a]! < 60) continue;
+    for (let q = 0; q < 3; q++) tri[to++] = tri[t + q]!;
+  }
+  return to;
 };
 
 const TAN = SUN[1] / Math.hypot(SUN[0], SUN[2]);

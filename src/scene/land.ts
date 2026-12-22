@@ -457,7 +457,7 @@ void main(){
   vec3 field = steep >= 1. ? soft : dist < 900. ? photo(P.xz, 3.2*smoothstep(900.,250.,dist)) : flat_; float fl = dot(field, vec3(.3,.55,.15));
   float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep);
 #ifdef CARVED
-  white *= smoothstep(.35,.7,mapped);
+  white *= smoothstep(.55,.85,mapped);
 #endif
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
   float bare = max(steep, (1.-green)*.75);
