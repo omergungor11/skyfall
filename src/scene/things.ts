@@ -387,7 +387,7 @@ void main(){
   Meadow m = meadowAt(w, smoothstep(.9,.97,nn.y)*smoothstep(330.,230.,h), texture(uDetail,w/310.).b, texture(uDetail,w/47.).b, texture(uDetail,w/7.3).b);
   // tufts: blades stand thicker and taller in clumps
   float clump = smoothstep(.40,.66, texture(uDetail, w/5.3).b);
-  float tall = (.06 + .17*e*e + .17*clump + .10*m.lush)*(1.-.35*m.dry);
+  float tall = (.06 + .14*e*e + .13*clump + .08*m.lush)*(1.-.35*m.dry);
   tall = mix(tall, .035+.035*e, m.mown);
   float pick = fract(a*91.+e*7.);
   float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.006+.04*max(m.dry, clump*.4)), pick);
