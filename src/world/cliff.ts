@@ -326,6 +326,9 @@ export const carve = (l: Lay) => {
         const thin = Math.max(open(k, 6, y), open(k, 6 * W, y), open(k, 4 * W + 4, y), open(k, 4 * W - 4, y));
         if (thin > 0) g = Math.max(g, Math.min(h[k]!, h[k - 1]!, h[k + 1]!, h[k - W]!, h[k + W]!) - y + 0.2 - 6 * (1 - thin));
       }
+      // smoothing fills a notch: never further than a sample out of the measured rock, which is what a pilot collides with
+      const most = Math.max(h[k]!, h[k - Math.round(ax) - Math.round(az) * W]!) - y + 0.2;
+      if (g > most) g = most;
       f = s < 1 ? (plain > L ? L : plain < -L ? -L : plain) * (1 - s) + g * s : g;
     }
     return f > L ? L : f < -L ? -L : f;

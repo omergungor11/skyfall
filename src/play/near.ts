@@ -285,7 +285,7 @@ export class Near {
     const s = sampleFlight(f, t);
     // a fast dive already shakes and widens the picture: near the ground it gets the rest, not the sum
     const tremble = (0.003 * c.grip + 0.003 * c.grip * c.grip) * reach * mix(1, 0.5, smoothstep(58, 85, len(s.v)));
-    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov)) + 4 * Math.abs(event);
+    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov)) + 3 * Math.abs(event);
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch

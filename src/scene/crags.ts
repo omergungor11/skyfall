@@ -304,11 +304,12 @@ const seat = (t: Terrain, { rock: wall, carved }: ReturnType<typeof standing>, s
   k.c = addScaled(k.c, k.n, rough ? Math.min(0.8, 0.1 + 0.25 * over) : -SINK);
   // and further, until nothing stands further out of the collision surface than allowed
   const pos = s.lods[2]!.pos;
+  const most = rough ? 0.4 : PROUD - 0.3; // a carved wall leaves them room inside it
   for (let tries = 0; tries < 4; tries++) {
     let proud = false;
     for (let i = 0; i < pos.length && !proud; i += 3) {
       if (pos[i + 2]! <= 0.02) continue;
-      const q = addScaled(place(k, pos[i]!, pos[i + 1]!, pos[i + 2]!), k.n, -(PROUD - 0.3));
+      const q = addScaled(place(k, pos[i]!, pos[i + 1]!, pos[i + 2]!), k.n, -most);
       proud = q[1] > heightAt(t, q[0], q[2]);
     }
     if (!proud) return k;
