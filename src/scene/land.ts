@@ -10,6 +10,36 @@ import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
 import { MEADOW } from "./meadow";
 
+/** What a wall is made of, shared with the rocks that stand out of it. Needs uDetail and the position's screen derivatives gX, gY. */
+export const LIMESTONE = `// noise laid out along a wall, never across the map: along z where it faces x, along x where it faces z.
+// lod is that of one repeat per metre; plain lookups at a level are far cheaper than textureGrad
+vec4 along(vec3 p, vec2 k, vec2 off, float wx, float lod){
+  float l = lod + log2(max(k.x, k.y));
+  vec4 a = vec4(0.), b = vec4(0.); // most of a wall faces one way and pays for one reading
+  if (wx > 0.) a = textureLod(uDetail, p.zy*k+off, l);
+  if (wx < 1.) b = textureLod(uDetail, p.xy*k+off, l);
+  return mix(b, a, wx);
+}
+// weathered limestone: grey by patch and bed, ochre seeps, pale scars where a slab came off, dark water streaks under ledges, lichen
+vec3 limestone(vec3 p, float bed, vec3 F){
+  float lod = .5*log2(max(1e-6, .5*(dot(gX,gX) + dot(gY,gY)))) + 9.;
+  float wx = smoothstep(.4,.6, abs(F.x)/max(1e-3, abs(F.x)+abs(F.z)));
+  vec4 a = along(p, vec2(1./170.,1./110.), vec2(.17,.53), wx, lod), b = along(p, vec2(1./47.,1./33.), vec2(.61,.29), wx, lod);
+  float layer = textureLod(uDetail, vec2(bed/61., .71), lod - 5.9).b;
+  float upr = smoothstep(.74,.48,F.y); // on a slab these are contour lines
+  vec3 c = mix(vec3(.175,.175,.173), vec3(.262,.251,.228), smoothstep(.36,.66, a.b*.45 + b.b*.25 + layer*.30));
+  vec4 m = along(p, vec2(1./17.,1./12.), vec2(.4,.8), wx, lod); // the small patches: rust, scars, lichen
+  float ochre = smoothstep(.52,.67, a.a*.12 + b.b*.38 + layer*.50)*(.35+.65*upr);
+  c = mix(c, vec3(.250,.178,.100), ochre*.75);
+  c = mix(c, vec3(.180,.095,.046), ochre*smoothstep(.55,.70, m.b)*.6);
+  c = mix(c, vec3(.335,.300,.240), smoothstep(.63,.68, b.b*.55 + m.a*.10 + a.b*.45)*.8);
+  float drop = fract(bed/23. + 1.3*a.b); // 1 just below the ledge the water comes off, gone further down
+  float run = along(p, vec2(1./19.,1./280.), vec2(.05,.37), wx, lod).b*.82 + m.b*.18;
+  c = mix(c, vec3(.042,.044,.047), smoothstep(.515,.595, run)*smoothstep(.40,.60,b.b)*smoothstep(.0,.6,drop)*smoothstep(1.,.95,drop)*upr*.66);
+  c = mix(c, vec3(.110,.110,.082), smoothstep(.57,.72, 1.-m.b)*smoothstep(.45,.65,a.b)*.4);
+  return c;
+}`;
+
 const GRID = 128;
 const LEVELS = 11;
 const PATCH = 16;
@@ -274,34 +304,7 @@ vec4 scan(vec3 p, vec3 w, float size, float layer){
   if (w.z > .02) { t = textureGrad(uScan,vec3(p.x,-p.y,layer),vec2(dx.x,-dx.y),vec2(dy.x,-dy.y)).rgb; t.xy = t.xy*2.-1.; s += vec4(t.x,t.y,0.,t.z*2.)*w.z; }
   return s;
 }
-// noise laid out along a wall, never across the map: along z where it faces x, along x where it faces z.
-// lod is that of one repeat per metre; plain lookups at a level are far cheaper than textureGrad
-vec4 along(vec3 p, vec2 k, vec2 off, float wx, float lod){
-  float l = lod + log2(max(k.x, k.y));
-  vec4 a = vec4(0.), b = vec4(0.); // most of a wall faces one way and pays for one reading
-  if (wx > 0.) a = textureLod(uDetail, p.zy*k+off, l);
-  if (wx < 1.) b = textureLod(uDetail, p.xy*k+off, l);
-  return mix(b, a, wx);
-}
-// weathered limestone: grey by patch and bed, ochre seeps, pale scars where a slab came off, dark water streaks under ledges, lichen
-vec3 limestone(vec3 p, float bed, vec3 F){
-  float lod = .5*log2(max(1e-6, .5*(dot(gX,gX) + dot(gY,gY)))) + 9.;
-  float wx = smoothstep(.4,.6, abs(F.x)/max(1e-3, abs(F.x)+abs(F.z)));
-  vec4 a = along(p, vec2(1./170.,1./110.), vec2(.17,.53), wx, lod), b = along(p, vec2(1./47.,1./33.), vec2(.61,.29), wx, lod);
-  float layer = textureLod(uDetail, vec2(bed/61., .71), lod - 5.9).b;
-  float upr = smoothstep(.74,.48,F.y); // on a slab these are contour lines
-  vec3 c = mix(vec3(.175,.175,.173), vec3(.262,.251,.228), smoothstep(.36,.66, a.b*.45 + b.b*.25 + layer*.30));
-  vec4 m = along(p, vec2(1./17.,1./12.), vec2(.4,.8), wx, lod); // the small patches: rust, scars, lichen
-  float ochre = smoothstep(.52,.67, a.a*.12 + b.b*.38 + layer*.50)*(.35+.65*upr);
-  c = mix(c, vec3(.250,.178,.100), ochre*.75);
-  c = mix(c, vec3(.180,.095,.046), ochre*smoothstep(.55,.70, m.b)*.6);
-  c = mix(c, vec3(.335,.300,.240), smoothstep(.63,.68, b.b*.55 + m.a*.10 + a.b*.45)*.8);
-  float drop = fract(bed/23. + 1.3*a.b); // 1 just below the ledge the water comes off, gone further down
-  float run = along(p, vec2(1./19.,1./280.), vec2(.05,.37), wx, lod).b*.82 + m.b*.18;
-  c = mix(c, vec3(.042,.044,.047), smoothstep(.515,.595, run)*smoothstep(.40,.60,b.b)*smoothstep(.0,.6,drop)*smoothstep(1.,.95,drop)*upr*.66);
-  c = mix(c, vec3(.110,.110,.082), smoothstep(.57,.72, 1.-m.b)*smoothstep(.45,.65,a.b)*.4);
-  return c;
-}
+${LIMESTONE}
 // the middle scale of a wall: ribs, gullies and hanging blocks taller than wide, with the shadows they throw on each other.
 // xy = slope along the wall and up, z = how far out it stands, w = in the shadow of a neighbour
 vec4 ribs(vec2 q, vec2 dx, vec2 dy, vec2 toSun){

@@ -1,7 +1,7 @@
 import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, layers, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
-import { CLOUDSHADE } from "./land";
+import { CLOUDSHADE, LIMESTONE } from "./land";
 import { Director, sampleFlight } from "../film/director";
 import { heightAt, normalAt, STRIP } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
@@ -535,7 +535,7 @@ export class Crags {
 const VS = `layout(location=0) in vec3 aP; layout(location=1) in vec4 iC; layout(location=2) in vec4 iT; layout(location=3) in vec4 iN; layout(location=4) in vec4 iB;
 uniform vec3 uCam; uniform mat4 uVP; uniform vec2 uHalf; uniform float uTime; uniform sampler2D uPhoto, uPhotoS, uDetail; uniform highp sampler2DArray uScan;
 ${DEPTH}${HEIGHT}${ATMOS}${CLOUDSHADE}
-out vec3 vRel, vWall, vTone, vT, vB, vN; out vec2 vUv; out float vSun, vAo, vOut, vMirror, vFade;
+out vec3 vRel, vWall, vTone, vShade, vT, vB, vN; out vec2 vUv; out float vSun, vAo, vOut, vMirror, vFade;
 void main(){
   float m = sign(iT.w), size = iC.w; vec3 t = iT.xyz, n = iN.xyz, b = cross(n, t);
   float X = aP.x*size*iN.w*m, Y = aP.y*size/iN.w, bend = iB.x*X*X + iB.y*X*Y + iB.z*Y*Y;
@@ -550,8 +550,8 @@ void main(){
   vec3 wn; float sun, ao; surface(W.xz, wn, sun, ao);
   { vec4 c = textureLod(uBake, W.xz/SZ+.5, 2.6); float cliff = smoothstep(.72,.45,wn.y)*(1.-inStrip(W.xz)*.6); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); wn = normalize(mix(wn, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); }
   vec3 soft = mix(textureLod(uPhoto, W.xz/SZ+.5, 5.).rgb, textureLod(uPhotoS, (W.xz-ST.xy)/ST.zw, 6.).rgb, inStrip(W.xz));
-  soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93));
-  vTone = mix(vec3(.202,.197,.184), soft*vec3(1.01,1.,.92)*(.21/max(.05,dot(soft,vec3(.3,.55,.15)))), .45);
+  soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); float gray = dot(soft,vec3(.3,.55,.15));
+  vTone = mix(vec3(.202,.197,.184), soft*vec3(1.01,1.,.92)*(.21/max(.05,gray)), .45);
   // the normal the ground round it is lit by: softer than the face itself
   vWall = wn;
   vSun = sun; vAo = ao; vOut = Z; vMirror = m; vFade = iB.w; vT = t; vB = b; vN = n; vUv = aP.xy/uHalf*.5+.5;
@@ -561,14 +561,16 @@ void main(){
   vec3 stain = mix(vec3(1.), vec3(1.09,1.0,.88), smoothstep(.54,.74,textureLod(uDetail, vec2((P.x+P.z)/61., bed/29.)+.31, 1.5).b));
   vec3 Q = vec3(P.x*.79-P.z*.61, P.y+P.x*.13, P.x*.61+P.z*.79), aw = pow(abs(vWall), vec3(4.)); aw /= aw.x+aw.y+aw.z;
   float g0 = dot(aw, vec3(textureLod(uScan,vec3(vec2(Q.z,-Q.y)/58.,0.),3.).b, textureLod(uScan,vec3(vec2(Q.x,-Q.z)/58.,0.),3.).b, textureLod(uScan,vec3(vec2(Q.x,-Q.y)/58.,0.),3.).b));
-  vTone *= stain*mix(.72,1.28,smoothstep(.3,.7,tone))*mix(.85,1.15,smoothstep(.35,.65,thin))*mix(1., 2.*g0, .75);
+  vTone *= stain; vShade = vec3(mix(.72,1.28,smoothstep(.3,.7,tone))*mix(.85,1.15,smoothstep(.35,.65,thin))*mix(1., 2.*g0, .75), clamp(gray/.12, .85, 1.15), bed);
   vSun *= cloudShade(P);
   vRel = P - uCam; gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
 
-const FS = (fading: boolean) => `${fading ? "#define FADING\n" : ""}in vec3 vRel, vWall, vTone, vT, vB, vN; in vec2 vUv; in float vSun, vAo, vOut, vMirror, vFade; out vec4 o;
+const FS = (fading: boolean) => `${fading ? "#define FADING\n" : ""}in vec3 vRel, vWall, vTone, vShade, vT, vB, vN; in vec2 vUv; in float vSun, vAo, vOut, vMirror, vFade; out vec4 o;
 uniform vec3 uCam; uniform float uLayer; uniform sampler2D uRock, uDetail; uniform highp sampler2DArray uCrag, uScan;
 ${ATMOS}${NOISE}
+vec3 gX, gY;
+${LIMESTONE}
 void main(){
 #ifdef FADING
   float k = ign(gl_FragCoord.xy); if (vFade > 0. ? k >= vFade : k < 1.+vFade) discard;
@@ -592,13 +594,15 @@ void main(){
   // the same grain as the wall round it
   float g1 = dot(w, vec3(texture(uScan,vec3(P.z,-P.y,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.z,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.y,0.)/vec3(13.,13.,1.)).b));
   vec3 grit = texture(uDetail, P.xz/2.3 + P.y*.31).rgb - .5;
-  vec3 alb = vTone*clamp(mix(1., 2.*g1, .75), .4, 1.6)
+  gX = dFdx(vRel); gY = dFdy(vRel);
+  vec3 stone_ = dist < 800. ? mix(limestone(P, vShade.z, vWall)*vShade.y, vTone, smoothstep(350.,800.,dist)) : vTone;
+  vec3 alb = stone_*vShade.x*clamp(mix(1., 2.*g1, .75), .4, 1.6)
     *mix(1., clamp(bright,.35,1.6), (.65+.35*seam)*mix(.35,1.,front))*mix(.8,1.2,smoothstep(.2,.85,r.b))*mix(.62,1.,smoothstep(.55,1.,r.a))*(1.+.4*grit.z*exp(-dist/60.));
   // fresh snow on whatever faces up, from the same altitude as on the ground
   float line = smoothstep(1050., 2050., P.y);
   // by the true face first: the leaning normal would put snow under the ledges
   float up_ = mix(face.y, N.y, .25) + .12*step(.4, face.y);
-  float sn = smoothstep(0.,.12,line)*smoothstep(-.07,.07, up_ + .35*grit.z + .2*grit.x + .25*(1.-bright) + 1.1*(texture(uDetail, P.xz/11. + P.y*.07).b-.5) - mix(1.1,.78,line));
+  float sn = smoothstep(0.,.12,line)*smoothstep(-.07,.07, up_ + .35*grit.z + .2*grit.x + .25*(1.-bright) + 1.1*(texture(uDetail, P.xz/11. + P.y*.07).b-.5) - mix(1.15,.92,line));
   // the rim is bent back into the wall: its slope is not a ledge, and capped it would read as icing
   vec2 e = vUv*2.-1.; sn *= 1. - .85*smoothstep(.55, .85, sqrt(sqrt(dot(e*e, e*e))));
   alb = mix(alb, vec3(.60,.64,.69)*(1.+.12*grit.y), sn);
