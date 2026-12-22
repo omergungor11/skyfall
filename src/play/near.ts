@@ -4,7 +4,7 @@ import { boxDistance } from "../scene/crags";
 import type { bounds, Crag } from "../scene/crags";
 import { HZ, Phase } from "../physics/flight";
 import type { Flight, Sample } from "../physics/flight";
-import { add, addScaled, clamp, cross, damp, dot, len, mix, mix3, norm, scale, smoothstep, sub } from "../math/vec";
+import { add, addScaled, clamp, cross, damp, dot, len, mix, mix3, norm, quatRotate, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 import { heightAt, normalAt } from "../world/terrain";
@@ -32,13 +32,11 @@ export interface Close {
   kick: Vec3;
   /** the way to the surface, settled: length 1 when hard on it. The camera leans this way */
   lean: Vec3;
-  /** and by this many metres */
-  sink: number;
 }
 /** Something went past within a few metres. */
 export interface Pass { t: number; side: number; strength: number }
 /** Where air pressed down by the suit meets the surface. */
-export interface Touch { t: number; p: Vec3; n: Vec3; v: Vec3; lift: number; snow: number }
+export interface Touch { t: number; p: Vec3; n: Vec3; v: Vec3; lift: number; snow: number; /** the pilot, and the way to their right wing tip */ c: Vec3; r: Vec3 }
 
 interface Entry extends Close { raw: number; string: number; detour: Vec3; toward: Vec3; kickV: Vec3; touch: Touch }
 
@@ -47,15 +45,19 @@ const DIRS = 10;
 /** Metres kept between the chase camera and any surface. */
 export const ROOM = 0.45;
 /** Metres from the pilot the chase camera comes to, hard on the ground. */
-const CLOSE = 3.3;
+const CLOSE = 2.1;
+/** and how far over their back. */
+const OVER = 0.52;
 
 /** How strongly the surface streams by: v / d is the rate the ground turns past the eye. */
 export const gripOf = (dist: number, speed: number) =>
   clamp(Math.log(Math.max(1e-3, speed / Math.max(1.2, dist)) / 1.9) / Math.log(20 / 1.9), 0, 1) * smoothstep(16, 38, speed);
 
 export class Near {
+  /** for comparisons by script: as if the mountain were always far off */
+  off = false;
   private grid = new Map<number, Boxed[]>();
-  private known = new WeakMap<Flight, { list: Entry[]; passes: Pass[]; high: number; low: number; at: Entry | null }>();
+  private known = new WeakMap<Flight, { list: Entry[]; passes: Pass[]; high: number; low: number; at: Entry | null; stir: number }>();
 
   constructor(private terrain: Terrain, crags: readonly Boxed[] = []) {
     for (const c of crags) {
@@ -177,7 +179,7 @@ export class Near {
     const now = gripOf(dist, v) * airborne;
     const [gl, gr] = [gripOf(left_, v) * airborne, gripOf(right_, v) * airborne];
     const dt = 1 / HZ;
-    const follow = (key: "grip" | "hold" | "side" | "wall" | "sink", to: number, up: number, down: number) => mix(was?.[key] ?? 0, to, damp(1 / (to > (was?.[key] ?? 0) ? up : down), dt));
+    const follow = (key: "grip" | "hold" | "side" | "wall", to: number, up: number, down: number) => mix(was?.[key] ?? 0, to, damp(1 / (to > (was?.[key] ?? 0) ? up : down), dt));
     const grip = follow("grip", now, 0.07, 0.3);
     // what the last second held on to and the air has now let go of
     const relief = clamp(mix(was ? was.relief : 0, 0, damp(1.1, dt)) + Math.max(0, (was?.grip ?? 0) - grip) * 1.5 - Math.max(0, grip - (was?.grip ?? 0)), 0, 1);
@@ -185,31 +187,33 @@ export class Near {
     let [kick, kickV]: [Vec3, Vec3] = [was?.kick ?? [0, 0, 0], was?.kickV ?? [0, 0, 0]];
     kickV = add(kickV, scale(add(scale(kick, -24 * 24), scale(kickV, -13)), dt));
     kick = addScaled(kick, kickV, dt);
-    const hold = follow("hold", now, 0.22, 0.65);
+    detour = mix3(was?.detour ?? [0, 0, 0], detour, damp(1 / 0.065, dt)); // a crag's edge comes into reach all at once
+    const hold = follow("hold", now, 0.3, 0.7);
     const lean = mix3(was?.lean ?? [0, 0, 0], scale(norm(toward), hold), damp(1 / 0.16, dt));
     const n = normalAt(this.terrain, s.p[0], s.p[2], 1.5);
     const y = heightAt(this.terrain, s.p[0], s.p[2]);
     // the same rule of thumb the ground shader follows: high up it holds on slopes, lower down only on the flat
     const line = smoothstep(1050, 2050, y);
-    const edge = mix(1.04, 0.7, line) - 0.15; // ledges and hollows hold it on slopes that would shed it on average
+    const edge = mix(1.04, 0.7, line) - 0.06; // ledges and hollows hold it on slopes that would shed it on average
     const p: Vec3 = [s.p[0] + toward[0], s.p[1] + toward[1], s.p[2] + toward[2]];
     return {
       raw, dist, string, toward, detour, hold, lean, grip, relief, kick, kickV,
-      sink: follow("sink", Math.min(1.1, 0.24 * dist), 0.2, 0.2),
       side: follow("side", (gr - gl) / Math.max(0.12, gr + gl), 0.1, 0.1),
       wall: follow("wall", Math.max(gl, gr), 0.08, 0.35),
-      touch: { t: s.t, p, n: norm(scale(toward, -1)), v: s.v, lift: airborne * smoothstep(7, 2.2, raw) * smoothstep(20, 45, v), snow: smoothstep(edge - 0.1, edge + 0.04, n[1]) * smoothstep(0, 0.12, line) },
+      touch: { t: s.t, p, n: norm(scale(toward, -1)), v: s.v, c: addScaled(s.p, quatRotate(s.q, [0, 0, 1]), -0.35), r: scale(quatRotate(s.q, [1, 0, 0]), 0.85), lift: airborne * smoothstep(8.5, 3, raw) * smoothstep(20, 45, v), snow: smoothstep(edge - 0.1, edge + 0.04, n[1]) * smoothstep(0, 0.12, line) },
     };
   }
 
   private read(f: Flight) {
     let k = this.known.get(f);
-    if (!k) this.known.set(f, (k = { list: [], passes: [], high: 0, low: Infinity, at: null }));
+    if (!k) this.known.set(f, (k = { list: [], passes: [], high: 0, low: Infinity, at: null, stir: 0 }));
     while (k.list.length < f.samples.length) {
       const s = f.samples[k.list.length]!;
       const was = k.list.at(-1) ?? null;
       const e = this.entry(s, was, f);
       k.list.push(e);
+      e.touch.lift = Math.min(1.5, e.touch.lift + k.stir * smoothstep(9, 3, e.raw)); // what an outcrop has just shed
+      k.stir *= 0.88;
       // an outcrop: near, then nearer, then falling behind
       if (e.raw < k.low) (k.low = e.raw), (k.at = e);
       else if (e.raw > k.low + 0.9) {
@@ -218,6 +222,7 @@ export class Near {
         if (k.high - k.low > 1.3 && strength > 0.05 && k.at && s.t - (last?.t ?? -9) > 0.22) {
           const to = norm(k.at.toward);
           const right = norm(cross([s.v[0], 0, s.v[2] + 1e-6], [0, 1, 0]));
+          k.stir = strength;
           k.passes.push({ t: s.t, side: clamp(dot(to, right) * 1.3, -1, 1), strength });
           // thrown away from it
           e.kickV = addScaled(e.kickV, to, -5.5 * strength);
@@ -235,8 +240,8 @@ export class Near {
     const u = clamp(t * f.hz, 0, list.length - 1.001);
     const i = Math.floor(u);
     const [a, b, k] = [list[i]!, list[i + 1] ?? list[i]!, u - i];
-    const m = (key: "dist" | "grip" | "hold" | "relief" | "side" | "wall" | "sink") => mix(a[key], b[key], k);
-    return { dist: m("dist"), grip: m("grip"), hold: m("hold"), relief: m("relief"), side: m("side"), wall: m("wall"), sink: m("sink"), kick: mix3(a.kick, b.kick, k), lean: mix3(a.lean, b.lean, k) };
+    const m = (key: "dist" | "grip" | "hold" | "relief" | "side" | "wall") => mix(a[key], b[key], k);
+    return { dist: m("dist"), grip: m("grip"), hold: m("hold"), relief: m("relief"), side: m("side"), wall: m("wall"), kick: mix3(a.kick, b.kick, k), lean: mix3(a.lean, b.lean, k) };
   }
   passes(f: Flight): readonly Pass[] {
     return this.read(f).passes;
@@ -249,41 +254,60 @@ export class Near {
     return out;
   }
 
+  /** Something has just gone by: swells and is gone within half a second, below zero on the left. */
+  private event(f: Flight, t: number): number {
+    let e = 0;
+    const { passes } = this.read(f);
+    for (let i = passes.length - 1; i >= 0 && passes[i]!.t > t - 0.65; i--) {
+      const { t: at, side, strength } = passes[i]!;
+      const x = strength * smoothstep(0, 0.2, t - at) * smoothstep(0.65, 0.2, t - at);
+      if (x > Math.abs(e)) e = side < 0 ? -x : x;
+    }
+    return e;
+  }
+
   /** For the renderer: how close, and what has been stirred up. */
   scene(f: Flight, t: number, seconds: number) {
-    return { grip: this.at(f, t).grip, touches: this.touches(f, t, seconds) };
+    if (this.off) return { grip: 0, burst: 0, touches: [] };
+    return { grip: this.at(f, t).grip, burst: Math.abs(this.event(f, t)), touches: this.touches(f, t, seconds) };
   }
 
   /** What closeness does to a camera that was set without knowing about it. Other effects may have moved it before. */
   camera(view: "Helmet" | "Chase" | "Free", cam: Camera, f: Flight, t: number): Camera {
     if (view === "Free") return cam;
+    if (this.off) return { ...cam, eye: [cam.eye[0], Math.max(cam.eye[1], heightAt(this.terrain, cam.eye[0], cam.eye[2]) + 0.9), cam.eye[2]] };
+    const event = this.event(f, t);
+    const roll = (cam.roll ?? 0) + 0.09 * event; // leans away from what went by
     const c = this.at(f, t);
     const fwd = sub(cam.target, cam.eye);
     const reach = len(fwd);
     // a fine tremor, not a sway: fast, and small enough to blur rather than to steer
     const s = sampleFlight(f, t);
     // a fast dive already shakes and widens the picture: near the ground it gets the rest, not the sum
-    const tremble = (0.0035 * c.grip + 0.0075 * c.grip * c.grip) * reach * mix(1, 0.5, smoothstep(58, 85, len(s.v)));
-    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov));
+    const tremble = (0.003 * c.grip + 0.003 * c.grip * c.grip) * reach * mix(1, 0.5, smoothstep(58, 85, len(s.v)));
+    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov)) + 4 * Math.abs(event);
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch
-      const look = add(addScaled(addScaled(fwd, c.lean, 0.27 * reach), shake, tremble), scale(c.kick, 0.28 * reach));
+      const look = add(addScaled(addScaled(fwd, c.lean, 0.46 * reach), shake, tremble), scale(c.kick, 0.18 * reach));
       const eye = addScaled(cam.eye, c.kick, 0.35);
-      return { ...cam, eye, target: add(eye, look), fov: wider(9, 100, 114) };
+      return { ...cam, eye, target: add(eye, look), roll, fov: wider(9, 100, 114) };
     }
-    const sink = c.sink * (1 - 0.8 * (cam.load ?? 0)); // a pull-out has pressed it down already, and shows the wings
     let eye = cam.eye;
     let target = cam.target;
-    // nearer to the pilot and down to half their height, where the surface streams past the lens;
-    // and back out past where it was once the ground is gone
-    const off = sub(eye, s.p);
-    const far = Math.max(1e-3, len(off));
-    const pull = far > CLOSE ? mix(far, CLOSE, c.hold) + 1.4 * c.relief * (1 - c.hold) : far; // speed may have brought it in already
-    eye = addScaled(add(s.p, scale(off, pull / far)), c.lean, sink);
-    target = add(addScaled(addScaled(target, shake, tremble), c.lean, 1.1 * sink), scale(c.kick, 0.7));
+    // in open air it hangs well back; near the ground it comes in right behind the feet, low over the pilot's back
+    // (level with them the wings are edge on and the suit stands against the far mountains, which looks high)
+    const dir = norm(s.v);
+    const back = quatRotate(s.q, [0, 1, 0]);
+    const over = norm(add([0, 0.45, 0], scale(back, 0.55)));
+    const near = add(scale(dir, -CLOSE), scale(over, OVER));
+    let off = scale(sub(eye, s.p), 1 + 0.35 * c.relief * (1 - c.hold));
+    off = mix3(off, near, c.hold);
+    eye = add(s.p, off);
+    target = mix3(target, addScaled(addScaled(s.p, dir, 5), c.lean, 1.7), c.hold);
+    target = add(addScaled(target, shake, tremble), scale(c.kick, 0.7));
     eye = addScaled(eye, c.kick, 0.8);
-    return { ...cam, eye: this.clear(eye, s, f, t), target, fov: wider(9, 80, 98) };
+    return { ...cam, eye: this.clear(eye, s, f, t), target, roll: roll - s.bank * 0.2 * c.hold, fov: wider(4, 80, 98) };
   }
 
   /**

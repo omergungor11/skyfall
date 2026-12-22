@@ -449,6 +449,7 @@ export class Smoke {
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 aU; layout(location=2) in float aA; ${COMMON}${DEPTH}
 out vec3 vRel; out vec4 vU; out float vA; void main(){ vRel=aP; vU=aU; vA=aA; gl_Position = logz(uVP*vec4(aP,1.)); }`,
       `in vec3 vRel; in vec4 vU; in float vA; out vec4 o; uniform sampler2D uDetail; uniform float uSunVis;
+uniform float uNear;
 ${COMMON}${ATMOS}
 void main(){
   float r = abs(vU.x); float age = vU.z;
@@ -460,7 +461,7 @@ void main(){
   float hg = .35+1.6*pow(max(0.,dot(-V,SUN)),6.);
   vec3 alb = mix(vec3(.95,.13,.025), vec3(.95,.42,.25), smoothstep(0.,6.,age)*.7);
   vec3 col = alb/PI*(SUNLIGHT*uSunVis*(.55+.45*vU.x*.6+.25*n)*(.6+hg*.6) + SKYLIGHT*1.3);
-  a *= smoothstep(1.2, 6., dist);
+  a *= smoothstep(mix(1.2,.6,uNear), mix(6.,2.4,uNear), dist); // clear of the lens, but not gone when the camera comes in close
   o = vec4(aerial(col, uCam.y, -V, dist)*a, a);
 }`);
   }

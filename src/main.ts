@@ -34,6 +34,7 @@ const start = async () => {
   const director = new Director(flight, terrain);
   const r = new Renderer(gl, world, flight, body);
   const player = new Player(terrain, r.crags.boxes);
+  player.near.off = q.has("plain"); // for before-and-after pictures by script
   const floor = heightAt(terrain, 450, -308);
 
   let film = 0;

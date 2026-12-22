@@ -17,7 +17,7 @@ const b = await chromium.launch({ channel: "chrome", headless: true, args: ["--u
 const p = await b.newPage({ viewport: { width: w, height: h } });
 p.on("pageerror", (e) => console.log("page error:", e.message));
 p.on("console", (m) => m.type() === "error" && console.log("page:", m.text()));
-await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&size=${w}x${h}`);
+await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&size=${w}x${h}${process.env.Q ?? ""}`);
 await p.waitForFunction(() => "skyfall" in window || "skyfallError" in window, null, { timeout: 60000 });
 for (const view of views) {
   const dir = `out/skim/${name}-${view}`;

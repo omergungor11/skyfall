@@ -48,7 +48,7 @@ export interface FrameState {
   /** changes whenever the picture jumps (another shot, view or flight): history from before is worthless */
   cut?: string;
   /** a player's flight close to the mountain: how close (0..1), and where the suit's air has touched it lately */
-  near?: { grip: number; touches: readonly Touch[] };
+  near?: { grip: number; /** something is just going by, 0..1 */ burst: number; touches: readonly Touch[] };
 }
 
 const BLOOM = 6;
@@ -292,7 +292,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.smoke.draw(frame, this.land.maps);
     this.flecks.draw(frame, grip);
     this.spray.update(f.near?.touches ?? []);
-    this.spray.draw(frame);
+    this.spray.draw(frame, this.land.maps, grip, f.near?.burst ?? 0);
     this.puff.draw(frame, this.flight, f.time);
 
     if (this.msaa !== this.scene) {
@@ -317,7 +317,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     bind(gl, this.cloud);
     use(gl, this.p.clouds!, frame, this.land.maps, src, { uVol: this.volume, uMip: 0, uSeed: dither });
     fullscreen(gl);
-    this.spray.drawSoft(frame, this.land.maps, src, grip);
+    this.spray.drawSoft(frame, this.land.maps, src, grip, f.near?.burst ?? 0);
 
     const zoom = 1 / Math.tan((f.cam.fov * Math.PI) / 360);
     bind(gl, this.ao);

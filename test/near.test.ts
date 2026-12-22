@@ -91,9 +91,7 @@ describe.each(flights)("the chase camera, $name", ({ p }) => {
       const rel = (x: typeof a) => sub(x.cam.eye, p.flight.samples[0] && at(x.t));
       // the plain follow camera swings round as the pilot tips forward off the edge: that is its own business
       if (a.t < f.events.exit + 5) continue;
-      // and through a crag, which v0.8 is to make solid, it has to get out of the way in a hurry
-      const inRock = boxes.some(({ k, b: x }) => len(sub(x.mid, a.s.p)) < x.r + 12 && boxDistance(k, x, a.s.p) < 9);
-      worst = Math.max(worst, len(sub(rel(b), rel(a))) * (inRock ? 0.6 : 1));
+      worst = Math.max(worst, len(sub(rel(b), rel(a))));
       expect(Math.abs(b.cam.fov - a.cam.fov)).toBeLessThan(1);
     }
     console.log("largest step against the pilot", worst.toFixed(2), "m");
