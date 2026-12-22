@@ -6,9 +6,12 @@ import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
 import { FAR_N, FAR_SIZE, SIZE, WATER_Y } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { rng } from "../math/noise";
+import type { Vec3 } from "../math/vec";
+import type { Frustum } from "../gfx/gl";
 
 const GRID = 128;
 const LEVELS = 10;
+const PATCH = 16;
 
 /** Tileable detail noise: rg = gradient, b = fbm, a = cellular cracks. */
 const detailTexture = (gl: GL): Tex => {
@@ -80,13 +83,15 @@ export class Land {
     const v: number[] = [];
     const idx: number[] = [];
     for (let j = 0; j <= GRID; j++) for (let i = 0; i <= GRID; i++) v.push(i - GRID / 2, j - GRID / 2);
-    for (let j = 0; j < GRID; j++)
-      for (let i = 0; i < GRID; i++) {
-        const a = j * (GRID + 1) + i;
-        const b = a + GRID + 1;
-        if ((i + j) & 1) idx.push(a, b, a + 1, a + 1, b, b + 1);
-        else idx.push(a, b, b + 1, a, b + 1, a + 1);
-      }
+    for (let q = 0; q < GRID / PATCH; q++)
+      for (let p = 0; p < GRID / PATCH; p++)
+        for (let j = q * PATCH; j < (q + 1) * PATCH; j++)
+          for (let i = p * PATCH; i < (p + 1) * PATCH; i++) {
+            const a = j * (GRID + 1) + i;
+            const b = a + GRID + 1;
+            if ((i + j) & 1) idx.push(a, b, a + 1, a + 1, b, b + 1);
+            else idx.push(a, b, b + 1, a, b + 1, a + 1);
+          }
     this.grid = createMesh(gl, [2], new Float32Array(v), new Uint32Array(idx));
     this.quad = createMesh(gl, [2], new Float32Array(v.map((x) => x / GRID)), new Uint32Array(idx));
     this.terrain = createProgram(gl, "terrain", TERRAIN_VS, TERRAIN_FS);
@@ -132,7 +137,7 @@ void main(){
     return out;
   }
 
-  draw(frame: Record<string, UniformValue>, cam: readonly number[]) {
+  draw(frame: Record<string, UniformValue>, cam: Vec3, see: Frustum) {
     const gl = this.gl;
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
@@ -142,7 +147,19 @@ void main(){
       const c = 0.75 * 2 ** l;
       const s = c * 2;
       gl.uniform4f(u.get("uLevel")!.loc, c, Math.floor(cam[0]! / s) * s, Math.floor(cam[2]! / s) * s, l === 0 ? 0 : 1);
-      drawMesh(gl, this.grid);
+      gl.bindVertexArray(this.grid.vao);
+      const n = GRID / PATCH;
+      const ox = Math.floor(cam[0]! / s) * s - cam[0];
+      const oz = Math.floor(cam[2]! / s) * s - cam[2];
+      for (let q = 0; q < n; q++)
+        for (let p = 0; p < n; p++) {
+          const x = (p - n / 2) * PATCH;
+          const z = (q - n / 2) * PATCH;
+          if (l > 0 && x >= -PATCH && x < PATCH && z >= -PATCH && z < PATCH) continue; // finer ring covers it
+          const pad = c * 3;
+          if (!see([ox + x * c - pad, -cam[1], oz + z * c - pad], [ox + (x + PATCH) * c + pad, 4300 - cam[1], oz + (z + PATCH) * c + pad])) continue;
+          gl.drawElements(gl.TRIANGLES, PATCH * PATCH * 6, gl.UNSIGNED_INT, (q * n + p) * PATCH * PATCH * 24);
+        }
     }
     gl.disable(gl.CULL_FACE);
     use(gl, this.water, frame, this.maps);
@@ -185,14 +202,21 @@ void main(){
 
 const TERRAIN_FS = `in vec3 vRel; in float vHole; out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail; uniform vec3 uFocus;
 ${COMMON}${ATMOS}${HEIGHT}${NOISE}${SHADOW}
-vec4 tri(vec3 p, vec3 w){ return texture(uDetail,p.zy)*w.x + texture(uDetail,p.xz)*w.y + texture(uDetail,p.xy)*w.z; }
+// triplanar, but only along the axes that matter here
+vec4 tri(vec3 p, vec3 w){
+  vec3 dx = dFdx(p), dy = dFdy(p); vec4 s = vec4(0.);
+  if (w.x > .02) s += textureGrad(uDetail,p.zy,dx.zy,dy.zy)*w.x;
+  if (w.y > .02) s += textureGrad(uDetail,p.xz,dx.xz,dy.xz)*w.y;
+  if (w.z > .02) s += textureGrad(uDetail,p.xy,dx.xy,dy.xy)*w.z;
+  return s;
+}
 void main(){
   if (vHole < ${(GRID / 4 - 2).toFixed(1)}) discard;
   vec3 P = vRel + uCam; float dist = length(vRel); vec3 V = -vRel/dist;
   vec3 N; float sun, ao; surface(P.xz, N, sun, ao);
   // project by the drawn facet: baked normals are too soft right at a cliff's lip
   vec3 gN = normalize(cross(dFdx(vRel), dFdy(vRel))); gN *= sign(gN.y+1e-6);
-  vec3 w = pow(abs(normalize(mix(N, gN, .85*exp(-dist/600.)*smoothstep(.8,.45,gN.y)))), vec3(4.)); w /= w.x+w.y+w.z;
+  vec3 w = pow(abs(normalize(mix(N, gN, .85*exp(-dist/600.)*smoothstep(.8,.45,gN.y)))), vec3(7.)); w /= w.x+w.y+w.z; w = max(w-.02,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/90.), mid = exp(-dist/900.);
   vec4 d0 = tri(P/310., w), d1 = tri(P/47., w), d2 = tri(P/7.3, w), d3 = tri(P/1.1, w);
   // second, rotated reading at an odd scale hides the tile
@@ -207,7 +231,8 @@ void main(){
   vec3 dd = tri(P.zxy/2.9 + d2.b*.5, w.zxy).rgb;
   rock *= mix(1., .66+.68*d2.b, .8*mid) * mix(1., .6+.8*d3.b, near) * mix(1.,.55+.9*dd.b,near) * mix(.75,1.12,d1.a);
   rock *= 1. - .45*near*smoothstep(.07,.0,d3.a)*smoothstep(.45,.6,dd.b);
-  vec3 scree = mix(vec3(.2,.19,.18), vec3(.31,.29,.27), d2.b)*mix(1.,.7+.5*d3.a,near);
+  rock *= vec3(.46,.49,.54);
+  vec3 scree = mix(vec3(.095,.098,.105), vec3(.17,.175,.185), d2.b)*mix(1.,.7+.5*d3.a,near);
   float alt = P.y + 240.*(d0.b-.5) + 60.*(d1.b-.5);
   float green = smoothstep(1620.,1180.,alt);
   vec3 grass = mix(vec3(.050,.076,.024), vec3(.12,.13,.048), d1.b);
@@ -222,10 +247,10 @@ void main(){
   alb = mix(alb, vec3(.028,.047,.018)*(.6+.8*d2.b), forest*mix(.55,1.,smoothstep(1200.,3000.,dist)));
   float shore = smoothstep(WATER+2.6, WATER+.6, P.y); alb = mix(alb, vec3(.2,.185,.16)*(.6+.7*d3.b), shore);
   // snow settles on ledges and thins out with altitude
-  float line = smoothstep(1500., 2150., alt);
+  float line = smoothstep(780., 1400., alt);
   float hold = N.y + .3*(d1.b-.5) + .22*(d2.b-.5)*mid;
   float snow = line*smoothstep(.70-.16*line, .80-.14*line, hold);
-  snow = max(snow, smoothstep(1900.,2300.,alt)*smoothstep(.50,.62,hold)*.9);
+  snow = max(snow, smoothstep(1250.,1700.,alt)*smoothstep(.50,.62,hold)*.9);
   vec3 g = (d1.rgb*2.-1.)*.5 + (d2.rgb*2.-1.)*.75*mix(.35,1.,mid) + (d3.rgb*2.-1.)*.7*near + (d0.rgb*2.-1.)*.45;
   vec3 T = normalize(cross(N, vec3(0,.02,1))), B = cross(T,N);
   float rough = mix(mix(.35,1.35,smoothstep(.15,.4,steep)), .62, snow);

@@ -255,3 +255,14 @@ export const fullscreen = (gl: GL) => {
   gl.bindVertexArray(empty);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 };
+
+/** Box test against a view-projection matrix; box corners are camera-relative. */
+export type Frustum = (lo: readonly number[], hi: readonly number[]) => boolean;
+export const frustum = (m: Float32Array): Frustum => {
+  const row = (i: number) => [m[i]!, m[4 + i]!, m[8 + i]!, m[12 + i]!];
+  const w = row(3);
+  const planes = [0, 1].flatMap((i) => [1, -1].map((s) => row(i).map((v, k) => w[k]! + s * v)));
+  planes.push(w);
+  return (lo, hi) =>
+    planes.every((p) => p[0]! * (p[0]! > 0 ? hi[0]! : lo[0]!) + p[1]! * (p[1]! > 0 ? hi[1]! : lo[1]!) + p[2]! * (p[2]! > 0 ? hi[2]! : lo[2]!) + p[3]! > 0);
+};

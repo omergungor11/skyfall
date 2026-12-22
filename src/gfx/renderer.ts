@@ -1,10 +1,12 @@
 import type { GL, Program, Target, Tex, UniformValue } from "./gl";
 import {
-  bind, createMsaa, createProgram, createTarget, freeTarget, fullscreen, FULLSCREEN, hdr, use,
+  bind, createMsaa, createProgram, createTarget, freeTarget, frustum, fullscreen, FULLSCREEN, hdr, use,
 } from "./gl";
 import { ATMOS, DEPTH, FAR_PLANE, HEIGHT, NOISE, SUN, TONEMAP } from "./glsl";
 import { Land } from "../scene/land";
-import { cloudVolume, Flecks, Grass, HeroMesh, Smoke, Trees } from "../scene/things";
+import type { BodyMesh } from "../scene/body";
+import { Hero } from "../scene/hero";
+import { cloudVolume, Flecks, Grass, Smoke, Trees } from "../scene/things";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
@@ -48,7 +50,7 @@ export const viewProj = (c: Camera, aspect: number): { vp: Mat4; fwd: Vec3 } => 
 
 export class Renderer {
   private land: Land;
-  private hero: HeroMesh;
+  private hero: Hero;
   private trees: Trees;
   private grass: Grass;
   private smoke: Smoke;
@@ -65,12 +67,12 @@ export class Renderer {
   private h = 0;
   readonly treeCount: number;
   get head(): Vec3 {
-    return this.hero.body.eye;
+    return this.hero.eye;
   }
 
-  constructor(private gl: GL, private terrain: Terrain, private flight: Flight) {
+  constructor(private gl: GL, private terrain: Terrain, private flight: Flight, body: BodyMesh) {
     this.land = new Land(gl, terrain);
-    this.hero = new HeroMesh(gl);
+    this.hero = new Hero(gl, body);
     this.trees = new Trees(gl, terrain, flight);
     this.treeCount = this.trees.total;
     this.grass = new Grass(gl);
@@ -110,7 +112,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     if (this.msaa) gl.deleteFramebuffer(this.msaa.fbo);
     this.w = w;
     this.h = h;
-    this.msaa = createMsaa(gl, w, h, Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number));
+    this.msaa = createMsaa(gl, w, h, Math.min(Number(new URLSearchParams(location.search).get("aa") ?? 4), gl.getParameter(gl.MAX_SAMPLES) as number));
     this.scene = createTarget(gl, w, h, hdr(gl), "sample");
     this.cloud = createTarget(gl, w >> 1, h >> 1, hdr(gl));
     this.post = createTarget(gl, w, h, hdr(gl));
@@ -136,7 +138,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
   render(f: FrameState) {
     const gl = this.gl;
     const { w, h } = this;
-    const { vp, fwd } = viewProj(f.cam, w / h);
+    const { vp } = viewProj(f.cam, w / h);
     const cam = f.cam.eye;
     const prev = viewProj(f.prevCam, w / h).vp;
     const heroRel = sub(f.sample.p, cam);
@@ -147,7 +149,8 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const frame: Record<string, UniformValue> = {
       uCam: cam, uVP: vp, uTime: f.time, uHero: heroRel, uFocus: f.sample.p, uShadowM: shadowM, uShadow: this.shadow.depth!,
       uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uDetail: this.land.maps.uDetail!, uRes: [w, h],
-      uCamVel: scale(sub(cam, f.prevCam.eye), 60), uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06,
+      uCamVel: scale(sub(cam, f.prevCam.eye), 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / h,
+      uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06,
     };
 
     bind(gl, this.shadow);
@@ -161,9 +164,10 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!f.cam.hideHero) this.hero.draw(frame);
-    this.land.draw(frame, cam);
+    const see = frustum(vp);
+    this.land.draw(frame, cam, see);
     this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
-    this.trees.draw(frame, this.land.maps, cam, fwd, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
+    this.trees.draw(frame, this.land.maps, cam, see, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });
     gl.disable(gl.CULL_FACE);
     fullscreen(gl);
@@ -225,6 +229,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
 const REL = `vec3 rel(vec2 uv, float z){ vec4 a = uInv*vec4(uv*2.-1.,1.,1.); vec3 d = normalize(a.xyz/a.w); vec4 f = uInv*vec4(0.,0.,1.,1.);
 return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
 
+// Jitter scales with the step, so long far steps cannot band.
 const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime, uSeed;
 ${DEPTH}${ATMOS}${HEIGHT}${NOISE}${REL}
 const float Y0 = 1650., Y1 = 2380.;
@@ -237,7 +242,7 @@ float dens(vec3 p, bool fine){
   float d = 0.;
   if (a > 0. && a < 1.) {
     float shape = smoothstep(0.,.12,a)*smoothstep(1.,.35,a);
-    d = max(0., texture(uVol, q/1500.).r*.9 + shape*.55 - 1.34 + smoothstep(.47,.72,cov)*.62)*lane;
+    d = max(0., texture(uVol, q/1500.).r*.9 + shape*.55 - 1.34 + smoothstep(.38,.66,cov)*.62)*lane;
   }
   vec3 e = (p-PUFF)/vec3(62.,40.,70.); float r = dot(e,e);
   if (r < 1.) d = max(d, (1.-r)*.9 - .75 + .75*texture(uVol, p/210.).r);
@@ -254,10 +259,10 @@ void main(){
   if (t1 <= t0) { o = vec4(0.,0.,0.,1.); return; }
   float T = 1.; vec3 C = vec3(0.); float tm = 0., tw = 0.;
   float s = scatter(d).y*4.; float c = dot(d,SUN);
-  float j = fract(ign(gl_FragCoord.xy)+uSeed*.618034), t = t0 + j*12.;
-  for (int i=0;i<72;i++){
-    float dt = clamp((t-t0)*.05 + 9., 9., 420.); if (t > t1 || T < .02) break;
-    vec3 p = uCam + d*t; float k = dens(p,true);
+  float j = fract(ign(gl_FragCoord.xy)+uSeed*.618034), t = t0;
+  for (int i=0;i<54;i++){
+    float dt = clamp((t-t0)*.075 + 10., 10., 420.); if (t > t1 || T < .02) break;
+    vec3 p = uCam + d*(t + j*dt); float k = dens(p,true);
     if (k > 0.) {
       float l = 0.; float ls = 26.; for(int m=0;m<4;m++){ l += dens(p+SUN*ls,false)*ls; ls *= 2.1; }
       float a = k*.030*dt; float e = exp(-a);
@@ -288,7 +293,7 @@ void main(){
   vec4 q = uPrev*vec4(P,1.); vec2 v = q.w > 0. ? uv - (q.xy/q.w*.5+.5) : vec2(0.);
   float l = length(v*uRes); v *= min(1., uRes.y*.045/max(1e-3,l));
   float j = ign(gl_FragCoord.xy + uSeed*5.588) - .5; vec3 c = vec3(0.); float w = 0.;
-  int n = l > 1.2 ? 14 : 1;
+  int n = l > 1.2 ? 10 : 1;
   for (int i=0;i<n;i++){
     float k = n == 1 ? 0. : (float(i)+.5+j)/float(n)-.5; vec2 p = uv - v*k;
     vec3 rr = rel(p, viewZ(texture(uDepth,p).r)); // keep the pilot from smearing into the background

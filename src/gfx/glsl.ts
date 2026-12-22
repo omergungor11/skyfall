@@ -1,8 +1,8 @@
 import { FAR_SIZE, SIZE, WATER_Y } from "../world/terrain";
 
-/** Direction to the sun: morning light straight up the valley wall. */
+/** Direction to the sun: high and thin, through cold hazy air. */
 export const SUN = (() => {
-  const v = [0.74, 0.62, 0.46];
+  const v = [0.62, 0.66, 0.46];
   const l = Math.hypot(...v);
   return v.map((x) => x / l) as [number, number, number];
 })();
@@ -18,11 +18,11 @@ float viewZ(float d){ return exp2(d/LC) - 1.; }
 export const ATMOS = `
 const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
 const vec3 BR = vec3(5.8e-6, 13.5e-6, 33.1e-6);
-const float BM = 1.1e-5;
+const float BM = 4.2e-5;
 const float HR = 8000., HM = 1300.;
 const float PI = 3.14159265;
-const vec3 SUNLIGHT = vec3(1.0, .83, .64)*19.;
-const vec3 SKYLIGHT = vec3(.40, .57, .92)*3.9;
+const vec3 SUNLIGHT = vec3(1.0, .93, .84)*8.5;
+const vec3 SKYLIGHT = vec3(.55, .70, .95)*4.8;
 // optical depth of an exponential medium along a straight segment
 float depthExp(float h0, float dy, float dist, float H){
   float a = exp(-max(h0,-200.)/H);
@@ -42,7 +42,7 @@ vec3 aerial(vec3 col, float h0, vec3 dir, float dist){
   vec3 tr = BR*dr; float tm = BM*dm;
   vec3 T = exp(-(tr + tm*1.1));
   vec3 s = scatter(dir);
-  vec3 sun = vec3(1.,.88,.72)*22.;
+  vec3 sun = vec3(.86,.91,1.)*17.;
   vec3 ins = (tr*s.x*1.25 + vec3(tm)*(s.y+.035))/(tr + tm*1.1 + 1e-9)*sun;
   return col*T + ins*(1.-T);
 }

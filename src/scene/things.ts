@@ -1,73 +1,20 @@
-import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
+import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, texture3D, updateMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
 import { SHADOW } from "./land";
-import { FLOATS, Jumper } from "./jumper";
 import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { fbm, noise2, rng } from "../math/noise";
-import { add, cross, len, mix, norm, scale, smoothstep, sub } from "../math/vec";
+import { add, cross, mix, norm, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 type U = Record<string, UniformValue>;
 const COMMON = `uniform vec3 uCam; uniform mat4 uVP; uniform float uTime;`;
 
-// ---------------------------------------------------------------- hero ---
-export class HeroMesh {
-  readonly body = new Jumper();
-  private mesh: Mesh;
-  private prog: Program;
-  private depth: Program;
-  constructor(private gl: GL) {
-    this.mesh = createMesh(gl, [3, 3, 3, 1], 90000 * FLOATS);
-    this.prog = createProgram(gl, "hero",
-      `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in float aG;
-uniform vec3 uHero; ${COMMON}${DEPTH} out vec3 vRel, vN, vC, vL; out float vG;
-void main(){ vL=aP; vRel = aP + uHero; vN=aN; vC=aC; vG=aG; gl_Position = logz(uVP*vec4(vRel,1.)); }`,
-      `in vec3 vRel, vN, vC, vL; in float vG; out vec4 o; uniform float uSunVis;
-${COMMON}${ATMOS}${NOISE}${SHADOW}
-void main(){
-  float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(vN); if (dot(N,V) < 0.) N = -N;
-  float thin = smoothstep(2.,3.,length(vL)); // canopy cloth glows when backlit
-  float sh = mix(heroShadow(vRel + N*.012, .0009), 1., thin*.6)*uSunVis;
-  float nl = dot(N,SUN);
-  float weave = 1. + .10*(hash12(floor(vL.xy*900.))-.5)*exp(-dist*.5);
-  vec3 alb = vC*weave;
-  vec3 snow = SUNLIGHT*.13*uSunVis;
-  vec3 amb = mix(snow*vec3(.8,.85,1.), SKYLIGHT*1.5, .5+.5*N.y);
-  vec3 col = alb/PI*(SUNLIGHT*max(0.,nl)*sh + SUNLIGHT*max(0.,-nl)*(.05+.42*thin)*uSunVis + amb*1.4);
-  vec3 H = normalize(SUN+V); float F = .04+.96*pow(1.-max(0.,dot(N,V)),5.);
-  float p = mix(14., 900., vG*vG);
-  col += SUNLIGHT*sh*step(0.,nl)*pow(max(0.,dot(N,H)),p)*(p+8.)/50.*mix(.03,.09,vG);
-  vec3 R = reflect(-V,N);
-  vec3 env = mix(vec3(.55,.58,.62)*(.4+uSunVis), sky(normalize(vec3(R.x,abs(R.y),R.z)), uCam.y), smoothstep(-.15,.2,R.y));
-  col += env*F*mix(.12, .95, smoothstep(.5,1.,vG));
-  o = vec4(aerial(col, uCam.y, -V, dist),1.);
-}`);
-    this.depth = createProgram(gl, "heroDepth",
-      `layout(location=0) in vec3 aP; uniform vec3 uHero; uniform mat4 uShadowM; void main(){ gl_Position = uShadowM*vec4(aP+uHero,1.); }`,
-      `void main(){}`);
-  }
-  update(s: Sample, f: Flight, t: Terrain) {
-    this.body.build(s, f, (x, z) => heightAt(t, x, z));
-    updateMesh(this.gl, this.mesh, this.body.data, this.body.count * FLOATS);
-    this.mesh.count = this.body.count;
-  }
-  draw(frame: U) {
-    this.gl.disable(this.gl.CULL_FACE);
-    use(this.gl, this.prog, frame);
-    drawMesh(this.gl, this.mesh);
-  }
-  drawShadow(frame: U) {
-    use(this.gl, this.depth, frame);
-    drawMesh(this.gl, this.mesh);
-  }
-}
-
 // --------------------------------------------------------------- trees ---
 const CHUNK = 256;
-interface Chunk { x: number; z: number; y: number; n: number; near: Mesh; far: Mesh }
+interface Chunk { x: number; z: number; lo: number; hi: number; n: number; near: Mesh; mid: Mesh; far: Mesh }
 const conifer = (tiers: number, seg: number): Float32Array => {
   const v: number[] = [];
   const cone = (y0: number, y1: number, r0: number, droop: number, tint: number) => {
@@ -105,6 +52,7 @@ export class Trees {
   readonly total: number;
   constructor(private gl: GL, t: Terrain, f: Flight) {
     const near = conifer(8, 9);
+    const mid = conifer(4, 5);
     const far = conifer(1, 5);
     const rand = rng(4);
     const land = f.samples.at(-1)!.p;
@@ -142,8 +90,9 @@ export class Trees {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
       const inst = { buffer, layout: [4, 2] };
       this.chunks.push({
-        x: Math.floor(key / 100) * CHUNK - half + CHUNK / 2, z: (key % 100) * CHUNK - half + CHUNK / 2, y: list[1]!,
-        n: list.length / 6, near: createMesh(gl, [3, 1], near, undefined, inst), far: createMesh(gl, [3, 1], far, undefined, inst),
+        x: Math.floor(key / 100) * CHUNK - half + CHUNK / 2, z: (key % 100) * CHUNK - half + CHUNK / 2,
+        lo: list.reduce((m, v, i) => (i % 6 === 1 ? Math.min(m, v) : m), 1e9), hi: 26 + list.reduce((m, v, i) => (i % 6 === 1 ? Math.max(m, v) : m), -1e9),
+        n: list.length / 6, near: createMesh(gl, [3, 1], near, undefined, inst), mid: createMesh(gl, [3, 1], mid, undefined, inst), far: createMesh(gl, [3, 1], far, undefined, inst),
       });
     }
     this.prog = createProgram(gl, "trees",
@@ -167,22 +116,24 @@ void main(){
   o = vec4(aerial(col, uCam.y, -V, dist), 1.);
 }`);
   }
-  draw(frame: U, maps: U, cam: Vec3, fwd: Vec3, zoom: number) {
+  draw(frame: U, maps: U, cam: Vec3, see: Frustum, zoom: number) {
     const gl = this.gl;
     gl.disable(gl.CULL_FACE);
     use(gl, this.prog, frame, maps);
     for (const c of this.chunks) {
-      const d: Vec3 = [c.x - cam[0], c.y - cam[1], c.z - cam[2]];
-      const l = len(d);
-      if (l > 420 && d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2] < l * 0.2) continue;
-      if (l / zoom > 7000) continue;
-      drawMesh(gl, l / zoom < 620 ? c.near : c.far, c.n);
+      const x = c.x - cam[0];
+      const z = c.z - cam[2];
+      const r = CHUNK / 2 + 12;
+      // distance to the box, so a chunk next to the camera never drops detail
+      const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, c.lo - cam[1], cam[1] - c.hi), Math.max(0, Math.abs(z) - r)) / zoom;
+      if (l > 7000 || !see([x - r, c.lo - cam[1] - 2, z - r], [x + r, c.hi - cam[1], z + r])) continue;
+      drawMesh(gl, l < 70 ? c.near : l < 420 ? c.mid : c.far, c.n);
     }
   }
 }
 
 // --------------------------------------------------------------- grass ---
-const BLADES = 360;
+const BLADES = 290;
 /** Blades live on a world lattice that follows the camera; placed entirely on the GPU. */
 export class Grass {
   private mesh: Mesh;
@@ -192,10 +143,10 @@ export class Grass {
     this.prog = createProgram(gl, "grass",
       `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail; out vec3 vRel, vC, vN; out float vS;
 void main(){
-  const float S = .135; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
+  const float S = .15; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
   float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
   vec3 nn; float sun, ao; surface(w,nn,sun,ao); float h = heightAt(w,false);
-  float patchy = texture(uDetail, w/19.).b; float tall = (.07+.20*e*e+.12*smoothstep(.5,.8,patchy))*smoothstep(${((BLADES * 0.135) / 2).toFixed(1)}, 9., d)*step(68.8,h)*step(h,190.)*smoothstep(.8,.93,nn.y);
+  float patchy = texture(uDetail, w/19.).b; float tall = (.07+.20*e*e+.12*smoothstep(.5,.8,patchy))*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 9., d)*step(68.8,h)*step(h,190.)*smoothstep(.8,.93,nn.y);
   if (tall < .01) { gl_Position = vec4(2.); return; }
   float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .007+.0011*d;
   float bend = aP.y*aP.y*tall*(.35+.4*b); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));

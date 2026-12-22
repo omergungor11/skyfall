@@ -1,0 +1,19 @@
+// Contact sheet of the pilot from all round: tsx scripts/look.ts [--out name] t,yaw,pitch,dist ...
+import { mkdirSync } from "node:fs";
+import { chromium } from "playwright";
+const args = process.argv.slice(2);
+const oi = args.indexOf("--out");
+const out = "out/" + (oi >= 0 ? args.splice(oi, 2)[1]! : "look");
+mkdirSync(out, { recursive: true });
+const b = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+const p = await b.newPage({ viewport: { width: 1000, height: 640 } });
+p.on("pageerror", (e) => console.log("page error:", e.message));
+await p.goto("http://localhost:4181/?bare&size=1000x640");
+await p.waitForFunction(() => "skyfall" in window || "skyfallError" in window, null, { timeout: 60000 });
+const broken = await p.evaluate(() => (window as any).skyfallError);
+if (broken) { console.error(broken); await b.close(); process.exit(1); }
+for (const [i, a] of args.entries()) {
+  await p.evaluate((q) => (window as any).skyfall.look(...q), a.split(",").map(Number));
+  await p.screenshot({ path: `${out}/${String(i).padStart(2, "0")}.jpg`, type: "jpeg", quality: 92 });
+}
+await b.close();

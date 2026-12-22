@@ -4,6 +4,7 @@ import type { Camera } from "./gfx/renderer";
 import { simulate } from "./physics/flight";
 import { Director, sampleFlight } from "./film/director";
 import { Sound } from "./audio/sound";
+import type { BodyMesh } from "./scene/body";
 import type { Terrain } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
@@ -21,13 +22,20 @@ const loadTerrain = () =>
     w.onerror = (e) => no(new Error(e.message));
   });
 
+const loadBody = () =>
+  new Promise<BodyMesh>((ok, no) => {
+    const w = new Worker(new URL("./scene/body.worker.ts", import.meta.url), { type: "module" });
+    w.onmessage = (e: MessageEvent<BodyMesh>) => (ok(e.data), w.terminate());
+    w.onerror = (e) => no(new Error(e.message));
+  });
+
 const start = async () => {
   const canvas = $<HTMLCanvasElement>("view");
   const gl = createContext(canvas);
-  const terrain = await loadTerrain();
+  const [terrain, body] = await Promise.all([loadTerrain(), loadBody()]);
   const flight = simulate(terrain);
   const director = new Director(flight, terrain);
-  const r = new Renderer(gl, terrain, flight);
+  const r = new Renderer(gl, terrain, flight, body);
 
   let film = 0;
   let sim = 0;
@@ -73,7 +81,8 @@ const start = async () => {
     const prevCam = camAt(sim - sh, Math.max(0, at.x - sh / at.shot.dur / Math.max(rate, 0.1)));
     let fade = 1;
     if (mode === 0) fade = smoothstep(0, 1.6, film) * smoothstep(director.length, director.length - 1.8, film);
-    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: frameNo++ });
+    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: Math.floor((mode === 0 ? film : sim) * 60) });
+    frameNo++;
     const text = (id: string, v: string) => ($(id).textContent = v);
     text("alt", s.p[1].toFixed(0));
     text("spd", (len(s.v) * 3.6).toFixed(0));
@@ -93,6 +102,13 @@ const start = async () => {
       else film = t;
       draw();
       gl.finish();
+    },
+    /** Orbit the pilot: for inspecting the model. */
+    look: (t: number, y: number, p: number, d: number) => {
+      [yaw, pitch, dist] = [y, p, d];
+      mode = 3;
+      sim = t;
+      draw();
     },
     gpu: (n: number) => {
       const px = new Uint8Array(4);
@@ -223,5 +239,6 @@ const start = async () => {
 
 start().catch((e: Error) => {
   $("sub").textContent = e.message;
+  (window as unknown as { skyfallError: string }).skyfallError = e.message;
   console.error(e);
 });
