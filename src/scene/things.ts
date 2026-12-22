@@ -384,15 +384,15 @@ void main(){
   float tall = (.06 + .17*e*e + .17*clump + .10*m.lush)*(1.-.35*m.dry);
   tall = mix(tall, .035+.035*e, m.mown);
   float pick = fract(a*91.+e*7.);
-  float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.012+.085*max(m.dry, clump*.4)), pick);
+  float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.006+.04*max(m.dry, clump*.4)), pick);
   if (flower > 0.) tall = .09+.16*e;
-  if (seed > 0.) tall = .28+.24*e;
+  if (seed > 0.) tall = .22+.18*e;
   vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h)*smoothstep(.7,.9,nn.y);
   tall *= grows*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 8., d);
   if (tall < .012) { gl_Position = vec4(2.); return; }
   float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .006+.0011*d;
   float y = aP.y, x = aP.x*wid; bool head = gl_VertexID >= 6 && flower+seed > 0.;
-  if (flower+seed > 0.) { if (head) { x = aP.x == 0. ? 0. : sign(aP.x)*(flower > 0. ? .016+.0012*d : .007+.0009*d); y = aP.y > .9 ? 1. : flower > 0. ? .93 : .74; } else { x *= .45; y *= 1.5; } }
+  if (flower+seed > 0.) { if (head) { x = aP.x == 0. ? 0. : sign(aP.x)*(flower > 0. ? .016+.0012*d : .004+.0006*d); y = aP.y > .9 ? 1. : flower > 0. ? .93 : .86; } else { x *= .45; y *= 1.5; } }
   float bend = y*y*tall*(.3+.5*b)*(1.-.6*flower); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));
   vec3 P = vec3(w.x,h-.02,w.y); P.xz += r*x + (vec2(-r.y,r.x)+wind)*bend; P.y += y*tall;
   if (head && flower > 0.) P.xz += vec2(-r.y,r.x)*(aP.y > .9 ? .022+.0014*d : -.012);
@@ -402,7 +402,7 @@ void main(){
   ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55);
   vec3 ground = ph*.62*m.tint;
   vC = ground*mix(vec3(.86,.95,.9), vec3(1.22,1.12,.82), b)*mix(.45+.95*aP.y, .8+.4*aP.y, m.mown);
-  if (seed > 0. && head) vC = vec3(.30,.215,.095)*(.7+.6*b);
+  if (seed > 0. && head) vC = mix(ground*1.3, vec3(.17,.125,.055), .4+.5*b);
   if (flower > 0. && head) vC = m.bloom*(.8+.4*e);
   // far blades fade into the colour of the ground under them
   vFar = smoothstep(6., 19., d); if (!(head && flower > 0.)) vC = mix(vC, ground, vFar*.75);
