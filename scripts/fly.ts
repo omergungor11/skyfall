@@ -1,8 +1,9 @@
-import { generateTerrain, EDGE_X } from "../src/world/terrain";
+import { world } from "../test/world";
+import { EDGE_X } from "../src/world/terrain";
 import { simulate, Phase } from "../src/physics/flight";
 import { steadyGlide } from "../src/physics/aero";
 for (const a of [6, 10, 16, 22, 30, 40]) { const s = steadyGlide((a * Math.PI) / 180, 1200); console.log("alpha", a, "glide", s.ratio.toFixed(2), "km/h", (s.v * 3.6).toFixed(0)); }
-const f = simulate(generateTerrain(2048));
+const f = simulate(world());
 console.log(f.events, "minClear", f.minClearance.toFixed(1), "exit", f.exit);
 let i = 0, last = -1;
 for (const s of f.samples) if (i++ % 240 === 0 || s.phase !== last) { last = s.phase;

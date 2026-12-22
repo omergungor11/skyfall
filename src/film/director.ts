@@ -3,7 +3,7 @@ import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 import type { Flight, Sample } from "../physics/flight";
 import type { Camera } from "../gfx/renderer";
-import { heightAt } from "../world/terrain";
+import { heightAt, LEAP } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 
 export interface Shot {
@@ -135,6 +135,8 @@ export class Director {
     const x0 = f.exit;
     const P = (t: number) => sampleFlight(f, t);
     const stand: Vec3 = [x0[0], x0[1] + 1.1, x0[2]];
+    /** ahead of the jumper, up, to their right */
+    const off = (a: number, u: number, r: number): Vec3 => [LEAP[0] * a - LEAP[2] * r, u, LEAP[2] * a + LEAP[0] * r];
     const passA = this.flyby(ev.exit + 23, 1, 4, 14, -3);
     const passB = this.flyby(ev.exit + 36, 1, 4, 9);
     const edge = ((): ((t: number) => Camera) => {
@@ -163,17 +165,17 @@ export class Director {
         const k = smoothstep(0, 1, x);
         const a = mix(-0.95, -0.5, x);
         const d = 190 * Math.pow(0.1, k);
-        return this.rig({ eye: add(stand, [Math.cos(a) * d, mix(-62, -1.2, k), Math.sin(a) * d]), target: add(stand, [0, mix(14, 1.2, k), 0]), fov: 46 }, t, 0.25);
+        return this.rig({ eye: add(stand, off(Math.cos(a) * d, mix(-62, -1.2, k), Math.sin(a) * d)), target: add(stand, [0, mix(14, 1.2, k), 0]), fov: 46 }, t, 0.25);
       } },
-      { name: "edge", from: 2, dur: 4, rate: 0.6, cam: (t, x) => this.rig({ eye: add(stand, [mix(-3.6, -2.4, x), mix(1.5, 1.2, x), mix(1.9, 1.2, x)]), target: add(stand, [5, -1.9, -1.3]), fov: 50, blur: 0.4 }, t, 0.3, 0.5) },
-      { name: "face", from: 4.4, dur: 2.6, rate: 0.6, cam: (t, x) => this.rig({ eye: add(stand, [2.1, 0.35, mix(-1.2, -0.7, x)]), target: add(stand, [0, 0.38, 0]), fov: 34, blur: 1.2 }, t, 0.4, -900) },
+      { name: "edge", from: 2, dur: 4, rate: 0.6, cam: (t, x) => this.rig({ eye: add(stand, off(mix(-3.6, -2.4, x), mix(1.5, 1.2, x), mix(1.9, 1.2, x))), target: add(stand, off(5, -1.9, -1.3)), fov: 50, blur: 0.4 }, t, 0.3, 0.5) },
+      { name: "face", from: 4.4, dur: 2.6, rate: 0.6, cam: (t, x) => this.rig({ eye: add(stand, off(2.1, 0.35, mix(-1.2, -0.7, x))), target: add(stand, [0, 0.38, 0]), fov: 34, blur: 1.2 }, t, 0.4, -900) },
       { name: "leap", from: ev.exit - 1.05, dur: 4.6, rate: (x) => mix(0.9, 0.42, smoothstep(0.1, 0.4, x)) + 0.8 * smoothstep(0.75, 1, x), cam: (t, x) => {
         const p = P(t).p;
-        return this.rig({ eye: add(stand, [mix(1.4, 2.6, x), mix(3.4, 4.2, x), -2.6]), target: mix3(stand, p, smoothstep(0, 0.3, x)), fov: mix(52, 44, x), up: [0.5, 1, 0] }, t, 0.6, -900);
+        return this.rig({ eye: add(stand, off(mix(1.4, 2.6, x), mix(3.4, 4.2, x), -2.6)), target: mix3(stand, p, smoothstep(0, 0.3, x)), fov: mix(52, 44, x), up: off(0.5, 1, 0) }, t, 0.6, -900);
       } },
       { name: "wall", from: ev.exit + 1.7, dur: 4.4, rate: 0.8, cam: (t) => {
         const p = smoothPath(f, t, 0.1);
-        return this.rig({ eye: add(P(ev.exit + 4.0).p, [46, 10, -40]), target: p, fov: 15 }, t, 0.6);
+        return this.rig({ eye: add(P(ev.exit + 4.0).p, off(46, 10, -40)), target: p, fov: 15 }, t, 0.6);
       } },
       { name: "pull-out", from: ev.exit + 5.0, dur: 6.5, rate: 1, cam: (t, x) => this.chase(t, mix(6.5, 4.6, x), mix(2.2, 1.4, x), mix(1.8, -1.2, x), 58) },
       { name: "long lens", from: ev.exit + 11.5, dur: 5, rate: 1, cam: (t) => {
@@ -213,9 +215,9 @@ export class Director {
       } },
       { name: "crane", from: ev.land + 5.6, dur: 8.4, rate: 0.95, cam: (t, x) => {
         const k = smoothstep(0, 1, x);
-        const a = mix(0.35, 0.05, k);
-        const d = mix(7, 62, k * k);
-        return this.rig({ eye: add(end, [Math.cos(a) * d, mix(1.2, 5, k), Math.sin(a) * d]), target: add(end, [mix(0, -60, k * k), mix(0.6, 30, k * k), 0]), fov: mix(42, 52, k) }, t, 0.3);
+        const a = mix(-0.35, -0.75, k); // away from the farm
+        const d = mix(7, 34, k * k);
+        return this.rig({ eye: add(end, [Math.cos(a) * d, mix(1.2, 5, k), Math.sin(a) * d]), target: add(end, [mix(0, -14, k * k), mix(0.6, 5.5, k * k), 0]), fov: mix(42, 52, k) }, t, 0.3);
       } },
     ];
   }

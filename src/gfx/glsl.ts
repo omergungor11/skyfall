@@ -1,8 +1,8 @@
-import { FAR_SIZE, SIZE, WATER_Y } from "../world/terrain";
+import { FAR_SIZE, SIZE, STRIP } from "../world/terrain";
 
-/** Direction to the sun: high and thin, through cold hazy air. */
+/** Direction to the sun: a low afternoon sun in the south-west, raking across the face. */
 export const SUN = (() => {
-  const v = [0.62, 0.66, 0.46];
+  const v = [0.62, 0.60, -0.52];
   const l = Math.hypot(...v);
   return v.map((x) => x / l) as [number, number, number];
 })();
@@ -22,7 +22,7 @@ const float BM = 4.2e-5;
 const float HR = 8000., HM = 1300.;
 const float PI = 3.14159265;
 const vec3 SUNLIGHT = vec3(1.0, .93, .84)*8.5;
-const vec3 SKYLIGHT = vec3(.55, .70, .95)*4.8;
+const vec3 SKYLIGHT = vec3(.64, .725, .86)*5.6;
 // optical depth of an exponential medium along a straight segment
 float depthExp(float h0, float dy, float dist, float H){
   float a = exp(-max(h0,-200.)/H);
@@ -54,8 +54,10 @@ vec3 sky(vec3 dir, float h0){
 `;
 
 export const HEIGHT = `
-uniform sampler2D uH, uFar, uBake, uFarBake;
-const float SZ = ${SIZE.toFixed(1)}, FS = ${FAR_SIZE.toFixed(1)}, WATER = ${WATER_Y.toFixed(1)};
+uniform sampler2D uH, uFar, uStrip, uBake, uFarBake, uStripBake;
+const float SZ = ${SIZE.toFixed(1)}, FS = ${FAR_SIZE.toFixed(1)};
+const vec4 ST = vec4(${[STRIP.x, STRIP.z, STRIP.w, STRIP.d].map((v) => v.toFixed(1)).join(",")});
+float inStrip(vec2 p){ vec2 a = p-ST.xy, b = ST.xy+ST.zw-p; return smoothstep(4., 28., min(min(a.x,a.y),min(b.x,b.y))); }
 float tapH(sampler2D t, vec2 p){ // manual bilinear: float filtering is optional in WebGL2
   vec2 f = fract(p); ivec2 i = ivec2(floor(p)); ivec2 m = textureSize(t,0)-1;
   float a = texelFetch(t, clamp(i,ivec2(0),m),0).r, b = texelFetch(t, clamp(i+ivec2(1,0),ivec2(0),m),0).r;
@@ -71,14 +73,17 @@ float cubicH(sampler2D t, vec2 p){
 float farMix(vec2 p){ vec2 e = abs(p); return smoothstep(SZ*.5-420., SZ*.5-60., max(e.x,e.y)); }
 float heightAt(vec2 p, bool fine){
   float k = farMix(p), h = 0.;
-  if (k < 1.) { vec2 q = (p/SZ+.5)*vec2(textureSize(uH,0))-.5; h = fine ? cubicH(uH,q) : tapH(uH,q); }
+  if (k < 1.) { vec2 q = (p/SZ+.5)*vec2(textureSize(uH,0))-.5; float s = inStrip(p); vec2 r = p-ST.xy-.5;
+    if (s < 1.) h = fine ? cubicH(uH,q) : tapH(uH,q);
+    if (s > 0.) h = mix(h, fine ? cubicH(uStrip,r) : tapH(uStrip,r), s); }
   if (k > 0.) h = mix(h, tapH(uFar, (p/FS+.5)*vec2(textureSize(uFar,0))-.5), k);
   return h;
 }
 // xyz: normal, w: packed sun visibility + ambient occlusion
 void surface(vec2 p, out vec3 n, out float sun, out float ao){
   float k = farMix(p);
-  vec4 a = mix(texture(uBake, p/SZ+.5), texture(uFarBake, p/FS+.5), k);
+  float s = inStrip(p); vec4 a = mix(texture(uBake, p/SZ+.5), texture(uFarBake, p/FS+.5), k);
+  if (s > 0.) a = mix(a, texture(uStripBake, (p-ST.xy)/ST.zw), s);
   n = normalize(vec3(a.x, sqrt(max(.01,1.-dot(a.xy,a.xy))), a.y)); sun = a.z; ao = a.w;
 }
 `;
@@ -93,5 +98,16 @@ vec3 aces(vec3 x){
   const mat3 A = mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777);
   const mat3 B = mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
   x = A*x; x = (x*(x+.0245786)-.000090537)/(x*(.983729*x+.4329510)+.238081); return clamp(B*x,0.,1.);
+}
+`;
+
+/** The ground as photographed from the air, in linear light, sunlight already divided out. */
+export const PHOTO = `
+uniform sampler2D uPhoto, uPhotoS, uPhotoF;
+vec3 photo(vec2 p, float blur){
+  vec3 c = texture(uPhoto, p/SZ+.5, blur).rgb; float s = inStrip(p), k = farMix(p);
+  if (s > 0.) c = mix(c, texture(uPhotoS, (p-ST.xy)/ST.zw, blur+1.).rgb, s);
+  if (k > 0.) c = mix(c, texture(uPhotoF, p/FS+.5, max(0.,blur-4.)).rgb*1.15, k);
+  return c;
 }
 `;

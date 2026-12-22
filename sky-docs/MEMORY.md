@@ -1,5 +1,10 @@
 # Project Memory
 
+- Eksenler: x batı, z kuzey. Uçulan şerit (`STRIP`) metrede bir örnekli; dışı 4 m. Uçuş çizgisini şeridin dışına taşıma, kaya kabalaşır.
+- Atlama noktası uçuşu taşımalı: ilk 130 m'de zemin en az 236 m düşmüyorsa pilot yamaca çarpar.
+- Dik duvarda uzaktan yüzey normalini üçgenden alma; duvar dikey çizgi çizgi olur. Yumuşatılmış normal kullan.
+- Kaynak dosya değişince Vite sayfayı yeniler ve betikler bir kez "Failed to fetch" yazar; ikinci yükleme çalışıyorsa hata değildir.
+
 - Arazi yüksekliği CPU'da (`heightAt`) ve GPU'da (`cubicH`) aynı formülle okunur; birini değiştirirsen diğerini de değiştir.
 - Kübik enterpolasyon uçurum kenarında taşıp sahte tepe yapıyordu; `cr` bu yüzden sınırlı.
 - Arazi ya da pilot ayarı değişince uçuş çizgisi de değişir: kamera testleri (`test/director.test.ts`) bozulanı gösterir.

@@ -3,7 +3,7 @@ import {
 } from "../math/vec";
 import type { Quat, Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
-import { couloir, EDGE_X, heightAt, normalAt, WATER_Y } from "../world/terrain";
+import { couloir, EDGE2, EDGE_X, heightAt, LEAP, normalAt, SEA } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { airDensity, CANOPY, canopyCD, canopyCL, G, SUIT, suitCD, suitCL } from "./aero";
 
@@ -61,7 +61,7 @@ const windAt = (p: Vec3, t: number, agl: number): Vec3 => {
 
 export const simulate = (terrain: Terrain): Flight => {
   const exit = terrain.exit;
-  const ground = (x: number, z: number) => Math.max(WATER_Y, heightAt(terrain, x, z));
+  const ground = (x: number, z: number) => heightAt(terrain, x, z);
 
   let p: Vec3 = [exit[0], exit[1] + STAND, exit[2]];
   let v: Vec3 = [0, 0, 0];
@@ -70,7 +70,7 @@ export const simulate = (terrain: Terrain): Flight => {
   let since = 0;
   let theta = 1.45; // body pitch above horizontal; upright at the edge
   let thetaDot = 0;
-  let heading: Vec3 = [1, 0, 0];
+  let heading: Vec3 = [...LEAP];
   let bank = 0;
   let bankDot = 0;
   let inflate = 0;
@@ -89,17 +89,18 @@ export const simulate = (terrain: Terrain): Flight => {
 
   const line = (s: number) => {
     // blend from the launch point into the couloir
-    return mix(exit[2], couloir(s), smoothstep(120, 520, s));
+    const d = s + EDGE_X - exit[0];
+    return mix(exit[2] + (d * LEAP[2]) / LEAP[0], couloir(s), smoothstep(40, 230, d));
   };
   /** Height the pilot wants to be at, s metres down the line. */
   const wanted = (x: number, spd: number) => {
     const s = x - EDGE_X;
     let hi = -Infinity;
     for (let k = 0; k <= 6; k++) hi = Math.max(hi, ground(x + k * 9, line(s + k * 9)) + k * 5);
-    const tight = 20 + 8 * smoothstep(600, 800, s) * (1 - smoothstep(1150, 1400, s)) + 24 * (1 - smoothstep(450, 900, s)) + 10 * Math.sin(s / 210);
+    const tight = 22 + 20 * (1 - smoothstep(750, 1050, s)) + 6 * Math.sin(s / 210);
     return hi + tight + spd * 0.02;
   };
-  const target: Vec3 = [500, 0, 330];
+  const target: Vec3 = [450, 0, -308];
   target[1] = ground(target[0], target[2]);
   const finalDir: Vec3 = norm([0.12, 0, 1]);
 
@@ -109,7 +110,7 @@ export const simulate = (terrain: Terrain): Flight => {
     const air = sub(v, wind);
     const V = Math.max(0.01, len(air));
     const vd = scale(air, 1 / V);
-    const rho = airDensity(p[1]);
+    const rho = airDensity(p[1] + SEA);
     const qd = 0.5 * rho * V * V;
     let force: Vec3 = [0, -SUIT.mass * G, 0];
 
@@ -120,7 +121,7 @@ export const simulate = (terrain: Terrain): Flight => {
       theta = 1.45 - 0.5 * smoothstep(READY - 1, READY, t);
       g = 1;
       if (t >= READY) {
-        v = [3.6, 1.5, 0];
+        v = [LEAP[0] * 3.8, 1.5, LEAP[2] * 3.8];
         thetaDot = -0.75;
         ev.exit = t;
         go(Phase.Exit);
@@ -141,7 +142,7 @@ export const simulate = (terrain: Terrain): Flight => {
       const spd = Math.max(12, Math.hypot(v[0], v[2]));
       let aCmd: number;
       const look = clamp(spd * 1.6, 25, 110);
-      const past2 = s > 1960;
+      const past2 = s > EDGE2;
       if (qd < 260 && phase === Phase.Exit) aCmd = clamp(theta - gamma, 0.1, 0.62);
       else if (past2) aCmd = 0.29; // best glide out over the valley
       else {
@@ -159,7 +160,8 @@ export const simulate = (terrain: Terrain): Flight => {
       theta += thetaDot * DT;
 
       const lx = p[0] + look * 1.25;
-      const want: Vec3 = norm([lx - p[0], 0, line(lx - EDGE_X) - p[2]]);
+      const home = Math.hypot(target[0] - p[0], target[2] - p[2]);
+      const want: Vec3 = !past2 ? norm([lx - p[0], 0, line(lx - EDGE_X) - p[2]]) : home > 90 ? norm([target[0] - p[0], 0, target[2] - p[2]]) : heading;
       const side = heading[0] * want[2] - heading[2] * want[0];
       const bCmd = phase === Phase.Exit ? 0 : clamp(Math.atan((2.2 * side * spd * spd) / (look * G)), -1.0, 1.0);
       const wob = 0.05 * noise2(t * 0.9, 3) + 0.02 * noise2(t * 3.1, 8);
@@ -181,9 +183,9 @@ export const simulate = (terrain: Terrain): Flight => {
         go(Phase.Flight);
       }
       if (phase === Phase.Flight) {
-        if (s < 1950) minClearance = Math.min(minClearance, agl);
-        if (!ev.edge2 && agl > 170 && s > 1900) ev.edge2 = t;
-        if (ev.edge2 && t - ev.edge2 > 3.5 && (agl < 250 || t - ev.edge2 > 9)) {
+        if (s < EDGE2) minClearance = Math.min(minClearance, agl);
+        if (!ev.edge2 && agl > 170 && s > EDGE2 - 60) ev.edge2 = t;
+        if (ev.edge2 && t - ev.edge2 > 3.5 && p[1] - target[1] < 440) {
           ev.deploy = t;
           canopyUp = scale(vd, -1);
           hang = norm(add(scale(heading, Math.cos(theta)), [0, Math.sin(theta), 0]));
@@ -223,7 +225,7 @@ export const simulate = (terrain: Terrain): Flight => {
         const ahead = h[0] * want[0] + h[2] * want[2];
         const err = Math.atan2(side, ahead);
         bCmd = clamp(err * 0.7, -0.42, 0.42) * smoothstep(4, 14, agl);
-        const flare = agl < STAND + 4.4 ? smoothstep(STAND + 4.4, STAND + 0.9, agl) : 0;
+        const flare = agl < STAND + 2.6 ? smoothstep(STAND + 2.6, STAND + 0.2, agl) : 0;
         const turn = 0.12 * Math.abs(bCmd);
         brake += (Math.max(flare, turn) - brake) * damp(flare > 0 ? 7 : 2, DT);
       }

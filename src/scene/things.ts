@@ -1,8 +1,10 @@
 import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
+import { Chalets } from "./chalets";
 import { CLOUDSHADE, SHADOW } from "./land";
-import { couloir, EDGE_X, heightAt, normalAt, SIZE, WATER_Y } from "../world/terrain";
+import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
+import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { fbm, noise2, rng } from "../math/noise";
@@ -13,7 +15,7 @@ type U = Record<string, UniformValue>;
 const COMMON = `uniform vec3 uCam; uniform mat4 uVP; uniform float uTime;`;
 
 // --------------------------------------------------------------- trees ---
-const CHUNK = 256;
+const CHUNK = 128;
 interface Chunk { x: number; z: number; lo: number; hi: number; n: number; near: Mesh; mid: Mesh; far: Mesh }
 /** Spruce in unit height: whorls of drooping branch cards round a dark core. Floats: position, tint, along, across. */
 const conifer = (whorls: number, arms: number): Float32Array => {
@@ -26,7 +28,14 @@ const conifer = (whorls: number, arms: number): Float32Array => {
       p(a, rad, 0.06, tint, 0.5, 0); p((a + b) / 2, 0, 1, 0.9, 0.5, 0); p(b, rad, 0.06, tint, 0.5, 0);
     }
   };
-  if (whorls === 1) return core(0.15, 0.45, 6), new Float32Array(v);
+  if (whorls === 1) {
+    // three crossed cut-outs; the shader saws branches into their edges
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * 3.1416;
+      p(a, 0.23, 0.03, 2, 0, 1); p(a, -0.23, 0.03, 2, 0, -1); p(a, 0, 1, 2, 1, 0);
+    }
+    return new Float32Array(v);
+  }
   core(0.07, 0.2, 5);
   for (let k = 0; k < whorls; k++) {
     const q = k / whorls;
@@ -56,9 +65,10 @@ export class Trees {
   readonly total: number;
   /** where trees keep the sun off the ground, splatted once */
   readonly shade: Tex;
-  constructor(private gl: GL, t: Terrain, f: Flight) {
+  constructor(private gl: GL, world: World, f: Flight) {
+    const t = world.terrain;
     const near = conifer(15, 9);
-    const mid = conifer(8, 5);
+    const mid = conifer(9, 5);
     const far = conifer(1, 5);
     const rand = rng(4);
     const land = f.samples.at(-1)!.p;
@@ -73,20 +83,20 @@ export class Trees {
         const keep = rand();
         const size = rand();
         const h = heightAt(t, px, pz);
-        if (h > 1420 || h < 70) continue;
-        const patch = fbm(px / 420, pz / 420, 4);
-        let dens = smoothstep(-0.16, 0.1, patch) * (1 - smoothstep(1080, 1400, h + 160 * noise2(px / 140, pz / 140)));
-        if (h < 110) dens *= smoothstep(0.12, 0.3, patch) * 0.6; // meadows keep only copses
-        if (keep > dens) continue;
+        if (h > 1350) continue;
+        // a tree stands wherever the photograph shows dark green
+        const [r, g, b] = world.colour(px, pz);
+        const lum = 0.3 * r + 0.55 * g + 0.15 * b;
+        if (g < Math.max(r, b) * 1.02 || keep > smoothstep(0.1, 0.045, lum)) continue;
         const n = normalAt(t, px, pz, 5);
-        if (n[1] < 0.7) continue;
+        if (n[1] < 0.6) continue;
         const s = px - EDGE_X;
-        if (s > 0 && s < 2100 && Math.abs(pz - couloir(s)) < 13) continue;
-        if (Math.hypot(px - land[0], pz - land[2]) < 130) continue;
-        const key = Math.floor((px + half) / CHUNK) * 100 + Math.floor((pz + half) / CHUNK);
+        if (s > 0 && s < 2300 && Math.abs(pz - couloir(s)) < 13) continue;
+        if (Math.hypot(px - land[0], pz - land[2]) < 24 || Chalets.blocks(px, pz)) continue;
+        const key = Math.floor((px + half) / CHUNK) * 1000 + Math.floor((pz + half) / CHUNK);
         let c = cells.get(key);
         if (!c) cells.set(key, (c = []));
-        c.push(px, h - 0.3, pz, (9 + 15 * size) * mix(1, 0.5, smoothstep(700, 1350, h)), rand(), 0);
+        c.push(px, h - 0.3, pz, (9 + 15 * size) * mix(1, 0.5, smoothstep(700, 1300, h)), rand(), 0);
         total++;
       }
     this.total = total;
@@ -97,7 +107,7 @@ export class Trees {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
       const inst = { buffer, layout: [4, 2] };
       this.chunks.push({
-        x: Math.floor(key / 100) * CHUNK - half + CHUNK / 2, z: (key % 100) * CHUNK - half + CHUNK / 2,
+        x: Math.floor(key / 1000) * CHUNK - half + CHUNK / 2, z: (key % 1000) * CHUNK - half + CHUNK / 2,
         lo: list.reduce((m, v, i) => (i % 6 === 1 ? Math.min(m, v) : m), 1e9), hi: 26 + list.reduce((m, v, i) => (i % 6 === 1 ? Math.max(m, v) : m), -1e9),
         n: list.length / 6, near: createMesh(gl, [3, 3], near, undefined, inst), mid: createMesh(gl, [3, 3], mid, undefined, inst), far: createMesh(gl, [3, 3], far, undefined, inst),
       });
@@ -114,12 +124,14 @@ void main(){
       `in vec3 vRel, vN, vT; in float vR, vSun, vAo; out vec4 o; uniform sampler2D uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
   float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(vN); vec3 P = vRel+uCam;
-  float cl = exp(-dist/90.), s = vT.y, a = abs(vT.z), nd = texture(uDetail, vec2(s*1.3+vR*5., vT.z*.8+vT.x*2.3+vR)).b;
+  float cl = exp(-dist/90.), s = vT.y, a = abs(vT.z), ao, nd = texture(uDetail, vec2(s*1.3+vR*5., vT.z*.8+vT.x*2.3+vR)).b;
   // needles: twigs angled off the branch, ragged towards the edge
+  if (vT.x > 1.5) { float y = s, e = a/max(.02,1.-y), saw = fract(y*11.+vR*9.+a*.8); if (e > .42+.58*(1.-saw)+(nd-.5)*.5) discard; ao = mix(.35,1.,e)*mix(.55,1.,y); }
+  else ao = 0.;
   float twig = abs(fract(s*9. - a*2.6)-.5)*2.;
-  if (vT.x > 0. && a > .02 && twig < (a*1.5-.25+(nd-.5)*1.4)*min(1.,cl*1.6)) discard;
-  vec3 alb = (.5+nd)*mix(vec3(.014,.030,.016), vec3(.036,.052,.024), fract(vR*13.7)); float ao = clamp(vT.x,.12,1.)*mix(.55,1.,s);
-  float sn = smoothstep(620.,1250.,P.y+260.*(vR-.5))*smoothstep(.62,.86, nd+.36*s*(1.-.8*a))*step(0.,vT.x);
+  if (vT.x > 0. && vT.x < 1.5 && a > .02 && twig < (a*1.5-.25+(nd-.5)*1.4)*min(1.,cl*1.6)) discard;
+  vec3 alb = (.5+nd)*mix(vec3(.026,.050,.022), vec3(.066,.085,.034), fract(vR*13.7)); if (vT.x < 1.5) ao = clamp(vT.x,.12,1.)*mix(.55,1.,s);
+  float sn = smoothstep(820.,1350.,P.y+260.*(vR-.5))*smoothstep(.62,.86, nd+.36*s*(1.-.8*a))*step(0.,vT.x);
   alb = mix(alb, vec3(.52,.56,.62), sn*.8); ao = mix(ao, max(ao,.7), sn);
   if (vT.x < 0.) { alb = vec3(.05,.038,.030); ao = .5; }
   float nl = max(0., dot(N,SUN)*.75+.25), back = pow(max(0.,dot(-V,SUN)),4.)*.5*(1.-sn);
@@ -156,14 +168,15 @@ void main(){
     const gl = this.gl;
     gl.disable(gl.CULL_FACE);
     use(gl, this.prog, frame, maps);
-    for (const c of this.chunks) {
+    const list = this.chunks.map((c) => ({ c, d: Math.hypot(c.x - cam[0], c.z - cam[2]) })).sort((a, b) => a.d - b.d); // near first: they hide the rest
+    for (const { c } of list) {
       const x = c.x - cam[0];
       const z = c.z - cam[2];
       const r = CHUNK / 2 + 12;
       // distance to the box, so a chunk next to the camera never drops detail
       const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, c.lo - cam[1], cam[1] - c.hi), Math.max(0, Math.abs(z) - r)) / zoom;
       if (l > 7000 || !see([x - r, c.lo - cam[1] - 2, z - r], [x + r, c.hi - cam[1], z + r])) continue;
-      drawMesh(gl, l < 40 ? c.near : l < 240 ? c.mid : c.far, c.n);
+      drawMesh(gl, l < 22 ? c.near : l < 170 ? c.mid : c.far, c.n);
     }
   }
 }
@@ -208,7 +221,6 @@ export class Rocks {
       const n = normalAt(t, x, z, 5);
       if (n[1] < steepest || Math.hypot(x - f.exit[0], z - f.exit[2]) < 7) return;
       const h = heightAt(t, x, z);
-      if (h < WATER_Y + 1) return;
       const key = `${Math.floor(x / RC)},${Math.floor(z / RC)},${Math.floor(rand() * 3)}`;
       let c = cells.get(key);
       if (!c) cells.set(key, (c = []));
@@ -219,6 +231,7 @@ export class Rocks {
       const s = -60 + 3000 * rand();
       const off = (rand() - 0.5) * 2;
       const x = EDGE_X + s;
+      if (s > 2350 && rand() < 0.8) continue;
       const z = couloir(Math.max(0, s)) + Math.sign(off) * Math.pow(Math.abs(off), 1.3) * 190;
       const drift = fbm(x / 38, z / 38, 3) + 0.25 * noise2(x / 9, z / 9);
       if (drift + 0.35 * rand() < 0.16) continue;
@@ -242,22 +255,22 @@ export class Rocks {
     }
     this.prog = createProgram(gl, "rocks",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec2 iR;
-${COMMON}${DEPTH}${HEIGHT} out vec3 vRel, vL; out float vSun, vAo, vH;
+${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint; out float vSun, vAo, vH;
 void main(){
   float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
   float d = distance(iP.xyz,uCam); float s = iP.w*smoothstep(1.2,3.5,d-iP.w)*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
-  vL = p*iP.w; vH = p.y; vec3 n; surface(iP.xz, n, vSun, vAo);
+  vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vec3 n; surface(iP.xz, n, vSun, vAo);
   if (s < .02) { gl_Position = vec4(2.); return; }
   vRel = iP.xyz + p*s - uCam; gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vL; in float vSun, vAo, vH; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
+      `in vec3 vRel, vL, vTint; in float vSun, vAo, vH; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
   float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(cross(dFdx(vRel),dFdy(vRel))); if (dot(N,V) < 0.) N = -N;
   vec3 P = vRel+uCam, w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z; vec3 q = vL/2.6;
   vec4 x = texture(uRock,q.zy), y = texture(uRock,q.xz), z = texture(uRock,q.xy); vec4 r = x*w.x+y*w.y+z*w.z;
   vec3 G = vec3(0.,x.y-.5,x.x-.5)*w.x + vec3(y.x-.5,0.,y.y-.5)*w.y + vec3(z.x-.5,z.y-.5,0.)*w.z; vec3 n = normalize(N - 1.6*G*exp(-dist/60.));
-  vec3 alb = mix(vec3(.045,.048,.055), vec3(.145,.145,.15), r.b)*mix(.65,1.05,r.a);
-  float sn = smoothstep(760.,1250.,P.y)*smoothstep(.38,.62, n.y+.35*(.5-r.b)+.12*vH); alb = mix(alb, vec3(.47,.52,.58), sn);
+  vec3 alb = vTint*mix(vec3(.09), vec3(.26,.255,.245), r.b)*mix(.65,1.05,r.a);
+  float sn = smoothstep(1100.,1900.,P.y)*smoothstep(.38,.62, n.y+.35*(.5-r.b)+.12*vH); alb = mix(alb, vec3(.47,.52,.58), sn);
   float ao = vAo*mix(.35,1.,smoothstep(-.5,.45,vH)); float sun = vSun*cloudShade(P)*smoothstep(-.7,-.1,vH);
   vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + SKYLIGHT*1.4*ao*(.4+.6*(.5+.5*n.y)));
   o = vec4(aerial(col, uCam.y, -V, dist), 1.);
@@ -285,18 +298,19 @@ export class Grass {
   constructor(private gl: GL) {
     this.mesh = createMesh(gl, [2], new Float32Array([-1, 0, 1, 0, -0.6, 0.55, 1, 0, 0.6, 0.55, -0.6, 0.55, -0.6, 0.55, 0.6, 0.55, 0, 1]));
     this.prog = createProgram(gl, "grass",
-      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail; out vec3 vRel, vC, vN; out float vS;
+      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS; out vec3 vRel, vC, vN; out float vS;
 void main(){
   const float S = .15; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
   float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
   vec3 nn; float sun, ao; surface(w,nn,sun,ao); float h = heightAt(w,false);
-  float patchy = texture(uDetail, w/19.).b; float tall = (.07+.20*e*e+.12*smoothstep(.5,.8,patchy))*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 9., d)*step(68.8,h)*step(h,190.)*smoothstep(.8,.93,nn.y);
+  float patchy = texture(uDetail, w/19.).b; float tall = (.07+.20*e*e+.12*smoothstep(.5,.8,patchy))*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 9., d);
+  vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; tall *= inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h)*smoothstep(.7,.9,nn.y);
   if (tall < .01) { gl_Position = vec4(2.); return; }
   float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .007+.0011*d;
   float bend = aP.y*aP.y*tall*(.35+.4*b); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));
   vec3 P = vec3(w.x,h-.02,w.y); P.xz += r*aP.x*wid + (vec2(-r.y,r.x)+wind)*bend; P.y += aP.y*tall;
   vRel = P-uCam; vN = normalize(vec3(-r.y,1.3,r.x)); vS = sun;
-  vC = mix(vec3(.066,.105,.028), vec3(.17,.165,.06), .5*b+.5*smoothstep(.35,.7,patchy))*(.35+1.0*aP.y);
+  ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55); vC = ph*.62*mix(vec3(.8,.9,.7), vec3(1.35,1.15,.8), .5*b+.5*smoothstep(.35,.7,patchy))*(.35+1.0*aP.y);
   if (fract(a*91.) > .994) vC = mix(vC, fract(b*7.)>.5 ? vec3(.7,.6,.08) : vec3(.65,.65,.7), step(.9,aP.y));
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
@@ -306,7 +320,7 @@ void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(
   o = vec4(aerial(c,uCam.y,-V,d),1.); }`);
   }
   draw(frame: U, maps: U, cam: Vec3, above: number) {
-    if (above > 14 || cam[1] > 200) return;
+    if (above > 14 || cam[1] > 1300) return;
     this.gl.disable(this.gl.CULL_FACE);
     use(this.gl, this.prog, frame, maps);
     drawMesh(this.gl, this.mesh, BLADES * BLADES);
@@ -372,7 +386,7 @@ void main(){
         const dir = norm(s.v);
         const wide = norm(cross(dir, norm(rel)));
         const w = 0.07 + 1.25 * Math.pow(age, 0.7);
-        const a = smoothstep(s0, s0 + 0.5, te) * (1 - smoothstep(s1 - 0.6, s1, te)) * 0.85 * Math.exp(-age * 0.3) * smoothstep(14, 11, age);
+        const a = smoothstep(s0, s0 + 0.5, te) * (1 - smoothstep(s1 - 0.6, s1, te)) * 0.6 * Math.exp(-age * 0.42) * smoothstep(14, 11, age);
         const arc = te * 60;
         const L = add(rel, scale(wide, -w));
         const R = add(rel, scale(wide, w));

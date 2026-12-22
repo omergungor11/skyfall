@@ -5,22 +5,13 @@ import { simulate } from "./physics/flight";
 import { Director, sampleFlight } from "./film/director";
 import { Sound } from "./audio/sound";
 import type { BodyMesh } from "./scene/body";
-import type { Terrain } from "./world/terrain";
+import { loadWorld } from "./world/load";
+import { SEA } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
 const MODES = ["Film", "Chase", "Helmet", "Orbit"] as const;
-
-const loadTerrain = () =>
-  new Promise<Terrain>((ok, no) => {
-    const w = new Worker(new URL("./world/worker.ts", import.meta.url), { type: "module" });
-    w.onmessage = (e: MessageEvent<{ p?: number; t?: Terrain }>) => {
-      if (e.data.t) (ok(e.data.t), w.terminate());
-      else $("sub").textContent = `Building the mountain, ${Math.round(e.data.p! * 100)}%`;
-    };
-    w.onerror = (e) => no(new Error(e.message));
-  });
 
 const loadBody = () =>
   new Promise<BodyMesh>((ok, no) => {
@@ -32,10 +23,11 @@ const loadBody = () =>
 const start = async () => {
   const canvas = $<HTMLCanvasElement>("view");
   const gl = createContext(canvas);
-  const [terrain, body] = await Promise.all([loadTerrain(), loadBody()]);
+  const [world, body] = await Promise.all([loadWorld((p) => ($("sub").textContent = `Loading the mountain, ${Math.round(p * 100)}%`)), loadBody()]);
+  const { terrain } = world;
   const flight = simulate(terrain);
   const director = new Director(flight, terrain);
-  const r = new Renderer(gl, terrain, flight, body);
+  const r = new Renderer(gl, world, flight, body);
 
   let film = 0;
   let sim = 0;
@@ -77,14 +69,14 @@ const start = async () => {
       return at.shot.cam(t, x);
     };
     const cam = camAt(sim, at.x);
-    const sh = rate / 50; // roughly a 180 degree shutter at 24 fps
+    const sh = rate / 90; // a fast shutter: speed shows, and so does the ground
     const prevCam = camAt(sim - sh, Math.max(0, at.x - sh / at.shot.dur / Math.max(rate, 0.1)));
     let fade = 1;
     if (mode === 0) fade = smoothstep(0, 1.6, film) * smoothstep(director.length, director.length - 1.8, film);
     r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: Math.floor((mode === 0 ? film : sim) * 60) });
     frameNo++;
     const text = (id: string, v: string) => ($(id).textContent = v);
-    text("alt", s.p[1].toFixed(0));
+    text("alt", (s.p[1] + SEA).toFixed(0));
     text("spd", (len(s.v) * 3.6).toFixed(0));
     text("agl", Math.max(0, s.agl - 0.9).toFixed(0));
     text("gee", s.g.toFixed(1));
@@ -127,7 +119,7 @@ const start = async () => {
     return;
   }
 
-  $("sub").textContent = "2,600 metres to the meadow";
+  $("sub").textContent = "2,300 metres to the meadow";
   $("play").hidden = false;
   film = 1.7;
   draw();

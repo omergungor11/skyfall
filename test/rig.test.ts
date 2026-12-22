@@ -1,10 +1,11 @@
 import { expect, it } from "vitest";
-import { generateTerrain, heightAt } from "../src/world/terrain";
+import { world } from "./world";
+import { heightAt } from "../src/world/terrain";
 import { simulate } from "../src/physics/flight";
 import { Bone, BONES, poseAt, REST } from "../src/scene/rig";
 import type { Vec3 } from "../src/math/vec";
 
-const t = generateTerrain(512);
+const t = world();
 const f = simulate(t);
 const at = (m: Float32Array, b: number, p: Vec3): Vec3 =>
   [0, 1, 2].map((r) => m[b * 16 + r]! * p[0] + m[b * 16 + 4 + r]! * p[1] + m[b * 16 + 8 + r]! * p[2] + m[b * 16 + 12 + r]!) as Vec3;

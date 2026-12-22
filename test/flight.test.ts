@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { EDGE_X, generateTerrain, heightAt, WATER_Y } from "../src/world/terrain";
+import { world } from "./world";
+import { EDGE_X, heightAt } from "../src/world/terrain";
 import { Phase, simulate } from "../src/physics/flight";
 import { airDensity, G, steadyGlide } from "../src/physics/aero";
 
-const terrain = generateTerrain(2048);
+const terrain = world();
 const f = simulate(terrain);
 const deg = Math.PI / 180;
 const at = (t: number) => f.samples[Math.min(f.samples.length - 1, Math.round(t * f.hz))]!;
@@ -52,7 +53,6 @@ describe("flight", () => {
     expect(Math.hypot(l.v[0], l.v[2])).toBeLessThan(9);
     const slope = Math.abs(heightAt(terrain, l.p[0] + 5, l.p[2]) - heightAt(terrain, l.p[0] - 5, l.p[2])) / 10;
     expect(slope).toBeLessThan(0.1);
-    expect(heightAt(terrain, l.p[0], l.p[2])).toBeGreaterThan(WATER_Y);
     expect(l.p[0]).toBeGreaterThan(EDGE_X + 2500);
   });
   it("is deterministic", () => {

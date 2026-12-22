@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+## D-006: Dağ gerçek ölçüm ve hava fotoğrafı (2026-12-22)
+**Karar**: Üretilen arazi bırakıldı; Jungfrau'nun batı yamacı swisstopo ve Copernicus verisinden gelir, yakın plan dokuları Poly Haven taramaları.
+**Gerekçe**: v0.2 görüntüsü beklentiyi karşılamadı; "varlık dosyası yok" kuralını kullanıcı istememişti.
+**Etki**: İlk açılışta 22 MB iner. Kaynak notları zorunlu (`public/world/CREDITS.md`). Kar, seçilen "soğuk kuzey" havası için sonradan eklenir.
+
 ## D-005: Görsel yön "soğuk kuzey", kapalı kask (2026-12-22)
 **Karar**: Koyu kaya, bol kar, soğuk ışık, kırmızı kıyafet. Kullanıcı üç yönün karşılaştırmasından seçti.
 

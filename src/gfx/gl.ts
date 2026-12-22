@@ -41,7 +41,7 @@ const compile = (gl: GL, type: number, src: string, name: string) => {
   return s;
 };
 
-const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D;\n";
+const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D; precision highp sampler2DArray;\n";
 
 export const createProgram = (gl: GL, name: string, vs: string, fs: string): Program => {
   const prog = gl.createProgram()!;
@@ -57,7 +57,7 @@ export const createProgram = (gl: GL, name: string, vs: string, fs: string): Pro
   for (let i = 0; i < n; i++) {
     const u = gl.getActiveUniform(prog, i)!;
     const loc = gl.getUniformLocation(prog, u.name)!;
-    const sampler = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_3D || u.type === gl.SAMPLER_2D_SHADOW;
+    const sampler = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_3D || u.type === gl.SAMPLER_2D_SHADOW || u.type === gl.SAMPLER_2D_ARRAY;
     uniforms.set(u.name.replace("[0]", ""), { loc, type: u.type, unit: sampler ? unit : -1 });
     if (sampler) gl.uniform1i(loc, unit++);
   }
@@ -94,11 +94,12 @@ export interface TexOpts {
   mips?: boolean;
 }
 
-export const texture2D = (gl: GL, w: number, h: number, o: TexOpts, data: ArrayBufferView | null = null): Tex => {
+export const texture2D = (gl: GL, w: number, h: number, o: TexOpts, data: ArrayBufferView | ImageBitmap | null = null): Tex => {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage2D(gl.TEXTURE_2D, 0, o.internal, w, h, 0, o.format, o.type, data);
+  if (data instanceof ImageBitmap) gl.texImage2D(gl.TEXTURE_2D, 0, o.internal, w, h, 0, o.format, o.type, data);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, o.internal, w, h, 0, o.format, o.type, data);
   const f = o.filter ?? gl.LINEAR;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, o.mips ? gl.LINEAR_MIPMAP_LINEAR : f);
@@ -110,6 +111,26 @@ export const texture2D = (gl: GL, w: number, h: number, o: TexOpts, data: ArrayB
     if (a) gl.texParameterf(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 8);
   }
   return { tex, target: gl.TEXTURE_2D, w, h };
+};
+
+/** Aerial photograph: sRGB, sharp up close, mipped into the distance. */
+export const photoTexture = (gl: GL, b: ImageBitmap): Tex =>
+  texture2D(gl, b.width, b.height, { internal: gl.SRGB8_ALPHA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true }, b);
+
+/** Equal-sized tiling pictures in one texture unit. */
+export const layers = (gl: GL, pics: ImageBitmap[]): Tex => {
+  const { width: w, height: h } = pics[0]!;
+  const tex = gl.createTexture();
+  const T = gl.TEXTURE_2D_ARRAY;
+  gl.bindTexture(T, tex);
+  gl.texStorage3D(T, Math.floor(Math.log2(w)) + 1, gl.RGBA8, w, h, pics.length);
+  pics.forEach((b, i) => gl.texSubImage3D(T, 0, 0, 0, i, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, b));
+  gl.generateMipmap(T);
+  gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(T, p, gl.REPEAT);
+  const a = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (a) gl.texParameterf(T, a.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  return { tex, target: T, w, h };
 };
 
 export const texture3D = (gl: GL, n: number, data: Uint8Array): Tex => {

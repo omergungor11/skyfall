@@ -9,4 +9,5 @@
 | 5 | GitHub'da yayın (v0.1) | DONE |
 | 6 | v0.2: gerçekçi pilot, arazi detayı, ışık | DONE |
 | 7 | TAA (canlı görüntü offline'dan farklı olur: kullanıcı kararı gerekir) | BACKLOG |
-| 8 | Atlama duvarında gerçek çıkıntı, çayır detayı | BACKLOG |
+| 8 | Şerit dışındaki duvarlarda ayrıntı, vadide yapraklı ağaçlar | BACKLOG |
+| 9 | v0.3: gerçek arazi, hava fotoğrafı, taranmış dokular | DONE |

@@ -1,16 +1,16 @@
 import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import {
-  bind, createMesh, createProgram, createTarget, drawMesh, fullscreen, FULLSCREEN, hdr, texture2D, use,
+  bind, createMesh, createProgram, createTarget, fullscreen, FULLSCREEN, hdr, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
-import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
-import { FAR_N, FAR_SIZE, SIZE, WATER_Y } from "../world/terrain";
-import type { Terrain } from "../world/terrain";
+import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO } from "../gfx/glsl";
+import { FAR_N, SIZE, STRIP } from "../world/terrain";
+import type { World } from "../world/load";
 import { rng } from "../math/noise";
 import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
 
 const GRID = 128;
-const LEVELS = 10;
+const LEVELS = 11;
 const PATCH = 16;
 
 /** Tileable detail noise: rg = gradient, b = fbm, a = cellular cracks. */
@@ -98,17 +98,21 @@ void main(){ const float e = 1./${n}.; vec2 c = rock(uv); float x = rock(uv+vec2
 export class Land {
   readonly maps: Record<string, UniformValue>;
   private terrain: Program;
-  private water: Program;
   private grid: Mesh;
-  private quad: Mesh;
 
-  constructor(private gl: GL, t: Terrain) {
+  constructor(private gl: GL, world: World) {
+    const t = world.terrain;
     const r32 = { internal: gl.R32F, format: gl.RED, type: gl.FLOAT, filter: gl.NEAREST };
     const uH = texture2D(gl, t.n, t.n, r32, t.h);
     const uFar = texture2D(gl, FAR_N, FAR_N, r32, t.far);
+    const uStrip = texture2D(gl, STRIP.w, STRIP.d, r32, t.strip);
     const uDetail = detailTexture(gl);
-    const bake = this.bake(uH, uFar, t.n);
-    this.maps = { uH, uFar, uBake: bake[0]!, uFarBake: bake[1]!, uDetail, uRock: rockTexture(gl), uSunH: this.sunHeight(uH, uFar) };
+    const bake = this.bake({ uH, uFar, uStrip }, t.n);
+    const { photo, scans } = world;
+    this.maps = {
+      uH, uFar, uStrip, uBake: bake[0]!, uFarBake: bake[1]!, uStripBake: bake[2]!, uDetail, uRock: rockTexture(gl), uSunH: this.sunHeight({ uH, uFar, uStrip }),
+      uPhoto: photoTexture(gl, photo.base), uPhotoS: photoTexture(gl, photo.strip), uPhotoF: photoTexture(gl, photo.far), uScan: layers(gl, scans),
+    };
 
     const v: number[] = [];
     const idx: number[] = [];
@@ -123,25 +127,23 @@ export class Land {
             else idx.push(a, b, b + 1, a, b + 1, a + 1);
           }
     this.grid = createMesh(gl, [2], new Float32Array(v), new Uint32Array(idx));
-    this.quad = createMesh(gl, [2], new Float32Array(v.map((x) => x / GRID)), new Uint32Array(idx));
     this.terrain = createProgram(gl, "terrain", TERRAIN_VS, TERRAIN_FS);
-    this.water = createProgram(gl, "water", WATER_VS, WATER_FS);
   }
 
   /** Normals, sun shadow and sky visibility, marched once over the heightfield. */
-  private bake(uH: Tex, uFar: Tex, n: number): Tex[] {
+  private bake(src: Record<string, Tex>, n: number): Tex[] {
     const gl = this.gl;
     const dummy = texture2D(gl, 1, 1, hdr(gl));
-    const p = createProgram(gl, "bake", FULLSCREEN, `in vec2 uv; out vec4 o; uniform float uSize, uMode;
+    const p = createProgram(gl, "bake", FULLSCREEN, `in vec2 uv; out vec4 o; uniform float uMode;
 ${ATMOS}${HEIGHT}
 void main(){
-  vec2 p = (uv-.5)*uSize; bool inner = uMode < .5;
-  float e = inner ? ${(SIZE / 2048).toFixed(2)} : 64.;
+  vec2 p = uMode > 1.5 ? ST.xy+uv*ST.zw : (uv-.5)*(uMode > .5 ? FS : SZ);
+  float e = uMode > 1.5 ? 1. : uMode > .5 ? 32. : ${(SIZE / 2048).toFixed(2)};
   float h = heightAt(p,false);
   float dx = heightAt(p+vec2(e,0),false)-heightAt(p-vec2(e,0),false), dz = heightAt(p+vec2(0,e),false)-heightAt(p-vec2(0,e),false);
   vec3 N = normalize(vec3(-dx, 2.*e, -dz));
   float sh = 1., t = e*1.5; vec2 sd = normalize(SUN.xz); float tn = SUN.y/length(SUN.xz);
-  for(int i=0;i<110;i++){
+  for(int i=0;i<150;i++){
     float d = h + 1. + t*tn - heightAt(p+sd*t,false);
     sh = min(sh, .5 + d/(t*.022+1.5));
     if (sh <= 0. || h + t*tn > 4400.) break;
@@ -151,24 +153,26 @@ void main(){
   float ao = 0.;
   for(int a=0;a<12;a++){
     float th = (float(a)+.5)*PI/6.; vec2 d = vec2(cos(th), sin(th)); float m = 0.;
-    for(int s=1;s<=9;s++){ float r = e*pow(1.75,float(s))*.8; m = max(m, (heightAt(p+d*r,false)-h)/r); }
+    for(int s=1;s<=(uMode > 1.5 ? 12 : 9);s++){ float r = e*pow(1.75,float(s))*.8; m = max(m, (heightAt(p+d*r,false)-h)/r); }
     ao += 1. - m/sqrt(1.+m*m);
   }
   o = vec4(N.x, N.z, sh, ao/12.);
 }`);
     gl.disable(gl.DEPTH_TEST);
-    const out = [[n, SIZE], [FAR_N, FAR_SIZE]].map(([res, size], i) => {
-      const t = createTarget(gl, res!, res!, hdr(gl));
+    const out = [[n, n], [FAR_N, FAR_N], [STRIP.w, STRIP.d]].map(([w, d], i) => {
+      const t = createTarget(gl, w!, d!, { ...hdr(gl), mips: true });
       bind(gl, t);
-      use(gl, p, { uH, uFar, uBake: dummy, uFarBake: dummy, uSize: size!, uMode: i });
+      use(gl, p, { ...src, uBake: dummy, uFarBake: dummy, uStripBake: dummy, uMode: i });
       fullscreen(gl);
+      gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
       return t.color!;
     });
     return out;
   }
 
   /** Lowest sunlit altitude above every point: what light shafts are marched against. */
-  private sunHeight(uH: Tex, uFar: Tex): Tex {
+  private sunHeight(src: Record<string, Tex>): Tex {
     const gl = this.gl;
     const dummy = texture2D(gl, 1, 1, hdr(gl));
     const p = createProgram(gl, "sunHeight", FULLSCREEN, `in vec2 uv; out vec4 o; ${ATMOS}${HEIGHT}
@@ -176,7 +180,7 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
   for(int i=0;i<90;i++){ m = max(m, heightAt(p+sd*t,false)-t*tn); t += max(12., t*.045); } o = vec4(m,0.,0.,1.); }`);
     const t = createTarget(gl, 1024, 1024, hdr(gl));
     bind(gl, t);
-    use(gl, p, { uH, uFar, uBake: dummy, uFarBake: dummy });
+    use(gl, p, { ...src, uBake: dummy, uFarBake: dummy, uStripBake: dummy });
     fullscreen(gl);
     return t.color!;
   }
@@ -188,7 +192,7 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
     use(gl, this.terrain, frame, this.maps);
     const u = this.terrain.uniforms;
     for (let l = 0; l < LEVELS; l++) {
-      const c = 0.75 * 2 ** l;
+      const c = 0.375 * 2 ** l;
       const s = c * 2;
       gl.uniform4f(u.get("uLevel")!.loc, c, Math.floor(cam[0]! / s) * s, Math.floor(cam[2]! / s) * s, l === 0 ? 0 : 1);
       gl.bindVertexArray(this.grid.vao);
@@ -206,8 +210,6 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
         }
     }
     gl.disable(gl.CULL_FACE);
-    use(gl, this.water, frame, this.maps);
-    drawMesh(gl, this.quad);
   }
 }
 
@@ -227,7 +229,7 @@ export const CLOUDSHADE = `
 float cloudShade(vec3 P){
   if (P.y > 1700.) return 1.; vec3 q = P + SUN*((1950.-P.y)/SUN.y); float lane = smoothstep(700.,1900., abs(q.z-40.) + max(0.,q.x-600.)*.55); q += vec3(-6.,0.,3.)*uTime;
   float cov = texture(uDetail, q.xz/11000.+.13).b*.75 + texture(uDetail, q.xz/3700.).b*.25;
-  return 1.-.80*smoothstep(.50,.66,cov)*lane; }`;
+  return 1.-.62*smoothstep(.50,.66,cov)*lane; }`;
 
 const TERRAIN_VS = `layout(location=0) in vec2 aG; uniform vec4 uLevel; uniform vec3 uExit;
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uRock;
@@ -251,31 +253,23 @@ void main(){
     vec3 b = pow(abs(n), vec3(5.)); b /= b.x+b.y+b.z;
     float d = textureLod(uRock,P.zy/41.,lod).b*b.x + textureLod(uRock,P.xz/41.,lod).b*b.y + textureLod(uRock,P.xy/41.,lod).b*b.z;
     float e = textureLod(uRock,P.zy/11.,lod+1.9).b*b.x + textureLod(uRock,P.xz/11.,lod+1.9).b*b.y + textureLod(uRock,P.xy/11.,lod+1.9).b*b.z;
-    float amp = smoothstep(420.,150.,far)*smoothstep(5.,22.,distance(w,uExit.xz))*step(WATER+4.,h);
-    P -= n*amp*(rock*(max(0.,.80-d)*4.2 + max(0.,.75-e)*1.1) + (1.-rock)*max(0.,.7-d)*.28);
+    float amp = smoothstep(420.,150.,far)*smoothstep(5.,22.,distance(w,uExit.xz));
+    P -= n*amp*(rock*(max(0.,.80-d)*2.2 + max(0.,.75-e)*.9) + (1.-rock)*max(0.,.7-d)*.22);
   }
   vRel = P - uCam;
   vHole = uLevel.w > .5 ? max(off.x,off.y) : 1e3;
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
 
-const TERRAIN_FS = `in vec3 vRel, vFace; in float vHole; out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uRock, uShade; uniform vec3 uFocus;
-uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${NOISE}${SHADOW}${CLOUDSHADE}
-// triplanar, but only along the axes that matter here
+const TERRAIN_FS = `in vec3 vRel, vFace; in float vHole; out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
+uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
 vec3 gX, gY; // screen derivatives of position, taken once
-vec4 tri(vec3 p, vec3 w, float k){
-  vec3 dx = gX*k, dy = gY*k; vec4 s = vec4(0.);
-  if (w.x > .02) s += textureGrad(uDetail,p.zy,dx.zy,dy.zy)*w.x;
-  if (w.y > .02) s += textureGrad(uDetail,p.xz,dx.xz,dy.xz)*w.y;
-  if (w.z > .02) s += textureGrad(uDetail,p.xy,dx.xy,dy.xy)*w.z;
-  return s;
-}
-// rock: xyz = world-space slope, w = height; cr = cracks
-vec4 triRock(vec3 p, vec3 w, float k, out float cr){
-  vec3 dx = gX*k, dy = gY*k; vec4 s = vec4(0.); cr = 0.; vec4 t;
-  if (w.x > .02) { t = textureGrad(uRock,p.zy,dx.zy,dy.zy); s += vec4(0.,t.y-.5,t.x-.5,t.z)*w.x; cr += t.w*w.x; }
-  if (w.y > .02) { t = textureGrad(uRock,p.xz,dx.xz,dy.xz); s += vec4(t.x-.5,0.,t.y-.5,t.z)*w.y; cr += t.w*w.y; }
-  if (w.z > .02) { t = textureGrad(uRock,p.xy,dx.xy,dy.xy); s += vec4(t.x-.5,t.y-.5,0.,t.z)*w.z; cr += t.w*w.z; }
+// scanned surface, triplanar: xyz = slope in world space, w = brightness around 1
+vec4 scan(vec3 p, vec3 w, float size, float layer){
+  float k = 1./size; p *= k; vec3 dx = gX*k, dy = gY*k; vec4 s = vec4(0.); vec3 t;
+  if (w.x > .02) { t = textureGrad(uScan,vec3(p.z,-p.y,layer),vec2(dx.z,-dx.y),vec2(dy.z,-dy.y)).rgb; t.xy = t.xy*2.-1.; s += vec4(0.,t.y,t.x,t.z*2.)*w.x; }
+  if (w.y > .02) { t = textureGrad(uScan,vec3(p.x,-p.z,layer),vec2(dx.x,-dx.z),vec2(dy.x,-dy.z)).rgb; t.xy = t.xy*2.-1.; s += vec4(t.x,0.,t.y,t.z*2.)*w.y; }
+  if (w.z > .02) { t = textureGrad(uScan,vec3(p.x,-p.y,layer),vec2(dx.x,-dx.y),vec2(dy.x,-dy.y)).rgb; t.xy = t.xy*2.-1.; s += vec4(t.x,t.y,0.,t.z*2.)*w.z; }
   return s;
 }
 void main(){
@@ -283,92 +277,83 @@ void main(){
   if (vHole < ${(GRID / 4 - 2).toFixed(1)}) discard;
   vec3 P = vRel + uCam; float dist = length(vRel); vec3 V = -vRel/dist;
   vec3 N; float sun, ao; surface(P.xz, N, sun, ao);
+  // a wall is only a few samples wide from above: read it coarser, or their columns show as stripes
+  float cliff = smoothstep(.72,.45,N.y)*(1.-inStrip(P.xz)*.6);
+  if (cliff > 0. && farMix(P.xz) <= 0.) { vec4 c = textureLod(uBake, P.xz/SZ+.5, 2.6); N = normalize(mix(N, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); }
   // project by the drawn facet: baked normals are too soft right at a cliff's lip
-  vec3 gN = normalize(cross(gX, gY)); gN *= sign(gN.y+1e-6); if (dot(vFace,vFace) > .5) gN = normalize(vFace);
-  vec3 w = pow(abs(normalize(mix(N, gN, .85*exp(-dist/600.)*smoothstep(.8,.45,gN.y)))), vec3(7.)); w /= w.x+w.y+w.z; w = max(w-.02,0.); w /= w.x+w.y+w.z;
-  float near = exp(-dist/90.), mid = exp(-dist/900.);
-  vec4 d0 = tri(P/310., w, 1./310.), d1 = tri(P/47., w, 1./47.), d2 = tri(P/7.3, w, 1./7.3), d3 = near > .02 ? tri(P/1.1, w, 1./1.1) : vec4(.5);
-  // second, rotated reading at an odd scale hides the tile
+  vec3 gN = normalize(cross(gX, gY)); gN *= sign(gN.y+1e-6); if (dot(vFace,vFace) > .5) gN = normalize(mix(normalize(vFace), gN, smoothstep(.55,.3,gN.y))); // top and foot of a sheer drop are both flat; the drop is not
+  // further out a facet is a whole sample wide and would comb the wall, so the smooth normal takes over
+  vec3 F = normalize(mix(N, gN, .85*smoothstep(160.,90.,dist)*smoothstep(.8,.45,gN.y)));
+  vec3 w = pow(abs(F), vec3(6.)); w /= w.x+w.y+w.z; w = max(w-.02,0.); w /= w.x+w.y+w.z;
+  float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
+  // a second, rotated reading at an odd scale hides the tile
   vec3 Q = vec3(P.x*.79-P.z*.61, P.y+P.x*.13, P.x*.61+P.z*.79);
-  vec4 e0 = tri(Q/1130., w, 1./1130.), e1 = tri(Q/137., w, 1./137.); d0 = mix(d0, e0, .55); d1 = mix(d1, e1, .5);
-  float steep = 1.-N.y;
-  // rock: bedding planes bent by large noise, cracked at two scales
-  float c0, c1 = 1., c2 = 1., c3; vec4 r3 = triRock(Q/390., w, 1./390., c3), r0 = triRock(P/41., w, 1./41., c0), r1 = vec4(0,0,0,.5), r2 = r1;
-  if (mid > .05) r1 = triRock(P/11., w, 1./11., c1);
-  if (near > .02) r2 = triRock(Q/2.3, w, 1./2.3, c2);
-  float bed = P.y + 150.*(e0.b-.5) + 60.*(d0.b-.5) + .22*P.x - .12*P.z;
-  float strata = texture(uDetail, vec2(bed/210., .37)).b*.6 + texture(uDetail, vec2(bed/31., e0.b*.6)).b*.4;
-  strata = mix(.5, strata, smoothstep(.42,.62,e1.b));
-  vec3 rock = mix(vec3(.040,.043,.050), vec3(.150,.150,.152), smoothstep(.22,.80,strata*.30 + d1.b*.25 + r0.w*.45));
-  rock = mix(rock, vec3(.17,.130,.095), .38*smoothstep(.55,.8,d0.b));
-  rock *= mix(1., .55+.9*r1.w, .85*mid) * mix(1., .55+.9*r2.w, near) * mix(.82,1.03,c0) * mix(1.,mix(.72,1.04,c1),mid) * mix(1.,mix(.72,1.04,c2),near) * (.8+.4*r3.w);
-  float seep = texture(uDetail, vec2((P.x+P.z)/23., P.y/260.)).b; rock *= 1.-.42*smoothstep(.56,.72,seep)*smoothstep(.35,.6,steep);
-  rock = mix(rock, vec3(.13,.135,.085), .5*near*smoothstep(.60,.75,d2.b)*smoothstep(1900.,1200.,P.y)); // lichen
-  vec3 scree = mix(vec3(.095,.098,.105), vec3(.17,.175,.185), d2.b)*mix(1.,.7+.5*d3.a,near);
-  float alt = P.y + 240.*(d0.b-.5) + 60.*(d1.b-.5);
-  float green = smoothstep(1620.,1180.,alt);
-  vec3 grass = mix(vec3(.050,.076,.024), vec3(.12,.13,.048), d1.b);
-  grass = mix(grass, vec3(.17,.15,.07), smoothstep(700.,1500.,alt)*.8);
-  grass *= .7+.6*d2.b; grass *= mix(1.,.55+.9*d3.b,near);
-  vec3 floorC = mix(vec3(.066,.105,.028), vec3(.135,.150,.052), smoothstep(.35,.7,d0.b));
-  floorC *= (.75+.5*d2.b)*mix(1.,.5+d3.b,near)*(.8+.4*e1.b);
-  vec3 alb = mix(scree, grass, green*smoothstep(.34,.2,steep+.12*(d2.b-.5)));
-  alb = mix(alb, rock, smoothstep(.2,.36, steep + .16*(d1.b-.5)));
-  alb = mix(alb, floorC, smoothstep(135.,85.,P.y)*smoothstep(.1,.04,steep));
-  float forest = green*smoothstep(1350.,1150.,alt)*smoothstep(80.,120.,P.y)*smoothstep(.42,.3,steep)*smoothstep(.40,.55,texture(uDetail,P.xz/1400.+.3).b);
-  alb = mix(alb, vec3(.028,.047,.018)*(.6+.8*d2.b), forest*mix(.55,1.,smoothstep(1200.,3000.,dist)));
-  float shore = smoothstep(WATER+2.6, WATER+.6, P.y); alb = mix(alb, vec3(.2,.185,.16)*(.6+.7*d3.b), shore);
-  // snow settles on ledges and thins out with altitude
-  float line = smoothstep(780., 1400., alt);
-  float hold = N.y + .3*(d1.b-.5) + .22*(d2.b-.5)*mid + (.52-r0.w)*.42 + (.5-r1.w)*.28*mid + (.5-r3.w)*.25;
-  hold += .5*smoothstep(3.6,.6,uExit.y-P.y+4.*(r0.w-.5)+3.*(d2.b-.5))*smoothstep(70.,20.,distance(P,uExit)); // rime over the lip
-  float snow = line*smoothstep(.70-.16*line, .80-.14*line, hold);
-  snow = max(snow, smoothstep(1250.,1700.,alt)*smoothstep(.50,.62,hold)*.9);
-  vec3 g = (d1.rgb*2.-1.)*.5 + (d2.rgb*2.-1.)*.75*mix(.35,1.,mid) + (d3.rgb*2.-1.)*.7*near + (d0.rgb*2.-1.)*.45;
-  vec3 T = normalize(cross(N, vec3(0,.02,1))), B = cross(T,N);
-  float bare = smoothstep(.15,.4,steep)*(1.-snow);
-  float rough = mix(.35, .62, snow)*(1.-.6*bare);
-  vec3 G = r3.xyz*1.6 + r0.xyz*2.6 + r1.xyz*2.0*mid + r2.xyz*1.5*near; G -= N*dot(G,N);
-  vec3 n = normalize(N - (T*g.x + B*g.y)*rough - G*mix(.12, 1., bare));
-  float rip = texture(uDetail, vec2(P.x*.9+P.z*.42+P.y*.7, P.z*.9-P.x*.42+P.y*.5)*vec2(.035,.16) + d2.b*.12).b; // wind crust
-  n = normalize(n + snow*mid*(texture(uDetail, vec2(P.x*.9+P.z*.42+P.y*.7, P.z*.9-P.x*.42+P.y*.5)*vec2(.035,.16)).rgr-.5)*vec3(.8,0.,1.4));
-  vec3 sn = mix(vec3(.30,.37,.47), vec3(.50,.54,.59), clamp(d1.b*.5+rip*.35+d2.b*.3,0.,1.));
+  float steep = smoothstep(.76,.56,F.y);
+  vec4 n0 = texture(uDetail,P.xz/310.), n1 = texture(uDetail,P.xz/47.), n2 = texture(uDetail,P.xz/7.3);
+  { vec4 a = texture(uDetail,Q.xz/2300.), b = texture(uDetail,Q.xz/710.+.4); float f = smoothstep(900.,4500.,dist); n0 = mix(n0, a, f*.7); n1 = mix(n1, mix(b,vec4(.5),.4), f); n2 = mix(n2, vec4(.5), f); }
+
+  // colour: the photograph, except on walls it only grazed; there its average tints the scanned rock
+  vec3 flat_ = photo(P.xz, -.5), soft = photo(P.xz, 5.);
+  float gray = dot(soft, vec3(.3,.55,.15));
+  vec3 wall = mix(vec3(.202,.197,.184), soft*vec3(1.01,1.,.92)*(.21/max(.05,gray)), .45);
+  wall *= mix(.82, 1.25, smoothstep(.3,.7,texture(uDetail, vec2((P.x+P.z)/90., P.y/34.+n0.b)).b*.6+n0.b*.4));
+  wall *= 1.-.45*smoothstep(.56,.72,texture(uDetail, vec2((P.x+P.z)/23., P.y/260.)).b);
+  flat_ = vec3(min(flat_.r,flat_.g*1.07), flat_.g, min(flat_.b,flat_.g*.93)); soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); // no violet left from lifted shadows
+  float lum = dot(flat_, vec3(.3,.55,.15));
+  // shadows the camera caught are not paint: lift them towards the colour around
+  vec3 open = mix(flat_, soft*clamp(lum/max(.02,gray), .55, 1.), smoothstep(.075,.02,lum)*.85); open = max(open, vec3(.035,.038,.034));
+  float leaf = smoothstep(1.02,1.3, open.g/max(.01,max(open.r,open.b))); open = mix(open, dot(open,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), leaf*.55);
+  vec3 alb = mix(open*.62, wall, steep);
+  float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
+  float forest = green*smoothstep(.085,.045,lum);
+  float white = smoothstep(.38,.60,lum)*smoothstep(.35,.12,(max(flat_.r,flat_.b)-min(flat_.r,flat_.b))/max(.05,lum))*(1.-steep);
+
+  // relief and grain from the scans
+  vec4 r0 = scan(Q, w, 58., 0.), r1 = vec4(0.,0.,0.,1.), r2 = r1, g0 = r1, g1 = r1;
+  if (wide > .03) r1 = scan(P, w, 13., 0.);
+  if (mid > .03) r2 = scan(Q, w, 3.7, 1.);
+  float bare = max(steep, (1.-green)*.75);
+  if (mid > .03) g0 = scan(P, w, 5.1, green > .5 ? 3. : 2.);
+  if (near > .03) g1 = scan(Q, w, 1.3, green > .5 ? 3. : 2.);
+  float grain = mix(1., r0.w, .75*bare) * mix(1., r1.w, .75*bare*wide) * mix(1., r2.w, .65*bare*mid) * mix(1., g0.w, .6*(1.-steep)*mid) * mix(1., g1.w, .6*(1.-steep)*near);
+  vec3 G = (r0.xyz*.55 + r1.xyz*.70*wide + r2.xyz*.6*mid)*bare + (g0.xyz*.45*mid + g1.xyz*.5*near)*(1.-steep);
+  // the photograph's own contrast is relief too: dark side of every ledge
+  alb *= clamp(grain, .25, 1.9);
+  // autumn: grass has gone tawny up high
+  float alt = P.y + 260.*(n0.b-.5) + 70.*(n1.b-.5);
+  alb = mix(alb, dot(alb,vec3(.3,.6,.1))*vec3(1.42,1.05,.52), green*(1.-forest)*smoothstep(450.,1100.,alt)*.75);
+  alb = mix(alb, alb*vec3(1.15,1.25,1.0), forest);
+
+  // fresh snow: lies on ledges, thins out downhill, blown off what faces the wind
+  float line = smoothstep(1050., 2050., alt);
+  float lit = clamp(lum/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
+  float lean = dot(N.xz, normalize(vec2(1.,-.35)));
+  float hold = F.y - .06*lean - .34*abs(lit) + .10*lit + .30*(n1.b-.5) + .22*(n2.b-.5) + .20*(1.-r0.w)*bare + .20*(1.-r1.w)*bare*wide + .16*(1.-r2.w)*mid + .12*(1.-g0.w)*mid;
+  hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit)); // rime over the lip
+  float edge = mix(1.04, .70, line);
+  float snow = smoothstep(edge-.05, edge+.07, hold)*smoothstep(0.,.12,line);
+  snow = max(snow*(1.-.6*forest), white);
+  vec4 s0 = scan(P, w, 9., 4.), s1 = near > .03 ? scan(Q, w, 1.9, 4.) : vec4(0.,0.,0.,1.);
+  float rip = texture(uDetail, vec2(P.x*.9+P.z*.42+P.y*.7, P.z*.9-P.x*.42+P.y*.5)*vec2(.035,.16) + n2.b*.12).b; // wind crust
+  vec3 sn = vec3(.60,.64,.69)*mix(.86,1.06,clamp(n1.b*.5+rip*.5,0.,1.))*mix(1.,s0.w,.35*mid);
   alb = mix(alb, sn, snow);
+  G = mix(G, s0.xyz*.55*mid + s1.xyz*.5*near + vec3(rip-.5,0.,(rip-.5)*1.6)*.5*wide, snow);
+  G -= N*dot(G,N);
+  vec3 n = normalize(N + G);
+
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
   float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
-  sun *= 1.-.88*shade*smoothstep(.45,.7,n.y); ao *= 1.-.35*shade;
+  sun *= 1.-.85*shade*smoothstep(.45,.7,n.y); ao *= 1.-.35*shade;
   sun *= cloudShade(P);
-  ao *= mix(1., mix(.8,1.,c0)*mix(1.,.75+.25*c1,mid)*(.7+.45*r0.w), bare);
+  ao *= mix(1., clamp(.55+.45*r1.w,.5,1.05), bare*wide*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
-  vec3 L = SUNLIGHT*nl*cs;
   float up = .5+.5*n.y;
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.05*ao*(1.-up*.6)*mix(vec3(.5,.45,.4), vec3(1.), line);
-  vec3 col = alb/PI*(L + amb*PI*.45);
+  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.07*ao*(1.-up*.6)*mix(vec3(.75,.7,.6), vec3(1.), line);
+  vec3 col = alb/PI*(SUNLIGHT*nl*cs + amb*PI*.45);
   vec3 H = normalize(SUN+V);
   col += snow*cs*SUNLIGHT*.05*pow(max(0.,dot(n,H)),24.);
-  float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(normalize(n+.35*(d3.rgb-.5)),H)),60.);
+  float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(normalize(n+.35*s1.xyz),H)),60.);
   col += glint*SUNLIGHT*3.*cs;
-  o = vec4(aerial(col, uCam.y, -V, dist), 1.);
-}`;
-
-const WATER_VS = `layout(location=0) in vec2 aG; ${COMMON}${DEPTH} out vec3 vRel;
-void main(){ vec3 P = vec3(620.+aG.x*2200., ${WATER_Y.toFixed(1)}, aG.y*7700.); vRel = P-uCam; gl_Position = logz(uVP*vec4(vRel,1.)); }`;
-const WATER_FS = `in vec3 vRel; out vec4 o; uniform sampler2D uDetail;
-${COMMON}${ATMOS}${HEIGHT}
-void main(){
-  vec3 P = vRel+uCam; float dist = length(vRel); vec3 V = -vRel/dist;
-  float depth = WATER - heightAt(P.xz,false); if (depth < 0.) discard;
-  float f = exp(-dist/500.);
-  vec2 a = texture(uDetail, P.xz/23.+vec2(.011,.03)*uTime).rg-.5, b = texture(uDetail, P.xz/9.-vec2(.02,-.05)*uTime).rg-.5;
-  vec3 n = normalize(vec3((a+b*.6).x*.22*mix(.35,1.,f), 1., (a+b*.6).y*.22*mix(.35,1.,f)));
-  vec3 bn; float sun, ao; surface(P.xz, bn, sun, ao);
-  vec3 R = reflect(-V,n); R.y = abs(R.y)+.02;
-  float F = .02+.98*pow(1.-max(0.,dot(n,V)),5.);
-  // mountains fill the low part of the reflection
-  vec3 refl = mix(vec3(.10,.13,.13)*1.6, sky(normalize(R), 100.), smoothstep(.12,.34,R.y));
-  vec3 body = mix(vec3(.10,.21,.19), vec3(.012,.060,.068), 1.-exp(-depth*.28))*(1.2+1.6*sun);
-  vec3 col = mix(body, refl, F) + SUNLIGHT*sun*pow(max(0.,dot(normalize(SUN+V),n)),500.)*2.;
-  col = mix(vec3(.6), col, smoothstep(0.,.35,depth+.3*(a.x+b.x)));
   o = vec4(aerial(col, uCam.y, -V, dist), 1.);
 }`;

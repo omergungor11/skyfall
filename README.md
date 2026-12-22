@@ -1,8 +1,8 @@
 # Skyfall
 
-A two-minute wingsuit film that runs in your browser. A pilot steps off a 2,600 m wall, dives down a couloir a few metres above the rock, shoots over a second cliff, opens a parachute and lands in a meadow.
+A two-minute wingsuit film that runs in your browser. A pilot steps off a cliff at 3,314 m on the west side of the Jungfrau, dives down the face about ten metres above the rock at the closest, shoots over a second cliff, opens a parachute and lands in a meadow 2,300 m below.
 
-Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the mountain, pilot, forest, clouds and sound are all generated in code. There are no runtime dependencies and no asset files.
+The mountain is real: measured heights and aerial photographs of the Swiss Alps, relit for the time of day in the film. Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the pilot, trees, clouds, snow and sound are generated in code. There are no runtime dependencies.
 
 ![On the edge](docs/edge.jpg)
 ![Down the couloir](docs/couloir.jpg)
@@ -15,7 +15,7 @@ pnpm install
 pnpm dev
 ```
 
-Open the printed address in a desktop browser with WebGL2 and press **Jump**.
+Open the printed address in a desktop browser with WebGL2 and press **Jump**. The first visit loads about 22 MB of terrain.
 
 | Key | |
 |---|---|
@@ -43,14 +43,18 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 
 `src/gfx` is a small WebGL2 renderer.
 
-- 2048² heightfield shaped by 700,000 erosion droplets, drawn as nested grids out to a 49 km horizon
+- measured terrain: one height per metre along the flight, four metres across the 8 km around it, 32 m out to a 49 km horizon, drawn as nested grids
+- aerial photographs with their sunlight and shadows divided out, so the engine can light them again
+- cliffs, which a photograph from above cannot show, are covered with scanned rock tinted by the photograph
+- fresh snow by altitude, slope and the ledges visible in the photograph
+- 176,000 spruces, standing where the photograph shows forest; the farm at the landing stands where it really is
 - closed-form atmospheric scattering shared by sky and haze
 - the pilot is modelled as a volume: distance functions for body, harness, gloves, boots and helmet are turned into one 190,000-triangle mesh at load, then skinned on the GPU
 - wings are evaluated in the vertex shader from the joints: pressurised cells, seams, air inlets, flutter
 - cloth with fibre sheen and light passing through it, clear-coated helmet, reflective visor
-- fractured rock relief pushed into the terrain along its normal, plus scattered boulders on the flown line
+- small rock relief pushed into the terrain along its normal, plus scattered boulders on the flown line
 - horizon-based ambient occlusion, tree and cloud shadows, and shafts of light marched through the valley haze
-- ray-marched volumetric clouds, instanced forest and grass
+- ray-marched volumetric clouds and instanced grass
 - 4x MSAA in HDR, per-object motion blur, depth of field, bloom and filmic grading
 - logarithmic depth, from the helmet to the horizon
 
@@ -65,7 +69,26 @@ pnpm typecheck
 
 With `pnpm exec vite --port 4181` running, `pnpm shots` saves stills, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
+## Rebuilding the terrain
+
+The files in `public/world` are ready to use. To make them again from the original data (about 365 MB of downloads):
+
+```bash
+uv run scripts/world/build.py <cache folder>
+uv run scripts/world/scans.py <cache folder>
+```
+
+The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands.
+
 ## Versions
+
+**v0.3** (22 December 2026)
+- a real mountain: measured heights and aerial photographs replace the generated terrain
+- scanned rock, gravel, grass and snow for close views
+- forest and farm placed from the photograph
+- new exit off a sheer wall, new line, low afternoon sun, exposure that follows the pilot into the valley
+- distant trees with a branched outline; drawing them costs far less
+
 
 **v0.2** (22 December 2026)
 - new pilot: a single skinned body with real proportions, full-face helmet, harness, gloved hands and boots
@@ -82,9 +105,9 @@ With `pnpm exec vite --port 4181` running, `pnpm shots` saves stills, `pnpm look
 
 **Next**
 - temporal anti-aliasing
-- true overhangs on the exit wall
-- richer grass and meadow
+- sharper rock on the walls outside the flown strip
+- broadleaf trees and flowers in the valley
 
 ## License
 
-MIT
+Code: MIT. Terrain, photographs and scans keep their own terms, listed in [public/world/CREDITS.md](public/world/CREDITS.md): ©swisstopo; produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved; Poly Haven (CC0).

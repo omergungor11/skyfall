@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { generateTerrain, heightAt } from "../src/world/terrain";
+import { world } from "./world";
+import { heightAt } from "../src/world/terrain";
 import { simulate } from "../src/physics/flight";
 import { Director, sampleFlight } from "../src/film/director";
 import { viewProj } from "../src/gfx/renderer";
 import { add, len, quatRotate, sub } from "../src/math/vec";
 
-const terrain = generateTerrain(2048);
+const terrain = world();
 const flight = simulate(terrain);
 const film = new Director(flight, terrain);
 const BAR = 16 / 9 / 2.39; // visible half-height once the letterbox is on

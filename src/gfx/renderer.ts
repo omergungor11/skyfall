@@ -5,8 +5,10 @@ import {
 import { ATMOS, DEPTH, FAR_PLANE, HEIGHT, NOISE, SUN, TONEMAP } from "./glsl";
 import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
+import { Chalets } from "../scene/chalets";
 import { Hero } from "../scene/hero";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
+import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
@@ -53,6 +55,7 @@ export class Renderer {
   private hero: Hero;
   private trees: Trees;
   private rocks: Rocks;
+  private chalets: Chalets;
   private grass: Grass;
   private smoke: Smoke;
   private flecks: Flecks;
@@ -72,13 +75,16 @@ export class Renderer {
     return this.hero.eye;
   }
 
-  constructor(private gl: GL, private terrain: Terrain, private flight: Flight, body: BodyMesh) {
-    this.land = new Land(gl, terrain);
+  private terrain: Terrain;
+  constructor(private gl: GL, world: World, private flight: Flight, body: BodyMesh) {
+    const terrain = (this.terrain = world.terrain);
+    this.land = new Land(gl, world);
     this.hero = new Hero(gl, body);
-    this.trees = new Trees(gl, terrain, flight);
+    this.trees = new Trees(gl, world, flight);
     this.treeCount = this.trees.total;
     this.land.maps.uShade = this.trees.shade;
     this.rocks = new Rocks(gl, terrain, flight);
+    this.chalets = new Chalets(gl, terrain);
     this.grass = new Grass(gl);
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
@@ -173,6 +179,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const see = frustum(vp);
     this.land.draw(frame, cam, see);
     this.rocks.draw(frame, this.land.maps, cam, see);
+    this.chalets.draw(frame, this.land.maps);
     this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
     this.trees.draw(frame, this.land.maps, cam, see, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });
@@ -231,6 +238,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     bind(gl, null, w, h);
     use(gl, this.p.final!, {
       uSrc: this.post.color!, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip, uFade: clamp(f.fade, 0, 1),
+      uExpo: 0.98 - 0.46 * smoothstep(450, 1500, cam[1]), // the operator opens up as snow gives way to forest
       uBars: f.bars, uAspect: w / h, uSeed: f.grainSeed % 997,
     });
     fullscreen(gl);
@@ -244,7 +252,7 @@ return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
 const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail, uSunH; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime, uSeed;
 ${DEPTH}${ATMOS}${HEIGHT}${NOISE}${REL}
 const float Y0 = 1650., Y1 = 2380.;
-const vec3 PUFF = vec3(-2262., 2170., 74.); // one small cloud sits right on the line
+const vec3 PUFF = vec3(-1560., 1930., -52.); // one small cloud sits right on the line
 float dens(vec3 p, bool fine){
   float a = (p.y-Y0)/(Y1-Y0); vec3 q = p + vec3(-6.,0.,3.)*uTime;
   float cov = texture(uDetail, q.xz/11000.+.13).b*.75 + texture(uDetail, q.xz/3700.).b*.25;
@@ -341,7 +349,7 @@ void main(){
   o = vec4(c,1.);
 }`;
 
-const FINAL = `in vec2 uv; out vec4 o; uniform sampler2D uSrc, uBloom, uDepth; uniform vec3 uSunP; uniform float uFade, uBars, uAspect, uSeed;
+const FINAL = `in vec2 uv; out vec4 o; uniform sampler2D uSrc, uBloom, uDepth; uniform vec3 uSunP; uniform float uExpo, uFade, uBars, uAspect, uSeed;
 ${TONEMAP}${NOISE}
 void main(){
   vec2 c = uv-.5; float r2 = dot(c,c);
@@ -353,11 +361,11 @@ void main(){
     for(int i=1;i<5;i++){ float k = float(i)*.42; vec2 g = (uv - mix(s, vec2(1.)-s, k*.8))*vec2(uAspect,1.); float R = .02+.028*fract(k*3.7);
       x += vis*.045*mix(vec3(.4,.8,1.),vec3(1.,.5,.25),fract(k*2.3))*smoothstep(R,R*.86,length(g)); }
   }
-  x *= .50; x = aces(x);
+  x *= uExpo; x = aces(x);
   float l = dot(x, vec3(.2126,.7152,.0722));
   x = mix(x, x*mix(vec3(.90,1.0,1.09), vec3(1.05,1.,.94), smoothstep(.1,.75,l)), .8); // cool shadows, warm lights
   x = mix(vec3(l), x, 1.14); x = mix(x, x*x*(3.-2.*x), .22);
-  x *= 1. - r2*.55;
+  x *= 1. - r2*.32;
   x = mix(x*12.92, 1.055*pow(max(x,vec3(.0031308)),vec3(1./2.4))-.055, step(.0031308,x));
   float g = hash12(gl_FragCoord.xy+uSeed*vec2(17.3,9.1))+hash12(gl_FragCoord.xy*1.3+uSeed*7.7)-1.; x += g*.022*(1.-l*.6);
   x *= uFade;
