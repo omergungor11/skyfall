@@ -326,7 +326,7 @@ void main(){
   float alt = P.y + 260.*(n0.b-.5) + 70.*(n1.b-.5);
   alb = mix(alb, dot(alb,vec3(.3,.6,.1))*vec3(1.42,1.05,.52), green*(1.-forest)*smoothstep(450.,1100.,alt)*.75);
   alb = mix(alb, alb*vec3(1.15,1.25,1.0), forest);
-  alb = meadowGround(alb, P.xz, green*(1.-forest)*smoothstep(.62,.85,N.y), smoothstep(.9,.97,N.y)*smoothstep(330.,230.,P.y), dist);
+  alb = meadowGround(alb, P.xz, green*(1.-forest)*smoothstep(.62,.85,N.y), smoothstep(.9,.97,N.y)*smoothstep(330.,230.,P.y), dist, n0.b, n1.b, n2.b);
 
   // fresh snow: lies on ledges, thins out downhill, blown off what faces the wind
   float line = smoothstep(1050., 2050., alt);

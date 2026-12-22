@@ -35,7 +35,7 @@ const conifer = (whorls: number, arms: number): Float32Array => {
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * 3.1416;
       // across is measured in units of a spruce's half width, so the shader can cut any crown from the card
-      const L = () => p(a, -0.23, 0.03, 2, 0, -1), R = () => p(a, 0.23, 0.03, 2, 0, 1), l = () => p(a, -0.07, 1, 2, 1, -0.3), t = () => p(a, 0.07, 1, 2, 1, 0.3);
+      const L = () => p(a, -0.23, 0.03, 2, 0, -1), R = () => p(a, 0.23, 0.03, 2, 0, 1), l = () => p(a, -0.025, 1, 2, 1, -0.11), t = () => p(a, 0.025, 1, 2, 1, 0.11);
       R(); L(); l(); R(); l(); t();
     }
     return new Float32Array(v);
@@ -105,7 +105,7 @@ export class Trees {
         const dense = smoothstep(0.1, 0.045, lum);
         // at the edge of the wood, where the photograph is only half dark, young growth and bushes
         const edge = keep > dense;
-        if (g < Math.max(r, b) * 1.02 || (edge && (lum > 0.13 || keep > dense + 0.13))) continue;
+        if (g < Math.max(r, b) * 1.02 || (edge && (lum > 0.13 || keep > dense + 0.08))) continue;
         const n = normalAt(t, px, pz, 5);
         if (n[1] < 0.6) continue;
         const s = px - EDGE_X;
@@ -377,8 +377,14 @@ ${ATMOS}${CLOUDSHADE}${MEADOW}
 void main(){
   const float S = .15; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
   float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
-  vec3 nn; float sun, ao; surface(w,nn,sun,ao); float h = heightAt(w,false);
-  Meadow m = meadowAt(w, smoothstep(.9,.97,nn.y)*smoothstep(330.,230.,h));
+  float h = heightAt(w,false);
+  // most of the lattice is behind the camera or past the last blade: leave before the costly part
+  vec4 root = uVP*vec4(vec3(w.x,h,w.y)-uCam, 1.);
+  if (d > ${((BLADES * 0.15) / 2).toFixed(1)} || root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) { gl_Position = vec4(2.); return; }
+  vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h);
+  if (grows <= 0.) { gl_Position = vec4(2.); return; }
+  vec3 nn; float sun, ao; surface(w,nn,sun,ao); grows *= smoothstep(.7,.9,nn.y);
+  Meadow m = meadowAt(w, smoothstep(.9,.97,nn.y)*smoothstep(330.,230.,h), texture(uDetail,w/310.).b, texture(uDetail,w/47.).b, texture(uDetail,w/7.3).b);
   // tufts: blades stand thicker and taller in clumps
   float clump = smoothstep(.40,.66, texture(uDetail, w/5.3).b);
   float tall = (.06 + .17*e*e + .17*clump + .10*m.lush)*(1.-.35*m.dry);
@@ -387,7 +393,6 @@ void main(){
   float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.006+.04*max(m.dry, clump*.4)), pick);
   if (flower > 0.) tall = .09+.16*e;
   if (seed > 0.) tall = .22+.18*e;
-  vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h)*smoothstep(.7,.9,nn.y);
   tall *= grows*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 8., d);
   if (tall < .012) { gl_Position = vec4(2.); return; }
   float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .006+.0011*d;
