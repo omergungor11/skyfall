@@ -9,7 +9,9 @@ float h13(vec3 p){ p = fract(p*.1031); p += dot(p,p.zyx+31.32); return fract((p.
 float n3(vec3 p){ vec3 i = floor(p), f = p-i; f = f*f*f*(f*(f*6.-15.)+10.); const vec2 e = vec2(0.,1.);
   return mix(mix(mix(h13(i),h13(i+e.yxx),f.x), mix(h13(i+e.xyx),h13(i+e.yyx),f.x), f.y),
              mix(mix(h13(i+e.xxy),h13(i+e.yxy),f.x), mix(h13(i+e.xyy),h13(i+e.yyy),f.x), f.y), f.z)*2.-1.; }
-float n2(vec2 p){ return n3(vec3(p,.5)); }
+float h12(vec2 p){ vec3 q = fract(p.xyx*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float n2(vec2 p){ vec2 i = floor(p), f = p-i; f = f*f*f*(f*(f*6.-15.)+10.); const vec2 e = vec2(0.,1.);
+  return mix(mix(h12(i),h12(i+e.yx),f.x), mix(h12(i+e.xy),h12(i+e.yy),f.x), f.y)*2.-1.; }
 float crest(float n){ float r = 1.-sqrt(n*n+.012); return r*r; } // a rounded fold where the noise crosses zero
 `;
 
@@ -39,7 +41,7 @@ float suitFold(vec3 P){
     float t = dot(d,A); h += arm*.0150*calm*max(.3,uLoose*1.75-.75)*hang(t, d.y, dot(d,F), 21., g*7.)*(1.+.6*smoothstep(.40,.52,t)); }
   if (leg > 0.) { vec3 d = M-vec3(.092,.005,-.045); h += fan(M, vec3(.122,.005,-.474), L, uFold[2+i]*m, .062, 4.2, calm);
     float t = dot(d,L); h += leg*.0165*calm*uLoose*hang(t, d.y, d.x, 18., g*3.+20.)*(1.+.8*smoothstep(.62,.76,t))*(1.-.7*smoothstep(-.02,-.05,d.y)*smoothstep(.10,.05,abs(t-.43))); }
-  if (body > 0.) h += body*.0150*calm*uLoose*hang(P.z, P.y+.35*M.x, P.x*.6, 15., 40.);
+  if (body > 0.) h += body*.0190*calm*uLoose*hang(P.z, P.y+.35*M.x, P.x*.6, 15., 40.);
   return h;
 }`;
 
@@ -52,10 +54,10 @@ float rays(vec2 d, float n, float reach, float seed){ // creases running out of 
 float wingFold(vec2 p, float chord, float v, float k, float n, float air){
   float sl = k < .5 ? uSlack.x : k < 1.5 ? uSlack.y : uSlack.z, q = clamp(p.x/chord,0.,1.), h = 0., span = k < 1.5 ? .55 : .12+.42*q;
   float taut = air*(1.-.7*sl), loose = max(1.-air, sl);
-  if (k < 1.5) { h += taut*(.115*rays(vec2(p.x-.01, span-p.y), 5.*n, .13, 3.+k) + .085*rays(vec2(chord-p.x, p.y+.02), 5.*n, .12, 11.+k) + .07*rays(vec2(p.x-.06, p.y+.02), 4.5*n, .10, 19.+k)); }
-  else { h += taut*(.10*rays(vec2(chord-p.x, p.y+.01), 5.*n, .13, 5.) + .10*rays(vec2(chord-p.x, span-p.y+.01), 5.*n, .13, 9.)); }
+  if (taut > .02) { if (k < 1.5) h += taut*(.115*rays(vec2(p.x-.01, span-p.y), 5.*n, .13, 3.+k) + .085*rays(vec2(chord-p.x, p.y+.02), 5.*n, .12, 11.+k) + .07*rays(vec2(p.x-.06, p.y+.02), 4.5*n, .10, 19.+k));
+  else h += taut*(.10*rays(vec2(chord-p.x, p.y+.01), 5.*n, .13, 5.) + .10*rays(vec2(chord-p.x, span-p.y+.01), 5.*n, .13, 9.)); }
   float s = p.x + .25*p.y; // a slack panel falls into folds along the arm
-  h += loose*(.022/n)*(crest(n2(vec2(s*15.*n+k*5., p.y*4.*n)))-.35)*smoothstep(.03,.12,p.x)*smoothstep(0.,.12,v+q*.1);
+  if (loose > .02) h += loose*(.022/n)*(crest(n2(vec2(s*15.*n+k*5., p.y*4.*n)))-.35)*smoothstep(.03,.12,p.x)*smoothstep(0.,.12,v+q*.1);
   return h*smoothstep(1.,.93,q);
 }`;
 

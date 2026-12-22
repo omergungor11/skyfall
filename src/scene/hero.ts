@@ -82,8 +82,12 @@ vec3 wing(vec2 w, float side, float k){
 void main(){
   float side = aW.z, k = aW.w; const float e = .006;
   vec2 w = aW.xy; vec2 du = vec2(w.x > .5 ? -e : e, 0.), dv = vec2(0., w.y > .5 ? -e : e);
+#ifdef BARE
+  vec3 p = wing(w,side,k), n = vec3(0.,1.,0.);
+#else
   vec3 pu = wing(w+du,side,k), pv = wing(w+dv,side,k), p = wing(w,side,k);
   vec3 n = cross((pu-p)/du.x, (pv-p)/dv.y)*(-side*(k < .5 ? -1. : 1.));
+#endif
   vB = vec3(gx, w.y, k); vC = vec3(side, gs, gc); vPart = 10.; vAO = 1.-.45*gs*uInflate;
   place(p, normalize(n + 1e-9));
 }`;
@@ -112,7 +116,7 @@ void main(){ o = vec4((vNow.xy/vNow.w)*.5 - uJit - (vWas.xy/vWas.w)*.5, 0., 1.);
 
 const FS = `in vec3 vRel, vN, vB, vC; in float vPart, vAO; out vec4 o; uniform float uSunVis, uTime, uInflate, uPix; uniform vec3 uCam; uniform sampler2D uDetail;
 ${ATMOS}${NOISE}${SHADOW}${SUIT_FOLDS}${WING_FOLDS.replace(NOISES, "")}
-const vec3 RED = vec3(.54,.014,.017), INK = vec3(.026,.028,.033), CHALK = vec3(.66,.67,.69), GREY = vec3(.085,.09,.10), WEB = vec3(.050,.052,.056);
+const vec3 RED = vec3(.46,.012,.015), INK = vec3(.020,.0215,.025), CHALK = vec3(.66,.67,.69), GREY = vec3(.085,.09,.10), WEB = vec3(.050,.052,.056);
 float band(float x, float w){ float a = fwidth(x)+1e-5; return smoothstep(w+a, w-a, abs(x)); }
 float ggx(float nh, float r){ float a = r*r; a *= a; float d = nh*nh*(a-1.)+1.; return a/(PI*d*d); }
 float vis(float nl, float nv, float r){ float k = (r+1.)*(r+1.)/8.; return .25/((nl*(1.-k)+k)*(nv*(1.-k)+k)); }
@@ -131,8 +135,8 @@ vec3 around(vec3 R, float snowy){
   vec2 a = normalize(R.xz+1e-5); float el = R.y/max(.05,length(R.xz)), az = atan(a.y,a.x);
   float ridge = .10 + .06*sin(az*3.+1.) + .035*sin(az*7.+.4) + .02*sin(az*17.) + .012*sin(az*41.) + .55*smoothstep(.1,-.9,a.x);
   float up = smoothstep(-.012,.012, el-ridge); vec3 s = sky(normalize(vec3(R.x,max(.02,R.y),R.z)), uCam.y);
-  float t = clamp(el/ridge,0.,1.), rib = .5+.5*sin(az*23.+el*19.+2.*sin(az*9.)); vec3 lit = vec3(.60,.65,.74)*(.35+uSunVis);
-  vec3 rock = mix(vec3(.09,.11,.15), lit*1.5, smoothstep(.35,.75,rib*.5+t*.6)*step(0.,el));
+  float t = clamp(el/ridge,0.,1.); vec2 w = vec2(a.x-a.y,a.x+a.y)*4.; float rib = .5+.8*n3(vec3(w,el*9.))+.25*n3(vec3(w*2.7,el*21.+3.)); vec3 lit = vec3(.60,.65,.74)*(.35+uSunVis);
+  vec3 rock = mix(vec3(.09,.11,.15), lit*1.5, smoothstep(.35,.75,rib*.6+t*.45)*step(0.,el));
   vec3 low = mix(vec3(.05,.075,.05), vec3(.10,.12,.15), snowy); vec3 land = mix(low, mix(vec3(.10,.14,.06),lit*1.6,snowy), smoothstep(-.10,-.8,R.y));
   return mix(mix(land, rock, smoothstep(-.06,.03,el)), s, up);
 }
@@ -168,9 +172,9 @@ void main(){
       float col = P.z-.578+P.y*.25; alb = mix(alb, INK*.9, smoothstep(-px,px,col+.016)); alb = mix(alb, RED, thin_(col-.016,.0035)); alb = mix(alb, vec3(.014), smoothstep(-px,px,col-.021)); // collar over a neoprene neck
     }
     // harness webbing: lift webs, chest strap, leg straps
-    float w1 = abs(ax-.115+.25*max(0.,P.z-.3))-.0215, w2 = abs(P.z-.335)-.0135, w3 = abs(P.z+.1+ax*.5+P.y*.35)-.0215; float lw = arm > .5 ? 0. : 1.;
+    float w1 = abs(ax-.115+.05*max(0.,P.z-.3))-.0215, w2 = abs(P.z-.335)-.0135, w3 = abs(P.z+.1+ax*.5+P.y*.35)-.0215; float lw = arm > .5 ? 0. : 1.;
     float in1 = lw*step(.065,P.z)*step(P.z,.52)*smoothstep(px,-px,w1), in2 = lw*step(P.y,.01)*step(ax,.115)*smoothstep(px,-px,w2), in3 = step(ax,.2)*step(-.24,P.z)*smoothstep(px,-px,w3), web = max(in1,max(in2,in3));
-    if (web > 0.) { vec2 q = in1 >= web ? vec2(w1+.0215,P.z) : in2 >= web ? vec2(P.z-.335,P.x) : vec2(w3+.0215,ax+P.y); q.x = in1 >= web ? ax-.115+.25*max(0.,P.z-.3) : q.x; if (in3 >= web && in1 < web && in2 < web) q.x = P.z+.1+ax*.5+P.y*.35;
+    if (web > 0.) { vec2 q = in1 >= web ? vec2(w1+.0215,P.z) : in2 >= web ? vec2(P.z-.335,P.x) : vec2(w3+.0215,ax+P.y); q.x = in1 >= web ? ax-.115+.05*max(0.,P.z-.3) : q.x; if (in3 >= web && in1 < web && in2 < web) q.x = P.z+.1+ax*.5+P.y*.35;
       alb = mix(alb, WEB, web); rough = mix(rough,.52,web); weave *= 1.-web; H = mix(H, .0009*keep(.006)*sin(q.y*900.)*sin(q.x*520.), web);
       thread = mix(thread, thin_(abs(q.x)-.014,.0008)*.7, web); ao *= mix(1.,.9,web); }
     else ao *= 1.-.35*lw*smoothstep(.010,0.,min(P.z > .065 && P.z < .52 ? w1 : 1., min(ax < .115 && P.y < .01 ? w2 : 1., ax < .2 && P.z > -.24 ? w3 : 1.)));
@@ -256,7 +260,7 @@ void main(){
   vec3 snow = SUNLIGHT*.13*uSunVis, amb;
   if (suit_) { // sky above, sunlit snow or grass below, the bright side of the valley against the dark wall
     vec3 low = mix(snow*vec3(.45,.55,.28), snow*vec3(.95,1.,1.12), snowy)+SKYLIGHT*.16; amb = mix(low, SKYLIGHT*1.55, smoothstep(-1.,1.,N.y));
-    amb *= .92+.42*dot(N, vec3(.62,.12,-.77)); amb *= 1.15;
+    amb *= .92+.42*dot(N, vec3(.62,.12,-.77)); amb *= 1.25;
   } else amb = mix(snow*vec3(.8,.85,1.), SKYLIGHT*1.5, .5+.5*N.y)*1.4;
   ao = ao*ao*.75+.25*ao;
   nl *= clamp((dot(Ng,SUN)+.12)*6.,0.,1.);
@@ -267,7 +271,7 @@ void main(){
   if (coat < 1.5) col += SUNLIGHT*sh*nl*ggx(nh,rough)*vis(nl,nv,rough)*F;
   // Charlie sheen: fibres catch light at grazing angles
   if (sheen > 0.) { float s2 = max(0.,1.-nh*nh), ia = 1./.45; float D = (2.+ia)*pow(s2,ia*.5)/(2.*PI);
-    vec3 sc = mix(vec3(.05), alb, .7)*sheen; col += SUNLIGHT*sh*nl*D*sc/(4.*(nl+nv-nl*nv)+.02) + amb/PI*sc*pow(1.-nv,3.)*1.6*ao; }
+    vec3 sc = mix(vec3(suit_ ? .022 : .05), alb, .7)*sheen; col += SUNLIGHT*sh*nl*D*sc/(4.*(nl+nv-nl*nv)+.02) + amb/PI*sc*pow(1.-nv,3.)*1.6*ao; }
   if (suit_) { // what the surroundings leave on every surface, dull or not: this is what gives black cloth its shape
     vec3 R = reflect(-V,N); float so = clamp(pow(nv+ao,2.)-1.+ao,0.,1.);
     vec4 r = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y; vec2 AB = vec2(-1.04,1.04)*a4+r.zw;
@@ -288,8 +292,8 @@ const LINES = `${DEPTH}uniform sampler2D uDepth; uniform vec2 uRes, uJit;
 ${FS.replace("void main(){", `void main(){
   if (viewZ(gl_FragCoord.z) > viewZ(textureLod(uDepth, gl_FragCoord.xy/uRes+uJit, 0.).r)*1.002+.02) discard;`).replace(/,0\.\);\s*\}$/, `,clamp(max(vB.y,.5)+.5-abs(vB.x),0.,1.)*min(1.,vB.y*2.));\n}`)}`;
 
-const GX = 72;
-const GV = 98; // 14 steps per cell of the arm wings
+const GX = 60;
+const GV = 84; // 12 steps per cell of the arm wings
 const wingGrid = () => {
   const v: number[] = [];
   const i: number[] = [];
@@ -328,7 +332,7 @@ export class Hero {
     this.firstLine = c.lines;
     // the shadow pass must not reference the shadow map it is writing
     this.progs = [FS, "void main(){}", VELOCITY].map((fs) => {
-      const vs = (v: string) => (fs === VELOCITY ? moving(v) : v);
+      const vs = (v: string) => (fs === FS ? v : "#define BARE\n" + (fs === VELOCITY ? moving(v) : v)); // no normals where only the place counts
       return {
         body: createProgram(gl, "body", vs(BODY_VS), fs),
         wing: createProgram(gl, "wing", vs(WING_VS), fs),

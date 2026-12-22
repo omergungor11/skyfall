@@ -93,7 +93,7 @@ const suit = (x: number, y: number, z: number): number => {
   if (z < -0.7) d -= 0.006 * step(-0.79, -0.85, z);
   // harness webbing pressed into the suit
   const strap = max(
-    step(0.026, 0.02, abs(abs(x) - 0.115 + 0.25 * max(0, z - 0.3))) * step(0.06, 0.09, z) * step(0.53, 0.5, z),
+    step(0.026, 0.02, abs(abs(x) - 0.115 + 0.05 * max(0, z - 0.3))) * step(0.06, 0.09, z) * step(0.53, 0.5, z),
     step(0.017, 0.012, abs(z - 0.335)) * step(0.03, 0.0, y) * step(0.12, 0.11, abs(x)),
     step(0.026, 0.02, abs(z + 0.1 + abs(x) * 0.5 + y * 0.35)) * step(0.2, 0.18, abs(x)) * step(-0.24, -0.2, z),
   );
