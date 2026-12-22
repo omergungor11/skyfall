@@ -307,6 +307,7 @@ void main(){
   float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
   float forest = green*smoothstep(.085,.045,lum);
   float white = smoothstep(.38,.60,lum)*smoothstep(.35,.12,(max(flat_.r,flat_.b)-min(flat_.r,flat_.b))/max(.05,lum))*(1.-steep);
+  white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
 
   // relief and grain from the scans
   vec4 r0 = scan(Q, w, 58., 0.), r1 = vec4(0.,0.,0.,1.), r2 = r1, g0 = r1, g1 = r1;
