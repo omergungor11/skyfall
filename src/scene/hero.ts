@@ -180,6 +180,9 @@ void main(){
   }
   o = vec4(aerial(min(col,vec3(300.)), uCam.y, -V, dist),0.);
 }`;
+const LINES = `${DEPTH}uniform sampler2D uDepth; uniform vec2 uRes, uJit;
+${FS.replace("void main(){", `void main(){
+  if (viewZ(gl_FragCoord.z) > viewZ(textureLod(uDepth, gl_FragCoord.xy/uRes+uJit, 0.).r)*1.002+.02) discard;`).replace(/,0\.\);\s*\}$/, `,clamp(max(vB.y,.5)+.5-abs(vB.x),0.,1.)*min(1.,vB.y*2.));\n}`)}`;
 
 const GX = 56;
 const GV = 72;
@@ -204,6 +207,8 @@ export class Hero {
   private flying = false;
   private body: Mesh;
   private wings: Mesh;
+  private lines: Program;
+  private firstLine: number;
   private sail: Mesh;
   private progs: Record<"body" | "wing" | "sail", Program>[];
   /** uniforms of the frame before, for velocity */
@@ -215,6 +220,8 @@ export class Hero {
     this.wings = createMesh(gl, [4], g.v, g.i);
     const c = canopyMesh();
     this.sail = createMesh(gl, [4], c.v, c.i);
+    this.lines = createProgram(gl, "lines", CANOPY_VS, LINES);
+    this.firstLine = c.lines;
     // the shadow pass must not reference the shadow map it is writing
     this.progs = [FS, "void main(){}", VELOCITY].map((fs) => {
       const vs = (v: string) => (fs === VELOCITY ? moving(v) : v);
@@ -269,6 +276,17 @@ export class Hero {
   }
   draw(frame: U) {
     this.pass(0, frame, { ...this.u, uShadowPass: 0 });
+  }
+  /** Suspension lines are thinner than a pixel: drawn last, at output size, with their coverage as opacity. */
+  drawLines(frame: U) {
+    if (!this.flying) return;
+    const gl = this.gl;
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+    use(gl, this.lines, frame, { ...this.u, uShadowPass: 0, uThin: 2 });
+    gl.bindVertexArray(this.sail.vao);
+    gl.drawElements(gl.TRIANGLES, this.sail.count - this.firstLine, gl.UNSIGNED_INT, this.firstLine * 4);
+    gl.disable(gl.BLEND);
   }
   drawShadow(frame: U) {
     this.pass(1, frame, { ...this.u, uShadowPass: 1 });

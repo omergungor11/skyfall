@@ -93,7 +93,7 @@ export class Renderer {
   private ih = 0;
   private samples = -1;
   /** share of the output's width and height the live scene is drawn at */
-  scale = 0.75;
+  scale = Number(new URLSearchParams(location.search).get("scale") ?? 0.75);
   /** live frames gather into a history; `?taa=0` switches that off */
   readonly taa = new URLSearchParams(location.search).get("taa") !== "0";
   private frames = 0;
@@ -251,7 +251,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uDetail: this.land.maps.uDetail!, uRes: [iw, ih],
       uCamVel: scale(sub(cam, f.prevCam.eye), 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
       uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06, uMip: Math.log2(iw / w),
-      uLine: taa ? 0.45 : 0.32, // least half width of a line in drawn pixels: without MSAA a thinner one breaks into dashes
+      uThin: taa ? 1 : 0,
     };
 
     bind(gl, this.shadow);
@@ -339,6 +339,8 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       uFocusD: len(heroRel), uBlur: (f.cam.blur ?? 0) * zoom, uHeroR: f.sample.phase >= 3 ? 11 : 1.7, uSeed: (f.grainSeed + (taa ? 0 : dither * 7)) % 64,
     });
     fullscreen(gl);
+
+    if (taa && !f.cam.hideHero) this.hero.drawLines({ ...frame, uVP: still, uDepth: this.scene.depth!, uJit: jit, uRes: [w, h], uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / h, uMip: 0 });
 
     let from = this.post.color!;
     this.bloom.forEach((t, i) => {

@@ -25,6 +25,7 @@ export const canopyMesh = () => {
   for (const s of [1, -1]) grid(10, NV, s, 4); // closed end cells
   grid(24, 16, 1, 1);
   grid(48, 20, 1, 2);
+  const lines = i.length;
   const line = (id: number) => {
     const n = 6; // segments, so a slack line can bow
     const base = v.length / 4;
@@ -36,12 +37,12 @@ export const canopyMesh = () => {
   for (let k = 0; k < 4; k++) line(120 + k); // risers
   line(130); // bridle
   for (let k = 0; k < 12; k++) line(140 + k); // pilot chute lines
-  return { v: new Float32Array(v), i: new Uint32Array(i) };
+  return { v: new Float32Array(v), i: new Uint32Array(i), lines };
 };
 
 /** Needs place(), uHero, uPix, uTime from the shared vertex header. */
 export const CANOPY_GLSL = `layout(location=0) in vec4 aP;
-uniform vec3 uCU, uCF, uCR, uCRoot, uSh[2], uGrip[2], uAir; uniform vec4 uGround; uniform vec2 uBrake; uniform float uChute, uOut, uSlide, uWind, uLine;
+uniform vec3 uCU, uCF, uCR, uCRoot, uSh[2], uGrip[2], uAir; uniform vec4 uGround; uniform vec2 uBrake; uniform float uChute, uOut, uSlide, uWind, uThin; // uThin: 1 leaves out the thin lines, 2 draws nothing else, with soft edges
 const float N = ${CELLS}., PI2 = 3.14159265;
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h1(i),h1(i+vec2(1,0)),f.x), mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x), f.y)*2.-1.; }
@@ -107,8 +108,11 @@ void main(){
     q += (uAir*.35 + cross(d,uAir)*.2*vn(vec2(uTime*6.,id)))*bow*sag*length(b-a)*.25; q = drape(q,.02);
     vec3 see = normalize(q+uHero), e = normalize(cross(d,see)+1e-6);
     if (wd > .01 && uShadowPass < .5) wd *= smoothstep(.45,.8,length(q+uHero)); // straps right at the helmet would bar the view
-    p = q + e*aP.z*max(wd, uShadowPass > .5 ? .005 : uLine*uPix*length(q+uHero)); n = normalize(-see + e*aP.z*.7);
-    vPart = 12.; vC = id >= 119.5 && id < 125. ? vec3(.022) : id < 99. ? vec3(.42,.42,.40) : id < 119. ? vec3(.40,.30,.08) : vec3(.05); place(p,n); return;
+    float px = uPix*length(q+uHero), hw = max(wd, uShadowPass > .5 ? .005 : .32*px); bool strap = id >= 119.5 && id < 125.;
+    if (uThin > 1.5) { float r = hw/px; hw = (max(r,.5)+.5)*px; vB = vec3(aP.z*hw/px, r, 0.); }
+    if (strap ? uThin > 1.5 : uThin > .5 && uThin < 1.5) hw = 0.;
+    p = q + e*aP.z*hw; n = normalize(-see + e*aP.z*.7);
+    vPart = 12.; vC = strap ? vec3(.022) : id < 99. ? vec3(.42,.42,.40) : id < 119. ? vec3(.40,.30,.08) : vec3(.05); place(p,n); return;
   }
   const float e = .004; vec2 w = aP.xy, h = vec2(w.x > .5 ? -e*.25 : e*.25, w.y > .5 ? -e : e); vec3 pu, pv; float seam;
   if (kind == 0) { h.y = w.y < .02 ? .0012 : h.y; pu = sail(w.x+h.x,w.y,aP.z); pv = sail(w.x,w.y+h.y,aP.z); p = sail(w.x,w.y,aP.z); }
