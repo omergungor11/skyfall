@@ -12,7 +12,7 @@ import { MEADOW } from "./meadow";
 
 /** What a wall is made of, shared with the rocks that stand out of it. Needs uDetail and the position's screen derivatives gX, gY. */
 export const LIMESTONE = `// height within the beds: they dip a little and bend slowly
-const vec3 DIP = vec3(.16,1.,-.09);
+const vec3 DIP = vec3(.08,1.,-.05);
 float bedAt(vec3 p){ return dot(p, DIP) + 8.*(textureLod(uDetail, vec2((p.x+p.z)/620., p.y/530.), 4.).b-.5); }
 // 1 where a wall is read along z, 0 along x: nearly all of it faces one way and pays for one reading
 float facing(vec3 F){ return smoothstep(.44,.56, abs(F.x)/max(1e-3, abs(F.x)+abs(F.z))); }
@@ -27,14 +27,14 @@ vec4 along(vec3 p, vec2 k, vec2 off, float wx, float lod){
 }
 // weathered limestone: cool grey by patch and bed, warm where a face broke off lately, dark where water runs
 vec3 limestone(vec3 p, float bed, vec3 F){
-  float lod = .5*log2(max(1e-6, .5*(dot(gX,gX) + dot(gY,gY)))) + 9., wx = facing(F);
+  float lod = .5*log2(max(1e-6, .5*(dot(gX,gX) + dot(gY,gY)))) + 9., wx = smoothstep(.2,.8, abs(F.x)/max(1e-3, abs(F.x)+abs(F.z))); // colour turns a corner slowly, or the corner shows as a seam
   vec4 a = along(p, vec2(1./210.,1./150.), vec2(.17,.53), wx, lod), b = along(p, vec2(1./53.,1./41.), vec2(.61,.29), wx, lod);
   float upr = smoothstep(.66,.42,F.y); // on a slab these would be contour lines
   float layer = mix(.5, textureLod(uDetail, vec2(bed/97., .71), lod - 6.6).b, upr);
-  vec3 c = mix(vec3(.098,.103,.111), vec3(.246,.243,.234), smoothstep(.34,.67, a.b*.42 + b.b*.26 + layer*.32));
-  float fresh = smoothstep(.545,.60, a.r*.10 + b.b*.42 + a.b*.24 + layer*.24);
-  c = mix(c, vec3(.300,.250,.178), fresh*(.25+.5*upr));
-  c = mix(c, vec3(.215,.128,.066), fresh*smoothstep(.52,.62, b.g)*.55*upr);
+  vec3 c = mix(vec3(.080,.085,.093), vec3(.205,.206,.204), smoothstep(.34,.68, a.b*.42 + b.b*.26 + layer*.32));
+  float fresh = smoothstep(.56,.64, a.r*.10 + b.b*.42 + a.b*.24 + layer*.24)*mix(1.,.6,smoothstep(1100.,1700.,p.y));
+  c = mix(c, vec3(.265,.228,.172), fresh*(.15+.6*upr));
+  c = mix(c, vec3(.215,.128,.066), fresh*smoothstep(.52,.62, b.g)*.5*upr);
   float run = along(p, vec2(1./23.,1./420.), vec2(.05,.37), wx, lod).b;
   c = mix(c, vec3(.040,.044,.050), smoothstep(.53,.63, run)*smoothstep(.44,.58,a.b)*upr*mix(.62,.30,smoothstep(700.,1500.,p.y)));
   return c;
@@ -138,6 +138,9 @@ float h1(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); re
 float vn(vec2 p, vec2 per){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
   return mix(mix(h1(mod(i,per)),h1(mod(i+vec2(1,0),per)),f.x), mix(h1(mod(i+vec2(0,1),per)),h1(mod(i+vec2(1,1),per)),f.x), f.y); }
 float bedge(float i){ return (i + .8*(h1(vec2(mod(i,NB),3.7))-.5))/NB; }
+vec2 cells(vec2 p, vec2 per){ vec2 i = floor(p), f = p-i; float d1 = 9., d2 = 9.; vec2 c = vec2(0.), o = vec2(0.);
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g = vec2(x,y), q = mod(i+g,per); vec2 r = g + vec2(h1(q+per.x*3.1), h1(q+per.x*3.1+57.3)) - f; float d = dot(r,r); if (d < d1) { d2 = d1; d1 = d; c = q; o = r; } else d2 = min(d2,d); }
+  vec2 t = vec2(h1(c+9.7+per.y), h1(c+67.+per.y))-.5; return vec2(h1(c+per.x*1.7)*.6 + .2 - dot(t,o)*1.1, sqrt(d2)-sqrt(d1)); }
 vec2 wall(vec2 uv){
   float calm = smoothstep(.36,.60, vn(uv*vec2(4.,5.)+.37, vec2(4.,5.)));
   // corners: long faces that lean out slowly and break back sharply, wandering a little on the way up
@@ -149,15 +152,14 @@ vec2 wall(vec2 uv){
   if (v < bedge(k)) i = k-1.; else if (v >= bedge(k+1.)) i = k+1.;
   float lo = bedge(i), hi = bedge(i+1.), id = mod(i,NB), tb = (v-lo)*T, tt = (hi-v)*T, major = step(.62, h1(vec2(id,5.1)));
   h += (h1(vec2(id,7.3))-.5)*mix(1.5,.5,calm) - (.35+.75*major)*smoothstep(mix(.5,1.1,major), 0., tt) - .22*smoothstep(.22,0.,tb);
-  // blocks in the bed
-  float nb = 5.+floor(h1(vec2(id,11.9))*11.), bx = uv.x*nb + h1(vec2(id,13.3)) + (vn(uv*vec2(17.,60.),vec2(17.,60.))-.5)*.05, bi = floor(bx), bf = bx-bi;
-  float cut = .5 + .5*(h1(vec2(mod(bi,nb)+id*7.1,31.))-.5); vec2 bid = vec2(mod(bi,nb)*2. + step(cut,bf), id); if (bf < cut) bf = bf/cut; else bf = (bf-cut)/(1.-cut);
-  float wide = T/nb*.5, joint = min(bf,1.-bf)*wide, loose = mix(1.,.12,calm), r1 = h1(bid+1.7), r2 = h1(bid+5.3), r3 = h1(bid+9.1), r4 = h1(bid+14.9);
-  h += ((r1-.5)*1.5 + (bf-.5)*wide*(r2-.5)*.5 + (tb-(hi-lo)*T*.5)*(r3-.5)*.36 - .28*smoothstep(.20,0.,joint))*loose;
+  // in broken zones the bed has come apart: uneven polygons, each its own plane
+  vec2 w = uv + vec2(h1(vec2(id,13.3)), 0.) + (vec2(vn(uv*13.,vec2(13.)), vn(uv*13.+6.5,vec2(13.)))-.5)*.05;
+  vec2 A = cells(w*vec2(9.,13.), vec2(9.,13.)), B = cells(w*vec2(31.,41.)+.3, vec2(31.,41.)); float loose = mix(1.,.10,calm);
+  h += ((A.x-.5)*2.3 + (B.x-.5)*.75)*loose - .16*smoothstep(.05,0.,B.y)*loose;
   float f = vn(uv*96.,vec2(96.))*.5 + vn(uv*200.,vec2(200.))*.3 + vn(uv*410.,vec2(410.))*.2;
   h += (f-.5)*mix(.42,.18,calm);
-  float tone = .5 + (h1(vec2(id,17.7))-.5)*.34 + (r4-.5)*.44*loose + (f-.5)*.18;
-  tone *= (1.-.45*smoothstep(.24,.04,joint)*loose)*(1.-.5*smoothstep(.34,.04,tb)*(.5+.5*major));
+  float tone = .5 + (h1(vec2(id,17.7))-.5)*.30 + ((A.x-.5)*.42 + (B.x-.5)*.34)*loose + (f-.5)*.18;
+  tone *= (1.-.30*smoothstep(.07,.01,B.y)*loose)*(1.-.45*smoothstep(.34,.04,tb)*(.4+.6*major));
   return vec2(h, tone); }
 void main(){ const float e = 1./${n}.; vec2 c = wall(uv); float m = 2.*e*T;
   vec2 g = vec2(wall(uv+vec2(e,0)).x-wall(uv-vec2(e,0)).x, wall(uv+vec2(0,e)).x-wall(uv-vec2(0,e)).x)/m;
@@ -410,7 +412,7 @@ void main(){
   // the rock. A wall is hung with faces, corners and beds; anything a man could walk up is broken slabs seen from above.
   // One or the other, never both on top of each other
   float hang = smoothstep(.66,.54, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
-  vec3 RG = vec3(0.), rock = vec3(.2);
+  vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
   if (steep > 0.) {
     float bed = bedAt(P), tone = mix(1., clamp(gray/.12, .8, 1.2), .8);
     rock = limestone(P, bed, F)*tone;
@@ -425,7 +427,7 @@ void main(){
     if (big < 1.) { t = faces(q, dx, dy, 128.); if (out_ > 0. && dist < 500.) s = thrown(q, toSun, t.z, 128., max(1.,lod))*smoothstep(500.,300.,dist); }
     if (big > 0.) { q += vec2(171.,63.); u = faces(q, dx, dy, 531.); if (out_ > 0.) s = max(s, big*thrown(q, toSun, u.z, 531., max(1.,lod-2.))); }
     vec2 g = t.xy*(1.-big*.6) + u.xy*big*.9; float tn = mix(t.w, u.w, big*.6);
-    cast_ = s*hang;
+    cast_ = s*hang; ragged = 1.3*(textureLod(uDetail, q*vec2(1./83.,1./29.), max(0.,lod-1.)).b - .42);
     vec3 rg = vec3(wx > .5 ? 0. : g.x, g.y, wx > .5 ? g.x : 0.);
     float shade_ = mix(.52,1.5,smoothstep(.12,.88,tn));
     cave = mix(1., mix(.55,1.12,smoothstep(.15,.75, mix(t.z/8., u.z/33., big))), hang);
@@ -460,14 +462,12 @@ void main(){
   float line = smoothstep(1050., 2050., alt);
   float lit = clamp(lum/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
   float lean = dot(N.xz, normalize(vec2(1.,-.35)));
-  // a sheer wall is one or two samples wide on the map, so a sample can call it flat: what is drawn there knows better
-  float lie = min(F.y, mix(drawn.y + .10, 1., smoothstep(300.,700.,dist)));
-  float shelf = mix(lie, normalize(F - RG).y*.92, hang);
-  float hold = shelf - .06*lean - .30*abs(lit) + .10*lit + .26*(n1.b-.5) + .14*(n0.b-.5) + .07*(n2.b-.5);
-  hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.45,.75,F.y); // rime over the lip, not on the flanks below it
-  float deep = (hold - mix(1.04, .70, line))*6. - (slab-.45)*1.5*bare*(1.-hang)*smoothstep(1.,.86,F.y);
+  float shelf = mix(F.y, normalize(F - RG).y*.92 - ragged, hang);
+  float hold = shelf - .06*lean - .30*abs(lit) + .10*lit + .34*(n1.b-.5) + .20*(n0.b-.5) + .07*(n2.b-.5);
+  hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.55,.80,min(F.y,drawn.y)); // rime over the lip, not on the flanks below it
+  float deep = (hold - mix(1.04, .70, line))*mix(6.,3.,hang) - (slab-.45)*2.4*bare*(1.-hang)*smoothstep(.92,.76,F.y);
   deep = mix(deep - 1.2*forest, 1., white);
-  float snow = smoothstep(-.06,.10,deep)*smoothstep(0.,.12,line); snow = max(snow, white);
+  float soft_ = min(.5, fwidth(deep)*.6); float snow = smoothstep(-.05-soft_,.08+soft_,deep)*smoothstep(0.,.12,line); snow = max(snow, white);
   // the edge has a thickness: it rounds off towards the rock, and shades what lies behind it
   vec3 toDeep = vec3(0.);
   { float rim = smoothstep(220.,90.,dist); if (rim > 0.) { vec3 r1 = cross(gY,drawn), r2 = cross(drawn,gX); float det = dot(gX,r1); vec3 g = (dFdx(deep)*r1 + dFdy(deep)*r2)/(abs(det) < 1e-7 ? 1e-7 : det); toDeep = g/(1.+length(g))*rim; } }
@@ -496,7 +496,7 @@ void main(){
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
   float up = .5+.5*n.y;
   // the sky is brighter on the sun's side: this is what gives a wall in the shade its form
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up)*max(.25, 1.+.8*dot(n.xz, normalize(SUN.xz))) + SUNLIGHT*.085*ao*(1.-up*.6)*mix(vec3(.75,.7,.55), vec3(1.), line);
+  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up)*max(.3, 1.12+.66*dot(n.xz, normalize(SUN.xz))) + SUNLIGHT*.085*ao*(1.-up*.6)*mix(vec3(.75,.7,.55), vec3(1.), line);
   vec3 col = alb/PI*(SUNLIGHT*nl*cs + amb*PI*.45);
   vec3 H = normalize(SUN+V);
   col += snow*cs*SUNLIGHT*.05*pow(max(0.,dot(n,H)),24.);
