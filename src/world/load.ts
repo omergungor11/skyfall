@@ -5,12 +5,14 @@ export interface World {
   terrain: Terrain;
   photo: { base: ImageBitmap; strip: ImageBitmap; far: ImageBitmap };
   scans: ImageBitmap[];
+  /** scanned rock for the walls: packed shapes and their detail maps */
+  crags: { mesh: Uint8Array; pics: ImageBitmap[] };
   /** linear colour of the ground photograph */
   colour: (x: number, z: number) => [number, number, number];
 }
 
-const HEIGHTS = ["base.bin", "strip.bin", "far.bin"];
-const PICTURES = ["base.jpg", "strip.jpg", "far.jpg", "scan0.jpg", "scan1.jpg", "scan2.jpg", "scan3.jpg", "scan4.jpg"];
+const HEIGHTS = ["base.bin", "strip.bin", "far.bin", "crags.bin"];
+const PICTURES = ["base.jpg", "strip.jpg", "far.jpg", "scan0.jpg", "scan1.jpg", "scan2.jpg", "scan3.jpg", "scan4.jpg", "crag0.jpg", "crag1.jpg", "crag2.jpg", "crag3.jpg"];
 
 export const loadWorld = async (progress: (p: number) => void): Promise<World> => {
   let done = 0;
@@ -43,7 +45,8 @@ export const loadWorld = async (progress: (p: number) => void): Promise<World> =
   return {
     terrain: assemble(h[0]!, h[1]!, h[2]!),
     photo: { base: p[0]!, strip: p[1]!, far: p[2]! },
-    scans: p.slice(3),
+    scans: p.slice(3, 8),
+    crags: { mesh: h[3]!, pics: p.slice(8) },
     colour: (x, z) => {
       const u = (x - STRIP.x) / STRIP.w;
       const v = (z - STRIP.z) / STRIP.d;

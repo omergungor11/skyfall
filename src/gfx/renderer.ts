@@ -10,6 +10,7 @@ import { JITTER, RESOLVE } from "./taa";
 import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
 import { Chalets } from "../scene/chalets";
+import { Crags } from "../scene/crags";
 import { Water } from "../scene/water";
 import { Hero } from "../scene/hero";
 import { Puff } from "../scene/puff";
@@ -65,6 +66,7 @@ export class Renderer {
   private hero: Hero;
   private trees: Trees;
   private rocks: Rocks;
+  private crags: Crags;
   private chalets: Chalets;
   private water: Water;
   private grass: Grass;
@@ -115,6 +117,7 @@ export class Renderer {
     this.treeCount = this.trees.total;
     this.land.maps.uShade = this.trees.shade;
     this.rocks = new Rocks(gl, terrain, flight);
+    this.crags = new Crags(gl, world, flight);
     this.chalets = new Chalets(gl, terrain);
     this.water = new Water(gl, terrain);
     this.grass = new Grass(gl);
@@ -268,6 +271,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const see = frustum(vp);
     this.land.draw(frame, cam, see);
     this.rocks.draw(frame, this.land.maps, cam, see);
+    this.crags.draw(frame, this.land.maps, cam, see, h / 2 / Math.tan((f.cam.fov * Math.PI) / 360));
     this.chalets.draw(frame, this.land.maps);
     this.water.draw(frame, this.land.maps, cam, see);
     this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
