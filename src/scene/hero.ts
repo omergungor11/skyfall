@@ -112,7 +112,7 @@ void main(){ o = vec4((vNow.xy/vNow.w)*.5 - uJit - (vWas.xy/vWas.w)*.5, 0., 1.);
 
 const FS = `in vec3 vRel, vN, vB, vC; in float vPart, vAO; out vec4 o; uniform float uSunVis, uTime, uInflate, uPix; uniform vec3 uCam; uniform sampler2D uDetail;
 ${ATMOS}${NOISE}${SHADOW}${SUIT_FOLDS}${WING_FOLDS.replace(NOISES, "")}
-const vec3 RED = vec3(.50,.013,.016), INK = vec3(.026,.028,.033), CHALK = vec3(.66,.67,.69), GREY = vec3(.085,.09,.10), WEB = vec3(.050,.052,.056);
+const vec3 RED = vec3(.54,.014,.017), INK = vec3(.026,.028,.033), CHALK = vec3(.66,.67,.69), GREY = vec3(.085,.09,.10), WEB = vec3(.050,.052,.056);
 float band(float x, float w){ float a = fwidth(x)+1e-5; return smoothstep(w+a, w-a, abs(x)); }
 float ggx(float nh, float r){ float a = r*r; a *= a; float d = nh*nh*(a-1.)+1.; return a/(PI*d*d); }
 float vis(float nl, float nv, float r){ float k = (r+1.)*(r+1.)/8.; return .25/((nl*(1.-k)+k)*(nv*(1.-k)+k)); }
@@ -143,7 +143,7 @@ void main(){
   px = dist*uPix/max(.3,dot(N,V)); float ax = abs(P.x), g = P.x < 0. ? -1. : 1.; vec2 cloth_ = P.xz;
   if (part == 0) { // suit
     float fold = suitFold(P)*smoothstep(.60,.55,P.z); H = fold*keep(.05); cavity = fold; weave = 1.;
-    vec3 M = vec3(ax,P.yz), d = M-vec3(.185,.012,.47); float t = dot(d,vec3(.7220,0.,-.6919)), fr = dot(d,vec3(.6919,0.,.7220)), arm = smoothstep(.0,.004,t-.012)*step(-.02,P.z);
+    vec3 M = vec3(ax,P.yz), d = M-vec3(.185,.012,.47); float t = dot(d,vec3(.7220,0.,-.6919)), fr = dot(d,vec3(.6919,0.,.7220)), arm = smoothstep(.0,.004,t-.012)*step(-.02,P.z)*step(-.095,fr);
     float yoke = P.z - .37 - .35*max(0.,ax-.05), back = step(0.,P.y);
     cloth_ = arm > .5 ? vec2(t,P.y+fr) : abs(vC.y) > .5 ? P.xz : P.yz;
     float lx = ax-(.092+.0702*(-.045-P.z)), leg = step(P.z,-.115-.4*max(0.,.10-ax));
@@ -159,8 +159,8 @@ void main(){
       float calf = back*smoothstep(-.60,-.62,P.z)*thin_(lx,.0035); alb = mix(alb, vec3(.10), calf); rough = mix(rough,.35,calf); H += .0016*keep(.008)*calf*step(.5,fract(P.z*170.)); // zip
       alb = mix(alb, GREY*.9, smoothstep(-px,px,-.80-P.z)); seam(P.z+.80, lx, 1.);
     } else {
-      alb = mix(INK, RED, smoothstep(-px,px,yoke)*step(P.z,.562)); alb = mix(alb, CHALK, thin_(yoke+.012,.006)); seam(yoke-.006, ax, 1.);
-      float flank = ax-.098-.05*smoothstep(.1,.33,P.z)-.03*smoothstep(.05,-.12,P.z); alb = mix(alb, GREY, smoothstep(-px,px,flank)*smoothstep(px,-px,yoke+.018)); seam(flank, P.z, step(yoke,-.02));
+      alb = mix(INK, RED, max(smoothstep(-px,px,yoke),smoothstep(-px,px,P.y-.012)*step(-.012-.35*ax,P.z))*step(P.z,.562)); alb = mix(alb, CHALK, thin_(yoke+.012,.006)*step(P.y,.016)); seam(yoke-.006, ax, 1.);
+      float flank = ax-.098-.05*smoothstep(.1,.33,P.z)-.03*smoothstep(.05,-.12,P.z); alb = mix(alb, GREY, smoothstep(-px,px,flank)*smoothstep(px,-px,yoke+.018)*smoothstep(px,-px,P.y-.012)); seam(flank, P.z, step(yoke,-.02)*step(P.y,.01)); seam(P.y-.012, P.z, step(yoke,-.02));
       // two long zips down the front: teeth between dark tapes
       float zx = ax-.078-.03*smoothstep(.3,-.2,P.z), z_ = (1.-back)*step(P.z,.5); alb = mix(alb, vec3(.012), z_*smoothstep(.009+px,.009-px,abs(zx)));
       float teeth = z_*thin_(zx,.0028); alb = mix(alb, vec3(.30,.31,.33), teeth*.8); metal = teeth*.7; rough = mix(rough,.38,teeth); H += .0018*keep(.007)*teeth*step(.45,fract(P.z*190.)); thread += z_*thin_(abs(zx)-.0115,.0006);
@@ -198,7 +198,7 @@ void main(){
     alb = mix(alb, vec3(.016), rub); coat *= 1.-rub; rough = mix(rough,.6,rub); ao *= 1.-.4*smoothstep(.010,.006,pt)*step(P.y,.03);
     float piv = length(P.yz-vec2(.034,.756)); float pin = smoothstep(.0172+px,.0172-px,piv)*step(.09,ax); alb = mix(alb, vec3(.34,.35,.37), pin); metal = pin; rough = mix(rough,.34,pin); coat *= 1.-pin; H -= .003*pin*(thin_(piv-.0120,.0012)+thin_(P.y-.034-(P.z-.756)*.6,.0016)*step(piv,.009)); 
   } else if (part == 4) { // visor: smoked mirror, a black border where it is glued to its frame
-    float pt = port(P.yz); alb = vec3(.004,.005,.007); rough = .05; coat = 2.; sheen = 0.; f0 = .34; float frit = smoothstep(-.0085-px,-.0085+px,pt); f0 = mix(f0,.05,frit); ao = mix(1.,.55,smoothstep(-.012,.0,pt));
+    float pt = port(P.yz); alb = vec3(.004,.005,.007); rough = .05; coat = 2.; sheen = 0.; f0 = .20; float frit = smoothstep(-.0085-px,-.0085+px,pt); f0 = mix(f0,.05,frit); ao = mix(1.,.55,smoothstep(-.012,.0,pt));
   } else if (part == 5) { // container
     float back = .124+.028*smoothstep(0.,.2,P.z)*smoothstep(.52,.3,P.z), y = P.y-back, flat_ = smoothstep(.028,.036,y); weave = 1.4; rough = .58; alb = INK*1.25; cloth_ = abs(vC.y) > .6 ? P.xz : P.yz;
     bool res = P.z > .274; float f = res ? .092-.45*max(0.,P.z-.31) : .088-.35*abs(P.z-.17), lip = res ? P.z-.287 : .262-P.z, e1 = min(f-ax,lip), e2 = min(f-.026-ax, min(lip-.012, res ? .42-P.z : P.z-.09));
@@ -211,7 +211,7 @@ void main(){
     if (P.z < .053 && y > -.004) { alb = ax > .080 || P.x < .024 ? vec3(.05) : RED; weave = 0.; rough = .5; }
     if (yoke > .5) { alb = WEB*.9; weave = 0.; thread += thin_(abs(ax-.100)-.013,.0009)*.8; H = .0008*keep(.006)*sin(P.z*900.)*sin(ax*520.); rough = .52; }
   } else if (part == 6) { alb = vec3(.022); rough = .4; sheen = 0.; alb = mix(alb, vec3(.10), step(.935,P.z)*step(-.055,P.y)); if (P.y < -.0665 && length(P.xz-vec2(.012,.927)) < .0088) { rough = .04; coat = 1.; f0 = .16; alb = vec3(.004,.006,.016); } }
-  else if (part == 7) { metal = 1.; alb = vec3(.52,.53,.55); rough = .30; sheen = 0.; H = .0006*keep(.01)*n3(P*300.); if (P.z < .30 && P.z > .19) { metal = P.x > 0. ? 0. : 1.; alb = P.x > 0. ? RED*1.1 : alb; rough = .38; } }
+  else if (part == 7) { metal = 1.; alb = vec3(.52,.53,.55); rough = .30; sheen = 0.; if (P.z < .30 && P.z > .19) { metal = P.x > 0. ? 0. : 1.; alb = P.x > 0. ? RED*1.1 : alb; rough = .38; } }
   else if (part == 10) { // wings: P = metres from the leading edge, span, panel; vC = side, seam, chord
     float gc = max(.01,vC.z), q = P.x/gc, v = P.y, span = P.z < 1.5 ? .55 : .12+.42*q, back = step(0.,vC.x), ribs = P.z < 1.5 ? 7. : 6.; thin = .45; weave = 1.; cloth_ = vec2(P.x, v*span);
     float id = floor(v*ribs), tone = .90+.20*hash12(vec2(id*3.+P.z*17., back*5.+2.)), rx = (fract(v*ribs+.5)-.5)/ribs*span, inner = step(.5/ribs,v)*step(v,1.-.5/ribs), hem = gc-P.x, aft = smoothstep(.055,.10,P.x);
@@ -237,7 +237,7 @@ void main(){
   bool suit_ = part < 11;
   if (suit_) {
     if (weave > 0.) { // ripstop grid, and the grime of a few seasons
-      vec2 r = abs(fract(cloth_*170.)-.5); float fade = keep(.006)*weave, line = step(.43,max(r.x,r.y)); H += .00035*fade*line; alb *= 1. + fade*(.26*line - .07);
+      vec2 r = abs(fract(cloth_*170.)-.5); float fade = keep(.0036)*weave, line = smoothstep(.34,.48,max(r.x,r.y)); H += .00022*fade*line; alb *= 1. + fade*(.24*line - .06);
     }
     vec3 dt = texture(uDetail, cloth_*1.7).rgb; float dirt = dt.b; alb *= .86+.28*dirt; rough = clamp(rough+.18*(dirt-.5),.05,1.);
     if (coat < .5) { alb = mix(alb, alb*.8+vec3(.018,.017,.015), smoothstep(.55,.8,texture(uDetail, cloth_*6.3+.3).b)*.5); }
@@ -271,7 +271,7 @@ void main(){
   if (suit_) { // what the surroundings leave on every surface, dull or not: this is what gives black cloth its shape
     vec3 R = reflect(-V,N); float so = clamp(pow(nv+ao,2.)-1.+ao,0.,1.);
     vec4 r = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y; vec2 AB = vec2(-1.04,1.04)*a4+r.zw;
-    vec3 env = coat > .5 || metal > .5 ? around(R,snowy) : mix(mix(snow*mix(vec3(.3,.4,.2),vec3(1.),snowy)*.45+.05, vec3(.80,.92,1.08), smoothstep(-.5,.15,R.y)), SKYLIGHT*.42, smoothstep(.1,.9,R.y));
+    vec3 env = coat > .5 ? around(R,snowy) : mix(mix(snow*mix(vec3(.3,.4,.2),vec3(1.),snowy)*.45+.05, vec3(.80,.92,1.08), smoothstep(-.5,.15,R.y)), SKYLIGHT*.42, smoothstep(.1,.9,R.y));
     col += env*(F0*AB.x+AB.y)*so*(coat > .5 ? 0. : 1.4);
     if (coat > .5) {
       float base = max(f0,.05), Fc = base+(1.-base)*pow(1.-nv,5.); vec3 tint = coat > 1.5 ? mix(vec3(.72,.88,1.12), vec3(1.12,.86,.62), smoothstep(.2,.9,1.-nv)) : vec3(1.);

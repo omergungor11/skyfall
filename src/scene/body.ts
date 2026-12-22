@@ -61,13 +61,13 @@ const groups = (x: number, y: number, z: number) => {
   d = smin(d, ell(x, y, z, [0, 0.008, -0.01], [0.158, 0.108, 0.115]), 0.07);
   d = smin(d, ell(abs(x), y, z, [0.078, 0.055, -0.055], [0.088, 0.085, 0.09]), 0.05);
   grp[Bone.Pelvis] = d;
-  grp[Bone.Head] = cone(x, y, z, [0, 0.014, 0.53], [0, -0.002, 0.64], 0.074, 0.064);
+  grp[Bone.Head] = cone(x, y, z, [0, 0.014, 0.53], [0, -0.012, 0.66], 0.076, 0.072);
   for (let i = 0; i < 2; i++) {
     const q = L[i]!;
     if ((x < 0) !== (i === 0) && abs(x) > 0.05) continue;
     d = cone(x, y, z, q.s, q.e, 0.06, 0.046);
-    d = smin(d, ell(x, y, z, q.s, [0.068, 0.066, 0.07]), 0.03);
-    grp[Bone.ArmL + i] = smin(d, ell(x, y, z, q.bi, [0.056, 0.055, 0.08]), 0.04);
+    d = smin(d, ell(x, y, z, q.s, [0.064, 0.064, 0.068]), 0.03);
+    grp[Bone.ArmL + i] = smin(d, ell(x, y, z, q.bi, [0.053, 0.053, 0.08]), 0.04);
     d = cone(x, y, z, q.e, q.w, 0.047, 0.035);
     grp[Bone.ForeL + i] = smin(d, ell(x, y, z, q.fo, [0.054, 0.05, 0.08]), 0.04);
     d = cone(x, y, z, q.h, q.k, 0.088, 0.06);
@@ -85,7 +85,7 @@ const suit = (x: number, y: number, z: number): number => {
     d = smin(d, smin(grp[Bone.ArmL + i]!, grp[Bone.ForeL + i]!, 0.035), 0.055);
     d = smin(d, smin(grp[Bone.ThighL + i]!, grp[Bone.ShinL + i]!, 0.04), 0.06);
   }
-  if (d > 0.05 || d < -0.05) return max(d, z - 0.635, -0.868 - z);
+  if (d > 0.05 || d < -0.05) return max(d, z - 0.66, -0.868 - z);
   // the folds are in the shaders, they follow the pose; here only what is sewn on: collar, knee pads, cuffs over the boots
   const col = z - 0.578 + y * 0.25;
   d -= 0.007 * step(0.02, 0.012, abs(col)) + 0.004 * step(0.006, 0.0, abs(col - 0.016));
@@ -97,7 +97,7 @@ const suit = (x: number, y: number, z: number): number => {
     step(0.017, 0.012, abs(z - 0.335)) * step(0.03, 0.0, y) * step(0.12, 0.11, abs(x)),
     step(0.026, 0.02, abs(z + 0.1 + abs(x) * 0.5 + y * 0.35)) * step(0.2, 0.18, abs(x)) * step(-0.24, -0.2, z),
   );
-  return max(d - 0.0045 * strap, z - 0.635, -0.868 - z);
+  return max(d - 0.0045 * strap, z - 0.66, -0.868 - z);
 };
 
 // ---------------------------------------------------------------- gear ---
@@ -178,7 +178,7 @@ const rig = (x: number, y: number, z: number) => {
   // two packed bags: the wing below, the reserve above, a groove between them
   const main = box(x, y, z, [0, back + 0.018, 0.158], [0.113 + 0.05 * (z - 0.158), 0.05, 0.114], 0.036);
   const res = box(x, y, z, [0, back + 0.024, 0.362], [0.126 - 0.3 * max(0, z - 0.4), 0.055, 0.085], 0.038);
-  let d = smin(main, res, 0.012);
+  let d = min(smin(main, res, 0.012), box(x, y, z, [0, 0.105, 0.25], [0.095, 0.035, 0.18], 0.02)); // and the pad against the back
   if (d < 0.03) {
     d -= 0.005 * ridge(x * 9 + 2, z * 8) ** 2 + 0.004 * (1 - min(1, (x / 0.11) ** 2));
     if (y > back + 0.03) {
@@ -194,7 +194,8 @@ const rig = (x: number, y: number, z: number) => {
   d = min(d, cone(x, y, z, [0.02, back + 0.012, 0.037], [0.085, back + 0.012, 0.04], 0.012, 0.012));
   // yoke over the shoulders
   d = smin(d, strap(ax, y, z, [0.088, 0.13, 0.43], [0.106, 0.012, 0.552], 0.018, 0.011), 0.02);
-  return min(d, strap(ax, y, z, [0.106, 0.012, 0.552], [0.106, -0.092, 0.475], 0.016, 0.008));
+  d = min(d, strap(ax, y, z, [0.106, 0.012, 0.552], [0.107, -0.078, 0.505], 0.016, 0.008));
+  return min(d, strap(ax, y, z, [0.107, -0.078, 0.505], [0.1, -0.104, 0.42], 0.016, 0.007));
 };
 /** Buckles and release handles. */
 const trim = (x: number, y: number, z: number) => {
@@ -294,7 +295,7 @@ export const buildBody = (): BodyMesh => {
   const out = { v: [] as number[], i: [] as number[] };
   lattice = new Float32Array(QX * QY * QZ).fill(NaN);
   const rigid = (b: Bone) => (): [number, number][] => [[b, 1]];
-  nets(suit, [-0.64, -0.2, -0.88], [0.64, 0.2, 0.65], 0.0072, Part.Suit, (p) => {
+  nets(suit, [-0.64, -0.2, -0.88], [0.64, 0.2, 0.672], 0.0072, Part.Suit, (p) => {
     groups(...p);
     const low = min(...grp);
     return Array.from(grp, (d, b): [number, number] => [b, exp(-(d - low) * 60)]).filter((x) => x[1] > 0.004);
@@ -311,7 +312,7 @@ export const buildBody = (): BodyMesh => {
   nets(shell, [-0.15, -0.21, 0.6], [0.15, 0.19, 0.92], 0.0048, Part.Shell, rigid(Bone.Head), out);
   nets(visor, [-0.15, -0.2, 0.66], [0.15, 0.04, 0.85], 0.0048, Part.Visor, rigid(Bone.Head), out);
   nets(camera, [-0.045, -0.085, 0.865], [0.045, 0.01, 0.955], 0.0028, Part.Camera, rigid(Bone.Head), out);
-  nets(rig, [-0.17, -0.12, 0.02], [0.17, 0.26, 0.6], 0.0056, Part.Rig, rigid(Bone.Chest), out);
+  nets(rig, [-0.17, -0.13, 0.02], [0.17, 0.26, 0.6], 0.0056, Part.Rig, rigid(Bone.Chest), out);
   nets(trim, [-0.14, -0.145, 0.19], [0.14, -0.08, 0.48], 0.0035, Part.Trim, rigid(Bone.Chest), out);
   return { v: new Float32Array(out.v), i: new Uint32Array(out.i) };
 };

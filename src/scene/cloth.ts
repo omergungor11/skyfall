@@ -36,10 +36,10 @@ float suitFold(vec3 P){
   h += fan(M, vec3(.092,.005,-.045), L, uFold[6+i]*m, .088, 4.5, calm);
   h += body*fan(P, vec3(0.,.01,.12), vec3(0.,0.,1.), uFold[8], .125, 8., calm);
   if (arm > 0.) { vec3 d = M-vec3(.185,.012,.47); h += fan(M, vec3(.3944,.012,.2694), A, uFold[i]*m, .052, 4.2, calm);
-    float t = dot(d,A); h += arm*.0105*calm*uLoose*hang(t, d.y, dot(d,F), 21., g*7.)*(1.+.6*smoothstep(.40,.52,t)); }
+    float t = dot(d,A); h += arm*.0150*calm*max(.3,uLoose*1.75-.75)*hang(t, d.y, dot(d,F), 21., g*7.)*(1.+.6*smoothstep(.40,.52,t)); }
   if (leg > 0.) { vec3 d = M-vec3(.092,.005,-.045); h += fan(M, vec3(.122,.005,-.474), L, uFold[2+i]*m, .062, 4.2, calm);
-    float t = dot(d,L); h += leg*.0115*calm*uLoose*hang(t, d.y, d.x, 18., g*3.+20.)*(1.+.8*smoothstep(.62,.76,t))*(1.-.7*smoothstep(-.02,-.05,d.y)*smoothstep(.10,.05,abs(t-.43))); }
-  if (body > 0.) h += body*.0085*calm*uLoose*hang(M.z*.9, P.y, P.x, 17., 40.);
+    float t = dot(d,L); h += leg*.0165*calm*uLoose*hang(t, d.y, d.x, 18., g*3.+20.)*(1.+.8*smoothstep(.62,.76,t))*(1.-.7*smoothstep(-.02,-.05,d.y)*smoothstep(.10,.05,abs(t-.43))); }
+  if (body > 0.) h += body*.0150*calm*uLoose*hang(P.z, P.y+.35*M.x, P.x*.6, 15., 40.);
   return h;
 }`;
 
