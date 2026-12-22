@@ -27,4 +27,4 @@ pnpm exec tsx scripts/fly.ts              # uçuşu sayı olarak döker
 ## Conventions
 
 - Commit: `feat|fix|refactor|docs|chore|test(scope): açıklama`, attribution satırı YOK
-- Kurallar `sky-config/`, kararlar `sky-docs/DECISIONS.md`, tuzaklar `sky-docs/MEMORY.md`, işler `sky-tasks/task-index.md`
+- Kurallar `sky-config/`, kararlar `sky-docs/DECISIONS.md`, tuzaklar `sky-docs/MEMORY.md`, işler `sky-tasks/task-index.md`, grafik planı `sky-docs/GRAFIK.html`

@@ -14,3 +14,6 @@
 | 9 | v0.3: gerçek arazi, hava fotoğrafı, taranmış dokular | DONE |
 | 11 | v0.5: hassas kumanda, kaya, vadi ve su, gökyüzü | DONE |
 | 12 | Yakından derin görünen su; ev, çit ve suyla temas | BACKLOG |
+| 13 | v0.6 grafik: ölçüm ve küçük hatalar, TAA ve büyütme, uçurumlar (`sky-docs/GRAFIK.html` paket 0-2) | BACKLOG |
+| 14 | v0.7 grafik: kalite seviyeleri ve yükleme, orman (paket 3-4) | BACKLOG |
+| 15 | v0.8 grafik: ışık, pilot ve paraşüt (paket 5-6) | BACKLOG |

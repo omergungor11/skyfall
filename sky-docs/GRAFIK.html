@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyfall grafik planı</title>
+<style>
+:root{--bg:#f6f7f8;--card:#fff;--ink:#16202a;--soft:#566472;--line:#dde2e7;--bar:#2a78d6;--track:#e9edf1;--red:#c8321a;--code:#eef1f4}
+@media(prefers-color-scheme:dark){:root{--bg:#10161c;--card:#18212a;--ink:#e8edf2;--soft:#9dabb8;--line:#2b3742;--bar:#3987e5;--track:#24303b;--red:#ff7a5c;--code:#111920}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"Segoe UI",sans-serif}
+.wrap{display:grid;grid-template-columns:220px minmax(0,900px);gap:48px;max-width:1230px;margin:auto;padding:40px 28px 100px}
+nav{position:sticky;top:32px;align-self:start;font-size:14px}
+nav b{display:block;margin-bottom:12px;font-size:16px}
+nav a{display:block;padding:5px 0;color:var(--soft);text-decoration:none}
+nav a:hover,nav a:focus-visible{color:var(--ink);text-decoration:underline}
+h1{font-size:40px;line-height:1.1;margin:0 0 14px;letter-spacing:-.02em}
+h2{font-size:26px;margin:64px 0 12px;letter-spacing:-.01em}
+h3{font-size:17px;margin:26px 0 8px}
+p{margin:0 0 14px;max-width:68ch}
+a{color:var(--bar)}
+.lead{font-size:19px;color:var(--soft)}
+.note{color:var(--soft);font-size:14px}
+code{font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--code);padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow:auto}
+pre code{padding:0;background:none;overflow-wrap:normal}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:12px 0 18px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+th{color:var(--soft);font-weight:600}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:16px 0}
+.box h3{margin-top:0}
+.bar{display:grid;grid-template-columns:190px 1fr 74px;gap:12px;align-items:center;font-size:14px;padding:4px 0}
+.bar i{display:block;height:14px;background:var(--track);border-radius:0 4px 4px 0}
+.bar i u{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+figure{margin:0}
+figure img{width:100%;display:block;border-radius:8px}
+figcaption{font-size:14.5px;padding-top:9px}
+figcaption b{display:block}
+.flow{display:flex;flex-wrap:wrap;gap:8px 0;margin:14px 0;font-size:14px}
+.flow div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-right:26px;position:relative}
+.flow div:not(:last-child)::after{content:"→";position:absolute;right:-20px;top:50%;transform:translateY(-50%);color:var(--soft)}
+.flow small{display:block;color:var(--soft)}
+.flow .new{border:2px dashed var(--red)}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:12px 0}
+summary{cursor:pointer;padding:16px 20px;display:grid;grid-template-columns:36px 1fr auto;gap:10px;align-items:baseline;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary b{font-size:17px}
+summary .n{color:var(--red);font-weight:700}
+summary .m{color:var(--soft);font-size:14px;white-space:nowrap}
+summary em{grid-column:2/4;font-style:normal;color:var(--soft);font-size:15px}
+summary:focus-visible{outline:2px solid var(--bar);border-radius:10px}
+.in{padding:4px 20px 18px 66px}
+.in ul,.box ul,section>ul{padding-left:19px;margin:6px 0 14px}
+li{margin:4px 0}
+.done{border-left:3px solid var(--red);padding-left:14px;margin:16px 0 4px}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer}
+@media(max-width:900px){.wrap{display:block;padding:24px 16px 80px}nav{position:static;margin-bottom:32px}nav a{display:inline-block;margin-right:14px}.shots{grid-template-columns:1fr}.in{padding-left:20px}.bar{grid-template-columns:120px 1fr 64px}h1{font-size:32px}summary .m{white-space:normal}}
+@media print{details:not([open])>*{display:block}nav{display:none}.wrap{display:block}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav aria-label="Bölümler">
+<b>Skyfall grafik planı</b>
+<a href="#ozet">Özet</a><a href="#motor">Bir kare nasıl çiziliyor</a><a href="#olcum">Ölçümler</a><a href="#teshis">Neresi zayıf, neden</a><a href="#paketler">İş paketleri</a><a href="#kalite">Kalite seviyeleri</a><a href="#demo">Herkese açık demo</a><a href="#calisma">Çalışma kuralları</a><a href="#kaynak">Kaynaklar</a>
+</nav>
+<main>
+<section id="ozet">
+<h1>Skyfall grafik planı</h1>
+<p class="lead">v0.5'ten herkesin tarayıcıda deneyebileceği bir deneyime giden grafik işleri: ne yapılacak, hangi dosyada, ne kadara mal olacak ve bittiği nasıl anlaşılacak.</p>
+<p class="note">22 Aralık 2026, <code>v0.5</code> (<code>8cac7f3</code>) üzerinde Apple M5 ile ölçüldü.</p>
+<p>Motorun ışığı, havası ve arazisi iyi bir temel. Görüntüyü bugün üç şey aşağı çekiyor: hareket ederken titreyen ince ayrıntı, dik yamaçlarda sündürülmüş renk ve yakından kâğıt gibi duran bitkiler. Halka açılmanın önündeki engel ise görüntüden çok bellek ve indirme boyutu.</p>
+<table>
+<tr><th>Sürüm</th><th>İçerik</th><th>Sonuçta görülen</th></tr>
+<tr><td><b>v0.6</b></td><td>Paket 0, 1, 2</td><td>Durgun ve keskin görüntü, gerçek duran uçurumlar</td></tr>
+<tr><td><b>v0.7</b></td><td>Paket 3, 4</td><td>Herkesin açabildiği demo, yakından da inandıran orman</td></tr>
+<tr><td><b>v0.8</b></td><td>Paket 5, 6</td><td>Daha zengin ışık, kumaş gibi duran tulum ve paraşüt</td></tr>
+<tr><td><b>Sonra</b></td><td>Paket 7, 8, 9</td><td>Derin su, daha ayrıntılı bulut, WebGPU</td></tr>
+</table>
+<div class="box"><h3>Başlamadan verilecek tek karar: zamansal kenar yumuşatma (TAA)</h3>
+<p>TAA önceki karelerden bilgi biriktirir. Bu yüzden canlı görüntü artık "yalnız o ana bağlı" olmaz; projenin bugünkü kuralı ise bu. <b>Öneri:</b> canlı oyunda TAA kullanmak, film çıktısında aynı anı kaydırarak 8 kez çizip ortalamak. Böylece film kare kare aynı kalır, <code>pnpm pure</code> kontrolü de geçerliliğini korur.</p></div>
+</section>
+
+<section id="motor">
+<h2>Bir kare nasıl çiziliyor</h2>
+<p>Akış <code>src/gfx/renderer.ts</code> içindeki <code>render()</code> fonksiyonunda. Kesik çizgili kutu bugün yok, Paket 1 ile gelecek.</p>
+<div class="flow">
+<div>Pilot gölgesi<small>2048², yalnız pilot</small></div>
+<div>Sahne<small>4x MSAA, HDR</small></div>
+<div>Bulut ve ışık huzmesi<small>yarım çözünürlük</small></div>
+<div>AO ve ekran gölgesi<small>yarım çözünürlük</small></div>
+<div>Yumuşatma<small>calm, 2 kez</small></div>
+<div class="new">TAA ve büyütme<small>yeni</small></div>
+<div>Birleştirme<small>hareket bulanıklığı, DoF</small></div>
+<div>Bloom<small>6 kademe</small></div>
+<div>Renk ve ton<small>ACES</small></div>
+<div>Kenar geçişi<small>FXAA türü, gren</small></div>
+</div>
+<table>
+<tr><th>Konu</th><th>Bugünkü yöntem</th><th>Dosya</th></tr>
+<tr><td>Arazi</td><td>11 seviyeli iç içe ızgara; uçuş şeridinde 1 m, çevrede 4 m, ufukta 32 m örnek</td><td><code>scene/land.ts</code></td></tr>
+<tr><td>Bitki, taş</td><td>Hücrelere bölünmüş instancing, kesilmiş yaprak kartları</td><td><code>scene/things.ts</code></td></tr>
+<tr><td>Pilot, paraşüt</td><td>Tek deri mesh ve vertex shader'da şekillenen kumaş</td><td><code>hero.ts, canopy.ts</code></td></tr>
+<tr><td>Işık</td><td>Tek yönlü güneş, tek sabit gökyüzü rengi, yaklaşık yer yansıması</td><td><code>gfx/glsl.ts</code></td></tr>
+<tr><td>Hava</td><td>Kapalı formüllü saçılma, ışın yürütmeli bulut</td><td><code>sky.ts, clouds.ts</code></td></tr>
+</table>
+<p><b>Bozulmaması gereken sözleşme:</b> her malzeme alfa kanalına pikselin ışığında doğrudan güneşin payını yazar (<code>sunShare</code>). Ekran gölgesi yalnız o payı siler.</p>
+</section>
+
+<section id="olcum">
+<h2>Ölçümler</h2>
+<div class="box"><h3>Süreyi büyük ölçüde piksel sayısı belirliyor</h3>
+<div data-bars='[["1280 × 720",9.9],["1600 × 900",12.3],["2160 × 1215",18.1],["3024 × 1700",31.0]]' data-unit=" ms"></div>
+<p class="note">Dört sahnenin (8,5 · 24 · 46 · 97. sn) en iyi sürelerinin ortalaması. 60 fps sınırı 16,7 ms.</p>
+<p>Yaklaşık kural: <b>5 ms sabit + milyon piksel başına 5 ms</b>. En büyük kazanç bu yüzden daha az piksel çizip zamansal olarak büyütmekte. 2160 × 1215 görüntü için 1440 × 810 çizmek, hesapla yaklaşık 11 ms artı TAA geçişi demek; bugün 18 ms.</p></div>
+
+<div class="box"><h3>Süre nereye gidiyor (46. saniye, karlı yamaç)</h3>
+<div data-bars='[["Arazi",7.8],["Ağaç ve çimen",6.5],["Taş, su, ev",6.3],["4x MSAA",3.3],["AO ve ekran gölgesi",3.2],["Bulut",2.8],["Pilot",2.5],["Birleştirme",1.9],["Bloom",0.8]]' data-unit=" ms"></div>
+<p class="note">Aşama kapatılıp farka bakıldı; hata payı yaklaşık ±2 ms, küçük kalemleri sıralama olarak okuma. Toplam 23,5 ms, makine o sırada yoğundu. Parçaların toplamı bütüne eşit değildir, çünkü bir aşama kapanınca arkasındaki pikseller çizilir.</p>
+<div class="scroll"><table>
+<tr><th>Sahne</th><th>Toplam</th><th>Arazi</th><th>Bitki</th><th>Taş, su, ev</th><th>Bulut</th><th>AO, gölge</th><th>Üçgen</th><th>Çizim çağrısı</th></tr>
+<tr class="num"><td>8,5 sn, zirve</td><td>20,6</td><td>≈0</td><td>2,5</td><td>1,4</td><td>4,8</td><td>1,4</td><td>1,34 M</td><td>1.356</td></tr>
+<tr class="num"><td>24 sn, kuluar</td><td>17,8</td><td>7,3</td><td>≈0</td><td>≈0</td><td>≈0</td><td>2,5</td><td>1,62 M</td><td>941</td></tr>
+<tr class="num"><td>46 sn, yamaç</td><td>23,5</td><td>7,8</td><td>6,5</td><td>6,3</td><td>2,8</td><td>3,2</td><td>2,76 M</td><td>2.222</td></tr>
+<tr class="num"><td>97 sn, çayır</td><td>17,9</td><td>3,0</td><td>1,7</td><td>≈1</td><td>≈0</td><td>1,5</td><td>1,46 M</td><td>1.012</td></tr>
+</table></div></div>
+
+<div class="box"><h3>GPU belleği: yaklaşık 730 MB</h3>
+<div data-bars='[["Hava fotoğrafları",172],["4x MSAA hedefi",126],["Diğer dokular",119],["Yükseklik ve eğim",113],["Geometri",102],["Ekran hedefleri",98]]' data-unit=" MB"></div>
+<p class="note">2160 × 1215'te, WebGL çağrılarından hesaplandı; sürücünün kendi payı hariç. Telefon ve tümleşik ekran kartı için fazla.</p></div>
+
+<div class="box"><h3>İlk açılışta inen: 23,6 MB</h3>
+<div data-bars='[["Hava fotoğrafları",12.0],["Yükseklik verisi",8.2],["Kaya ve kar taramaları",3.4],["Kod (gzip)",0.1]]' data-unit=" MB"></div>
+<p>Hesapla 50 Mbit bağlantıda yaklaşık 4 saniye, 10 Mbit'te 19 saniye. Üstüne M5'te 3 saniye hazırlık biniyor (pilot, ağaç, doku üretimi, shader derleme).</p></div>
+</section>
+
+<section id="teshis">
+<h2>Neresi zayıf, neden</h2>
+<div class="shots">
+<figure><img src="grafik/ucurum.jpg" alt="İkinci uçurumun kenarında dikey sarı ve yeşil renk çizgileri"><figcaption><b>66. sn: uçurumda akan renk</b>Renk yukarıdan çekilmiş fotoğraftan geliyor. Dik yüzeyde tek piksel metrelerce aşağı uzuyor. Şerit dışında arazi de 4 m örnekli, kenar bu yüzden sivri. → Paket 2</figcaption></figure>
+<figure><img src="grafik/kaya.jpg" alt="Hareket bulanıklığı içinde pilot ve kaya duvarı"><figcaption><b>32. sn: hızlı geçişte çamur gibi kaya</b>Hareket bulanıklığı 10 örnekle yapılıyor ve orta ölçekte gerçek girinti yok. → Paket 1 ve 2</figcaption></figure>
+<figure><img src="grafik/cayir.jpg" alt="Çayıra inen pilot, arkada koyu ladinler"><figcaption><b>100. sn: kart gibi ağaçlar</b>Yakın ladinlerde üst üste düz dal kartları seçiliyor, gölge tarafları neredeyse siyah. İnce ipler kesik kesik. → Paket 1, 4 ve 5</figcaption></figure>
+<figure><img src="grafik/pilot.jpg" alt="Pilotun yakın çekimi, kırmızı tulum"><figcaption><b>12. sn: plastik figür</b>Tulumda ağırlık ve kırışık az, kollar pürüzsüz. Kumaş dokusu ve dikiş yakından okunmuyor. → Paket 6</figcaption></figure>
+<figure><img src="grafik/nehir.jpg" alt="Uçarken görülen vadi ve nehir"><figcaption><b>76. sn: uzaktan iyi, yakından sığ su</b>Nehir havadan inandırıcı. Birkaç metreden derinlik ve kırılma yok. → Paket 7</figcaption></figure>
+<figure><img src="grafik/bulut.jpg" alt="Atlama noktası ve arkada küçük bulutlar"><figcaption><b>8. sn: taneli küçük bulut</b>18 adımlı, yarım çözünürlüklü yürüyüş uzaktaki bulutu patlamış mısır gibi gösteriyor. → Paket 8</figcaption></figure>
+</div>
+</section>
+
+<section id="paketler">
+<h2>İş paketleri</h2>
+<p>Sıra, görüntüye etkinin maliyete oranına göre. Her paket kendi dalında yapılır ve tek başına yayınlanabilir. Süre bütçeleri hedeftir, henüz ölçülmedi. <button type="button" id="all">Hepsini aç</button></p>
+
+<details open><summary><span class="n">0</span><b>Zemin: ölçüm ve küçük hatalar</b><span class="m">küçük iş · v0.6</span><em>Sonraki her adımın gerçekten iyileştirdiğini gösterebilmek için.</em></summary><div class="in">
+<h3>Koddan çıkan düzeltmeler</h3>
+<ul>
+<li><b>MSAA belleği serbest bırakılmıyor.</b> <code>resize()</code> yalnız framebuffer'ı siliyor, <code>createMsaa</code> içindeki iki renderbuffer kalıyor. Pencere boyutu her değiştiğinde yaklaşık 126 MB, tarayıcı çöp toplayana kadar bekler. <code>Target</code> renderbuffer'ları tutmalı, <code>freeTarget</code> silmeli.</li>
+<li><b>Çözünürlük düşüyor ama geri çıkmıyor.</b> <code>main.ts</code> yavaşlamada <code>scaleRes</code>'i 0,85 ile çarpıyor, sonra hiç artırmıyor. Bir anlık yük bütün oturumu bulanık bırakır. 5 saniye rahat gidince bir kademe geri çık.</li>
+<li><b>Bağlam kaybı ele alınmıyor.</b> <code>webglcontextlost</code> dinleyicisi yok; ekran kartı sıfırlanınca sayfa donar. En azından "yeniden başlat" ekranı göster.</li>
+<li><b>Shader'lar sırayla derleniyor.</b> <code>createProgram</code> her programın durumunu hemen soruyor. Hepsini başlatıp sonucu sonda sormak ve <code>KHR_parallel_shader_compile</code> kullanmak açılışı kısaltır.</li>
+</ul>
+<h3>Ölçüm araçları</h3>
+<ul>
+<li><code>scripts/perf.ts</code>: iki portu dönüşümlü ölçsün, en iyi süreyi ve yayılımı versin. Tek ölçüm bu makinede 80–100 ms'ye kadar sıçrayabiliyor.</li>
+<li><code>scripts/shimmer.ts</code> (yeni): kamera sabitken 30 kare al, piksel başına standart sapmayı ver. Titreşimin sayısı budur.</li>
+<li>12 sabit kare (<code>7 12 18 24 32 46 50 66 76 92 97 104</code>): her paketten önce ve sonra yan yana.</li>
+</ul>
+<div class="done"><b>Bitti sayılır:</b> pencere 20 kez boyutlandırıldığında renderbuffer sayısı sabit kalıyor, aynı sürüm iki kez ölçüldüğünde fark 1 ms altında, 12 karelik "önce" seti kayıtlı.</div>
+</div></details>
+
+<details><summary><span class="n">1</span><b>Zamansal kenar yumuşatma ve büyütme</b><span class="m">büyük iş · v0.6</span><em>Titreşimi bitirir, ipleri sürekli yapar ve öteki paketlere süre açar.</em></summary><div class="in">
+<h3>Yöntem</h3>
+<ul>
+<li>Projeksiyon her karede piksel altı kaydırılır (Halton 2,3; 8 adım).</li>
+<li>Önceki sonuç hareket vektörüyle yerine taşınır, 3×3 komşuluğun ortalama ve sapmasına kırpılır (variance clipping, YCoCg).</li>
+<li>Sahne hedef çözünürlüğün %67'sinde çizilir, birikim tam çözünürlükte tutulur.</li>
+</ul>
+<pre><code>// COMPOSITE'ten önce, HDR üzerinde
+vec2 v   = velocity(uv);                 // en yakın derinlikli komşunun hızı
+vec3 now = toYCoCg(grab(uv - uJitter));
+vec3 old = toYCoCg(catmullRom(uHistory, uv - v));
+vec3 m1, m2; moments3x3(uv, m1, m2);     // ortalama ve kare ortalaması
+vec3 sd  = sqrt(max(m2 - m1*m1, 0.));
+old = clipToBox(old, m1 - 1.25*sd, m1 + 1.25*sd);
+float a = offscreen(uv - v) || uCut ? 1. : mix(.06, .25, speed(v));
+o = fromYCoCg(mix(old, now, a));</code></pre>
+<h3>Bizim motorda dikkat edilecekler</h3>
+<ul>
+<li><b>Hız:</b> <code>COMPOSITE</code> bugün hızı derinlikten ve pilotun toplu hareketinden çıkarıyor. Kol, bacak, kumaş ve ip kendi hızını yazmalı: pilot ve paraşüt için ayrı RG16F hız geçişi (eski ve yeni poz).</li>
+<li><b>Desen:</b> bulut ve AO gürültüsü şu an ekrana sabit. TAA açıkken <code>uSeed</code> ile her karede değişmeli ki birikim onu silsin.</li>
+<li><b>Kesme:</b> plan değişiminde, kamera değişiminde ve yeniden başlatmada geçmiş sıfırlanmalı.</li>
+<li><b>Doku keskinliği:</b> düşük çözünürlükte çizerken mip seçimi <code>log2(0,67)</code> kadar keskinleştirilmeli.</li>
+<li><b>Sıra:</b> TAA, hareket bulanıklığı ve alan derinliğinden önce gelir.</li>
+<li><b>MSAA:</b> kapanınca 126 MB ve ölçülen 0–3 ms geri gelir. İpler kopuyorsa 2x olarak kalabilir.</li>
+</ul>
+<p><b>Film:</b> geçmiş kullanılmaz; <code>render.ts</code> aynı anı 8 kaydırmayla çizip ortalar.</p>
+<p><b>Risk:</b> hızlı pilotun arkasında iz kalması. Kırpma kutusu daraltılır, pilotun eski yeri "yeni açılan alan" sayılır.</p>
+<div class="done"><b>Bitti sayılır:</b> titreşim ölçüsü en az yarıya iniyor, 2160 × 1215 çıktı dört sahnede de 14 ms altında, 104. saniyede ipler kesintisiz, pilotun arkasında iz yok, <code>pnpm pure</code> geçiyor.</div>
+</div></details>
+
+<details><summary><span class="n">2</span><b>Uçurumlar: renk, biçim, yakın ayrıntı</b><span class="m">büyük iş · v0.6</span><em>Filmin en çok göze batan kusuru ve oyunun çoğunda ekranın yarısı.</em></summary><div class="in">
+<h3>Adım 1: rengi fotoğraftan ayır</h3>
+<p>Dik yüzeyde fotoğraf yalnız geniş alan tonunu vermeli (mip 5 ve üstü). Renk, kaya paletinden ve duvar boyunca okunan gürültüden gelmeli. Diklik, haritadaki değerden değil çizilen yüzeyden (<code>cross(gX,gY)</code>) sorulmalı. 66. saniyedeki sarı çizgilerin olası iki kaynağı: fotoğrafın keskin örneği <code>flat_</code> ve yüksekliğe göre sarartan <code>green*(1.-forest)</code> satırı.</p>
+<pre><code>float face = abs(normalize(cross(gX, gY)).y);
+float cliff = smoothstep(.55, .30, min(F.y, face));
+vec3 tone = photo(P.xz, 6.);                       // yalnız geniş ton
+vec3 rock = palette(bed, wallNoise) * lum(tone) / meanLum;
+alb = mix(alb, rock, cliff);
+green *= 1. - cliff;                               // çim duvardan aşağı akmaz</code></pre>
+<h3>Adım 2: ikinci uçurum için ince veri</h3>
+<p>Uçuş şeridindeki 1 m veri ikinci uçurumu ve kenarını da kapsamalı. <code>scripts/world/build.py</code> içinde şerit genişletilir ya da ikinci küçük bir şerit eklenir. Maliyet: her 1.000 × 500 m için sıkıştırılmadan 2 MB yükseklik.</p>
+<h3>Adım 3: yatay girinti</h3>
+<p>Yükseklik haritası çıkıntı ve sundurma tutamaz. Şerit için yatay kaydırma dokusu (RG8, metre cinsinden) bake edilir ve vertex shader noktayı duvardan içeri ya da dışarı iter. Dışarı itme fizikle çelişir: çarpışma <code>heightAt</code> kullanıyor. İlk sürüm yalnız içeri iter.</p>
+<h3>Adım 4: yakın plan kaya parçaları</h3>
+<p>Uçuş çizgisine 60 m'den yakın duvarlara 6–10 taranmış kaya mesh'i yerleştirilir (Poly Haven, CC0; lisans her model için kaynağından okunur). Üç LOD, arazi rengiyle boyama, kenarda derinlik geçişi.</p>
+<p><b>Denenip bırakılan:</b> ince mesh kabartması sivri piramitlere katlandı. Birkaç hücreden küçük ayrıntı fragment shader'da kalmalı.</p>
+<div class="done"><b>Bitti sayılır:</b> 66. karede dikey renk çizgisi yok, 18 ve 32. karelerde kaya parçası ayırt ediliyor, 24. saniyede ek süre 2 ms altında, uçuş ve kamera testleri değişmeden geçiyor.</div>
+</div></details>
+
+<details><summary><span class="n">3</span><b>Hafiflet: kalite seviyesi, bellek, yükleme</b><span class="m">büyük iş · v0.7</span><em>Demo bununla herkese açılabilir hâle gelir.</em></summary><div class="in">
+<ul>
+<li><b>Sıkıştırılmış doku (KTX2 / Basis):</b> GPU'da piksel başına 4 bayt yerine 1 bayt (BC7, ASTC 4×4). Fotoğraflar 172 MB'tan yaklaşık 43 MB'a iner. İndirme boyutu JPEG'e yakın ya da daha büyük olabilir: önce <code>strip.jpg</code> ile dene, gözle karşılaştır. Çözücü WASM, "bağımlılık yok" kuralına istisna ister.</li>
+<li><b>Kademeli yükleme:</b> önce küçük sürüm (hedef 8 MB) ile menü ve zirve açılır, keskin şerit ve vadi arkadan gelir. <code>loadWorld</code> iki aşamaya bölünür.</li>
+<li><b>Yükseklik:</b> 32 bit float doku yerine 16 bit normalize tamsayı; 37 MB yarıya iner. 1 cm'den kaba adım titreme yapar, aralık parça parça ölçeklenmeli.</li>
+<li><b>Çizim çağrısı:</b> 46. saniyede yalnız ağaçlar 1.321 çağrı. Görünen hücreler <code>WEBGL_multi_draw</code> ile ya da tek instance tamponunda birleştirilmeli. Hedef toplam 400 altı.</li>
+<li><b>Seviye seçimi:</b> açılışta 0,5 saniyelik deneme karesi ölçülür, seviye ona göre seçilir, menüden değiştirilebilir.</li>
+</ul>
+<div class="done"><b>Bitti sayılır:</b> "Düşük" 300 MB altında, ilk etkileşim 50 Mbit'te 5 saniye altında, tümleşik ekran kartlı gerçek bir bilgisayarda 30 fps üstü. Son madde bu Mac'te doğrulanamaz, ayrı cihaz gerekir.</div>
+</div></details>
+
+<details><summary><span class="n">4</span><b>Orman ve çayır</b><span class="m">büyük iş · v0.7</span><em>İnişin tamamı bu sahnede geçiyor.</em></summary><div class="in">
+<table>
+<tr><th>Uzaklık</th><th>Bugün</th><th>Hedef</th></tr>
+<tr><td>0–40 m</td><td>Büyük dal kartları</td><td>Gerçek dal mesh'i, iğne dokulu küçük kartlar, tür başına 3 varyant, 8–15 bin üçgen</td></tr>
+<tr><td>40–150 m</td><td>Aynı kart, seyrek</td><td>Sadeleştirilmiş mesh</td></tr>
+<tr><td>150 m +</td><td>Üç çapraz kesit</td><td>Oktahedral impostor: 8×8 açıdan renk, normal ve derinlik atlası</td></tr>
+</table>
+<ul>
+<li>Atlas açılışta kendi mesh'imizden GPU'da çizilir, dosya inmez.</li>
+<li>Yaprak normali taç küresine doğru yatırılır; ışık karttan değil hacimden geliyormuş gibi olur.</li>
+<li>Güneşe karşı yaprakta geçirgenlik ve gövdede açık gökyüzü payı: siyah gölge tarafı kalkar.</li>
+<li>Rüzgâr üç ölçekte: gövde, dal, yaprak. Paket 1 varsa hız vektörüne de yazılmalı.</li>
+<li>LOD geçişi noktalı erimeyle (dither) yapılır, TAA bunu görünmez kılar.</li>
+<li>Çimen: ot öbeği kümeleri, uzaklıkla kalınlaşan yaprak, inişte ayak altında yatma.</li>
+</ul>
+<div class="done"><b>Bitti sayılır:</b> 5 m'den bakılan ladinde düz kart seçilmiyor, 150 m geçişinde sıçrama yok, 97. saniyede ek süre 1,5 ms altında.</div>
+</div></details>
+
+<details><summary><span class="n">5</span><b>Işık</b><span class="m">orta iş · v0.8</span><em>Gölgedeki her şeyin rengi ve ağırlığı.</em></summary><div class="in">
+<ul>
+<li><b>Yöne bağlı gökyüzü ışığı:</b> <code>SKYLIGHT</code> tek sabit. Gökyüzü kendi formülünden 2. derece küresel harmoniğe (9 katsayı) indirgenir; güneş tarafı sıcak, kuzey tarafı mavi olur. Maliyet piksel başına birkaç işlem.</li>
+<li><b>Yerden yansıma:</b> çevredeki zeminin geniş alan rengi (fotoğraf mip 7) ve kar payı alttan gelen ışığı boyar. Karda pilotun altı aydınlanır, çayırda yeşile döner.</li>
+<li><b>Kademeli gölge haritası:</b> bugün ağaç ve taş gölgesi yalnız ekranda görünen şeyden çıkıyor; ağaç kadrajdan çıkınca gölgesi de siliniyor. İki kademe (0–60 m, 60–300 m) eklenir, uzakta ekran gölgesi kalır.</li>
+<li><b>Temas:</b> AO yarıçapı pilotta küçültülür, kar üstünde ayak izi ve sıkışma koyuluğu eklenir.</li>
+<li><b>Vadi sisi:</b> yüksekliğe bağlı ince sabah pusu; ışık huzmeleri mevcut yürüyüşü kullanır.</li>
+</ul>
+<div class="done"><b>Bitti sayılır:</b> kamera dönerken gölge kaybolmuyor, 100. karede ağaçların gölge tarafında biçim okunuyor, toplam ek süre 2 ms altında.</div>
+</div></details>
+
+<details><summary><span class="n">6</span><b>Pilot ve paraşüt</b><span class="m">orta iş · v0.8</span><em>Her karenin merkezindeki nesne.</em></summary><div class="in">
+<ul>
+<li><b>Poza bağlı kırışık:</b> dirsek, diz, bel ve koltuk altında eklem açısıyla büyüyen kırışık normalleri. Üç maske, bir tekrar eden kumaş kıvrımı dokusu.</li>
+<li><b>Kumaş dokusu:</b> 1–2 mm ripstop örgüsü, çift sıra dikiş, fermuar dişi, hafif aşınma. Uzakta pürüzlülüğe karışmalı, yoksa parıldar.</li>
+<li><b>Basınç:</b> kanat hücreleri <code>flight.ts</code> dinamik basıncına göre dolar; atlayışta gevşek, hızda gergin.</li>
+<li><b>Vizör:</b> gökyüzü formülünden yansıma, içeride hafif yüz karanlığı, kenarda kir.</li>
+<li><b>Paraşüt:</b> kumaşta üst üste binen katman koyuluğu, kaburga gölgesi, rüzgârda arka kenar titremesi.</li>
+</ul>
+<p><b>Lisans kuralı:</b> gerçek marka logosu kullanılmaz; işaretler bizim.</p>
+<div class="done"><b>Bitti sayılır:</b> 12. karede kumaş dokusu ve dikiş okunuyor, 8 pozda vücut testleri geçiyor, ek süre 0,7 ms altında.</div>
+</div></details>
+
+<details><summary><span class="n">7</span><b>Su</b><span class="m">orta iş · sonra</span><em>Yalnız nehir kenarına inenler yakından görür.</em></summary><div class="in">
+<ul>
+<li>Derinliğe göre soğurma: kıyıda çakıl görünür, ortada buzul mavisi olur. Dere tabanı için yaklaşık derinlik <code>river.ts</code> genişliğinden türetilir.</li>
+<li>Kırılma: opak sahnenin kopyasından, yüzey normaliyle kaydırılmış örnek.</li>
+<li>Ekran uzayı yansıması, 12–16 adım; bulamazsa gökyüzü formülü.</li>
+<li>Akış haritasıyla iki fazlı normal. <code>uTime</code> değişken hızla çarpılmaz, doku çizgi çizgi kayar.</li>
+</ul>
+<div class="done"><b>Bitti sayılır:</b> 2 m'den bakışta taban seçiliyor, nehir kadrajda değilken maliyet sıfır, doluyken 1,5 ms altında.</div>
+</div></details>
+
+<details><summary><span class="n">8</span><b>Bulut</b><span class="m">orta iş · sonra</span><em>Paket 1 gerektirir.</em></summary><div class="in">
+<ul>
+<li>Her karede piksellerin bir bölümü (4'te 1 ile başla) yürütülür, kalanı önceki kareden taşınır.</li>
+<li>Kazanılan süre adım sayısına gider: 18 yerine 48–64 adım, uzakta daha düzgün kenar.</li>
+<li>Ayrıntı aşındırması uzaklıkla azalır; patlamış mısır görünümü kalkar.</li>
+<li>Kapsama yalnız <code>CLOUDCOVER</code> içinde değişir, yerdeki gölge aynı yerden okur.</li>
+</ul>
+<div class="done"><b>Bitti sayılır:</b> 8,5. saniyede bulut maliyeti bugünkü 4,8 ms'yi geçmiyor, uzak bulutta tane seçilmiyor.</div>
+</div></details>
+
+<details><summary><span class="n">9</span><b>WebGPU</b><span class="m">çok büyük iş · şimdi değil</span><em>Bütün shader'ların yeniden yazılması demek.</em></summary><div class="in">
+<p>Chrome, Edge ve Safari 26 destekliyor; Firefox Windows'ta ve Apple silikonlu macOS'ta açık. Firefox'un Linux ve Android desteği Mayıs 2026 tarihli durum sayfasında henüz varsayılan değildi. Herkese açık bir demo için WebGL2 sürümünün de sürmesi gerekir.</p>
+<p><b>Ne zaman değer:</b> ağaç ve taş elemesi GPU'da yapılmadan ilerlenemediğinde ya da ayrıntılı duvar geometrisi milyonlarca üçgeni aştığında. Hazırlık bugün ucuz: <code>gl.ts</code> dışına yeni <code>gl.*</code> çağrısı eklememek.</p>
+</div></details>
+</section>
+
+<section id="kalite">
+<h2>Kalite seviyeleri</h2>
+<p>Başlangıç önerisi; kesin değerler Paket 3'te cihazda ölçülerek oturur.</p>
+<div class="scroll"><table>
+<tr><th></th><th>Düşük</th><th>Orta</th><th>Yüksek</th><th>Film</th></tr>
+<tr><td>Hedef</td><td>Tümleşik GPU, 30 fps</td><td>Dizüstü, 60 fps</td><td>M serisi ve ayrı GPU, 60 fps</td><td>Süre önemsiz</td></tr>
+<tr><td>Çizilen piksel</td><td>0,6 M</td><td>1,2 M</td><td>2,3 M</td><td>2,1 M × 8 örnek</td></tr>
+<tr><td>Kenar</td><td>TAA</td><td>TAA, %67 büyütme</td><td>TAA, %67 büyütme</td><td>8 kaydırma ortalaması</td></tr>
+<tr><td>Fotoğraf (çevre)</td><td>2048²</td><td>4096²</td><td>4096²</td><td>4096²</td></tr>
+<tr><td>Yakın ağaç mesh'i</td><td>yok, kart</td><td>25 m</td><td>40 m</td><td>80 m</td></tr>
+<tr><td>Gölge haritası</td><td>pilot</td><td>1 kademe</td><td>2 kademe</td><td>2 kademe, 4096</td></tr>
+<tr><td>Bulut adımı</td><td>12</td><td>24</td><td>48</td><td>96</td></tr>
+<tr><td>GPU bellek sınırı</td><td>300 MB</td><td>500 MB</td><td>750 MB</td><td>yok</td></tr>
+</table></div>
+</section>
+
+<section id="demo">
+<h2>Herkese açık demo için gerekenler</h2>
+<table>
+<tr><th>Konu</th><th>Bugün</th><th>Gereken</th></tr>
+<tr><td>Barındırma</td><td>Yok, yalnız <code>pnpm dev</code></td><td>Statik barındırma yeter. En büyük dosya 6,3 MB; Cloudflare Pages dosya sınırı 25 MiB. GitHub Pages'in aylık 100 GB esnek sınırı yaklaşık 4.200 ilk ziyarete denk gelir.</td></tr>
+<tr><td>Önbellek</td><td>Dosya adları sabit</td><td><code>world/</code> dosyalarına içerik özetli ad ve bir yıllık önbellek</td></tr>
+<tr><td>Dokunmatik</td><td>Yok</td><td>İlk sürümde "bilgisayarda aç" ekranı ve kısa video. Dokunmatik kumanda ayrı iş.</td></tr>
+<tr><td>Yükleme ekranı</td><td>Yüzde yazısı</td><td>Hazır bir zirve karesi, üstünde ilerleme</td></tr>
+<tr><td>Paylaşım kartı</td><td>Yok</td><td><code>og:image</code> ve 1200 × 630 kare</td></tr>
+<tr><td>Gömme</td><td>Denenmedi</td><td>iframe içinde klavye odağı, tam ekran izni, görünmezken duraklama</td></tr>
+<tr><td>Kaynak gösterimi</td><td>README ve CREDITS</td><td>Oyunun içinde de görünmeli: ©swisstopo ve Copernicus metni. swisstopo verisi ticari kullanıma açık, kaynak göstermek zorunlu.</td></tr>
+</table>
+</section>
+
+<section id="calisma">
+<h2>Çalışma kuralları</h2>
+<ul>
+<li><b>Önce kareler, sonra kod.</b> 12 sabit kare işin başında ve sonunda alınır. Fark yan yana bakınca söylenmeden anlaşılmıyorsa paket bitmemiştir.</li>
+<li><b>Süre, eski sürümle dönüşümlü ölçülür.</b> Tek ölçüme güvenilmez.</li>
+<li><b>Fizik değişmez.</b> <code>heightAt</code> değişirse uçuş çizgisi ve bütün planlar değişir.</li>
+<li><b>Kapı:</b> <code>pnpm typecheck</code>, <code>pnpm test</code>, <code>pnpm pure</code>, <code>pnpm play</code>.</li>
+</ul>
+<h3>Aynı anda yürüyebilecek işler</h3>
+<table>
+<tr><th>Kol</th><th>Paketler</th><th>Sahibi olduğu dosyalar</th></tr>
+<tr><td>Görüntü hattı</td><td>0, 1, 8</td><td><code>gfx/*</code></td></tr>
+<tr><td>Arazi</td><td>2</td><td><code>scene/land.ts</code>, <code>world/*</code>, <code>scripts/world/*</code></td></tr>
+<tr><td>Bitki</td><td>4</td><td><code>scene/things.ts</code> (Trees, Grass), <code>meadow.ts</code></td></tr>
+<tr><td>Pilot</td><td>6</td><td><code>hero.ts, body.ts, canopy.ts</code></td></tr>
+</table>
+<p>Paket 3 ve 5 her kola dokunur, tek başına yapılmalı. Paket 1, 4 ve 8'den önce bitmeli.</p>
+</section>
+
+<section id="kaynak">
+<h2>Kaynaklar</h2>
+<ul>
+<li><a href="https://research.nvidia.com/labs/rtr/publication/yang2020survey">A Survey of Temporal Antialiasing Techniques</a>, Yang, Liu, Salvi, 2020 (Paket 1)</li>
+<li><a href="https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf">Temporal supersampling</a>, Salvi, GDC 2016: variance clipping (Paket 1)</li>
+<li><a href="https://www.swisstopo.admin.ch/en/height-model-swisssurface3d">swissSURFACE3D</a>: lazer nokta bulutu. Uçurumda yeterli nokta olup olmadığı doğrulanmadı (Paket 2)</li>
+<li><a href="https://github.com/KhronosGroup/3D-Formats-Guidelines/blob/main/KTXArtistGuide.md">Khronos KTX Artist Guide</a> ve <a href="https://www.donmccurdy.com/2024/02/11/web-texture-formats/">web için doku biçimi seçimi</a> (Paket 3)</li>
+<li><a href="https://discourse.threejs.org/t/a-forest-of-octahedral-impostors/85735">200 bin ağaçlı oktahedral impostor örneği</a> (Paket 4)</li>
+<li><a href="https://advances.realtimerendering.com/s2017/Nubis%20-%20Authoring%20Realtime%20Volumetric%20Cloudscapes%20with%20the%20Decima%20Engine%20-%20Final%20.pdf">Nubis bulut sistemi</a>, SIGGRAPH 2017 (Paket 8)</li>
+<li><a href="https://web.dev/blog/webgpu-supported-major-browsers">WebGPU tarayıcı desteği</a> ve <a href="https://github.com/gpuweb/gpuweb/wiki/Implementation-Status">uygulama durumu</a> (Paket 9)</li>
+<li><a href="https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices">swisstopo kullanım koşulları</a>, <a href="https://developers.cloudflare.com/pages/platform/limits">Cloudflare Pages sınırları</a>, <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits">GitHub Pages sınırları</a></li>
+</ul>
+</section>
+</main>
+</div>
+<script>
+for (const el of document.querySelectorAll("[data-bars]")) {
+  const d = JSON.parse(el.dataset.bars), m = Math.max(...d.map((x) => x[1]));
+  el.innerHTML = d.map(([n, v]) => { const t = v.toLocaleString("tr-TR") + el.dataset.unit; return `<div class="bar" title="${n}: ${t}"><span>${n}</span><i><u style="width:${(v / m) * 100}%"></u></i><span>${t}</span></div>`; }).join("");
+}
+const all = document.getElementById("all"), ds = [...document.querySelectorAll("details")];
+all.onclick = () => { const o = ds.some((d) => !d.open); ds.forEach((d) => (d.open = o)); all.textContent = o ? "Hepsini kapat" : "Hepsini aç"; };
+</script>
+</body>
+</html>
