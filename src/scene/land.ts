@@ -337,10 +337,10 @@ void main(){
     vec3 g1_, g2_; float h1, h2, c1, c2;
     stone(P, bed, w, vec2(34.,19.), g1_, h1, c1);
     stone(Q, bed*1.13, w, vec2(8.3,5.4), g2_, h2, c2);
-    float m2 = smoothstep(600.,120.,dist);
+    float m2 = smoothstep(340.,90.,dist); // small blocks further out only weave a pattern
     // shelves: a lit, snow-holding top over a shadowed overhang, broken into lengths
-    float t = bed/6.4 + 1.6*n1.b, L = fract(t), aa = clamp(fwidth(bed)/6.4, .01, .5);
-    float keep = smoothstep(.40,.58, texture(uDetail, vec2((P.x+P.z)/43., floor(t)*.137)).b)*smoothstep(.45,.2,aa)*smoothstep(.72,.48,F.y); // on gentle ground a bed is a contour line, not a shelf
+    float t = bed/6.4 + 1.6*n1.b + .45*(h1-.5), L = fract(t), aa = clamp(fwidth(bed)/6.4, .01, .5);
+    float keep = smoothstep(.40,.58, texture(uDetail, vec2((P.x+P.z)/19., floor(t)*.137)).b)*smoothstep(.45,.2,aa)*smoothstep(.72,.48,F.y); // on gentle ground a bed is a contour line, not a shelf
     ledge = smoothstep(0.,.02+aa,L)*smoothstep(.20+aa,.08,L)*keep;
     under = smoothstep(.70,.99,L)*smoothstep(1.,.99-aa,L)*keep;
     float wally = smoothstep(.78,.50,F.y);
@@ -350,7 +350,7 @@ void main(){
     float shade_ = mix(1., mix(.55,1.45,smoothstep(.22,.82,h1)), .75) * mix(1., mix(.65,1.35,smoothstep(.22,.82,h2)), .7*m2)
       * mix(.45,1.,smoothstep(.6,1.,c1)) * mix(1., mix(.55,1.,smoothstep(.55,1.,c2)), m2)
       * mix(1., mix(.72,1.28,smoothstep(.3,.7,tone)) * mix(.85,1.15,smoothstep(.35,.65,thin)), wally) // bed colours only where beds crop out: on gentle ground they are contour lines * (1.-.45*under) * (1.+.2*ledge)
-      * (1.-.4*smoothstep(.56,.74,texture(uDetail, vec2((P.x+P.z)/19., P.y/130.)).b)*(1.-ledge));
+      * (1.-.3*smoothstep(.56,.74,texture(uDetail, vec2((P.x+P.z)/27.+n1.b*.6, P.y/120.+n0.b)).b)*(1.-ledge)*wally);
     alb *= mix(vec3(1.), stain*shade_, rocky*far_);
     RG = (g1_*1.5 + g2_*1.3*m2)*rocky*far_;
     RG += vec3(0., (under*.9 - ledge*1.3), 0.)*rocky*far_;
@@ -366,7 +366,7 @@ void main(){
   float line = smoothstep(1050., 2050., alt);
   float lit = clamp(lum/max(.03,gray)-1., -.7, .7); // ledges, gullies and slabs as the camera saw them
   float lean = dot(N.xz, normalize(vec2(1.,-.35)));
-  float hold = F.y + ledge*.24*rocky + clamp(bumpUp,-.5,.5)*.45*rocky + (blockH-.5)*.14*rocky - .06*lean - .34*abs(lit) + .10*lit + .30*(n1.b-.5) + .22*(n2.b-.5) + .20*(1.-r0.w)*bare + .20*(1.-r1.w)*bare*wide + .16*(1.-r2.w)*mid + .12*(1.-g0.w)*mid;
+  float hold = F.y + (ledge*.34*smoothstep(.44,.60,n2.b) + clamp(bumpUp,-.4,.4)*.22 + (blockH-.5)*.16)*rocky - .06*lean - .34*abs(lit) + .10*lit + .30*(n1.b-.5) + .22*(n2.b-.5) + .20*(1.-r0.w)*bare + .20*(1.-r1.w)*bare*wide + .16*(1.-r2.w)*mid + .12*(1.-g0.w)*mid;
   hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit)); // rime over the lip
   float edge = mix(1.04, .70, line);
   float snow = smoothstep(edge-.05, edge+.07, hold)*smoothstep(0.,.12,line);

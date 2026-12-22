@@ -183,18 +183,18 @@ void main(){
 
 // --------------------------------------------------------------- rocks ---
 const RC = 96;
-/** Unit boulder: a sphere cut by random planes. */
+/** Unit boulder: a broken block, a sphere cleaved flat by random planes, a few of them deep. */
 const boulder = (seed: number, sub: number): Float32Array => {
   const r = rng(seed);
-  const cuts = Array.from({ length: 13 }, () => ({ n: norm([r() - 0.5, r() - 0.5, r() - 0.5]), d: 0.5 + 0.34 * r() }));
-  const sq: Vec3 = [1, 0.62 + 0.3 * r(), 0.7 + 0.5 * r()];
+  const cuts = Array.from({ length: 17 }, (_, i) => ({ n: norm([r() - 0.5, r() - 0.5, r() - 0.5]), d: i < 5 ? 0.34 + 0.2 * r() : 0.55 + 0.35 * r() }));
+  const sq: Vec3 = [1.15, 0.55 + 0.35 * r(), 0.65 + 0.45 * r()];
   const f = (v: Vec3): Vec3 => {
     let p = norm(v);
     for (const c of cuts) {
       const d = p[0] * c.n[0] + p[1] * c.n[1] + p[2] * c.n[2];
       if (d > c.d) p = sub3(p, scale(c.n, d - c.d));
     }
-    p = scale(p, 1 + 0.07 * noise2(p[0] * 4 + seed, p[1] * 4 + p[2] * 3));
+    p = scale(p, 1.1 + 0.16 * noise2(p[0] * 2.3 + seed, p[1] * 2.3 + p[2] * 1.7) + 0.09 * noise2(p[0] * 6 - seed, p[2] * 6 + p[1] * 5));
     return [p[0] * sq[0], p[1] * sq[1], p[2] * sq[2]];
   };
   let tris: Vec3[][] = [];
@@ -224,7 +224,7 @@ export class Rocks {
       const key = `${Math.floor(x / RC)},${Math.floor(z / RC)},${Math.floor(rand() * 3)}`;
       let c = cells.get(key);
       if (!c) cells.set(key, (c = []));
-      c.push(x, h - size * (0.2 + 0.4 * rand()), z, size, rand(), rand());
+      c.push(x, h - size * (0.1 + 0.35 * rand()), z, size, rand(), rand());
     };
     for (let i = 0; i < 90000; i++) {
       // most lie in the couloir and at the foot of its walls, in drifts
@@ -255,24 +255,32 @@ export class Rocks {
     }
     this.prog = createProgram(gl, "rocks",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec2 iR;
-${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint; out float vSun, vAo, vH;
+${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint, vGround; out float vSun, vAo, vH, vUp, vSize;
 void main(){
-  float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
+  float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; b *= .5; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
   float d = distance(iP.xyz,uCam); float s = iP.w*smoothstep(1.2,3.5,d-iP.w)*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
-  vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vec3 n; surface(iP.xz, n, vSun, vAo);
+  vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vSize = iP.w; vec3 n; surface(iP.xz, n, vSun, vAo); vGround = n;
   if (s < .02) { gl_Position = vec4(2.); return; }
-  vRel = iP.xyz + p*s - uCam; gl_Position = logz(uVP*vec4(vRel,1.));
+  vRel = iP.xyz + p*s - uCam; vUp = dot(iP.xyz + p*s - vec3(iP.x, heightAt(iP.xz,false), iP.z), n); gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vL, vTint; in float vSun, vAo, vH; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
+      `in vec3 vRel, vL, vTint, vGround; in float vSun, vAo, vH, vUp, vSize; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
   float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(cross(dFdx(vRel),dFdy(vRel))); if (dot(N,V) < 0.) N = -N;
-  vec3 P = vRel+uCam, w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z; vec3 q = vL/2.6;
+  vec3 P = vRel+uCam, w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z; vec3 q = vL/max(1.2, vSize*1.9) + P/37.;
   vec4 x = texture(uRock,q.zy), y = texture(uRock,q.xz), z = texture(uRock,q.xy); vec4 r = x*w.x+y*w.y+z*w.z;
-  vec3 G = vec3(0.,x.y-.5,x.x-.5)*w.x + vec3(y.x-.5,0.,y.y-.5)*w.y + vec3(z.x-.5,z.y-.5,0.)*w.z; vec3 n = normalize(N - 1.6*G*exp(-dist/60.));
-  vec3 alb = vTint*mix(vec3(.09), vec3(.26,.255,.245), r.b)*mix(.65,1.05,r.a);
-  float sn = smoothstep(1100.,1900.,P.y)*smoothstep(.38,.62, n.y+.35*(.5-r.b)+.12*vH); alb = mix(alb, vec3(.47,.52,.58), sn);
-  float ao = vAo*mix(.35,1.,smoothstep(-.5,.45,vH)); float sun = vSun*cloudShade(P)*smoothstep(-.7,-.1,vH);
-  vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + SKYLIGHT*1.4*ao*(.4+.6*(.5+.5*n.y)));
+  vec3 G = vec3(0.,x.y-.5,x.x-.5)*w.x + vec3(y.x-.5,0.,y.y-.5)*w.y + vec3(z.x-.5,z.y-.5,0.)*w.z; vec3 n = normalize(N - 1.3*G*exp(-dist/90.));
+  vec3 fine = texture(uDetail, P.xz/2.3 + P.y*.31).rgb - .5;
+  // the same grey limestone as the walls they broke from
+  vec3 alb = vTint*vec3(.202,.197,.184)*mix(.6,1.35,smoothstep(.2,.85,r.b))*mix(.55,1.,smoothstep(.55,1.,r.a))*(1.+.5*fine.z*exp(-dist/60.));
+  // snow: a cap on whatever faces up, and a drift banked against the foot, shaded like the ground it joins
+  float line = smoothstep(1100.,1900.,P.y);
+  float cap = smoothstep(.66,.84, n.y+.30*(.5-r.b)+.6*fine.z+.14*vH);
+  float bank = smoothstep(.20,-.04, vUp/vSize - .5*fine.z - .25*fine.x);
+  float sn = line*max(cap, bank); alb = mix(alb, vec3(.60,.64,.69)*(1.+.12*fine.y), sn);
+  vec3 g = normalize(vGround); n = normalize(mix(n, g, max(.8*bank*line, .35*sn)));
+  float ao = vAo*mix(mix(.45,1.,smoothstep(-.02,.45,vUp/vSize)), 1., bank*line); float sun = vSun*cloudShade(P)*mix(smoothstep(-.6,-.05,vH), 1., sn);
+  vec3 amb = SKYLIGHT*ao*mix(.35,1.,.5+.5*n.y) + SUNLIGHT*.085*ao*(1.-(.5+.5*n.y)*.6);
+  vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + amb*PI*.45);
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*max(0.,dot(n,SUN))*sun, col));
 }`);
   }
