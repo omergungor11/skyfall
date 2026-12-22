@@ -85,9 +85,13 @@ float heightAt(vec2 p, bool fine){
 }
 // xyz: normal, w: packed sun visibility + ambient occlusion
 void surface(vec2 p, out vec3 n, out float sun, out float ao){
+#ifdef CARVED // a carved wall lies in the strip for certain: one reading instead of three
+  vec4 a = texture(uStripBake, (p-ST.xy)/ST.zw);
+#else
   float k = farMix(p);
   float s = inStrip(p); vec4 a = mix(texture(uBake, p/SZ+.5), texture(uFarBake, p/FS+.5), k);
   if (s > 0.) a = mix(a, texture(uStripBake, (p-ST.xy)/ST.zw), s);
+#endif
   n = normalize(vec3(a.x, sqrt(max(.01,1.-dot(a.xy,a.xy))), a.y)); sun = a.z; ao = a.w;
 }
 `;
@@ -109,6 +113,9 @@ vec3 aces(vec3 x){
 export const PHOTO = `
 uniform sampler2D uPhoto, uPhotoS, uPhotoF;
 vec3 photo(vec2 p, float blur){
+#ifdef CARVED
+  return texture(uPhotoS, (p-ST.xy)/ST.zw, blur+1.).rgb;
+#endif
   vec3 c = texture(uPhoto, p/SZ+.5, blur).rgb; float s = inStrip(p), k = farMix(p);
   if (s > 0.) c = mix(c, texture(uPhotoS, (p-ST.xy)/ST.zw, blur+1.).rgb, s);
   if (k > 0.) c = mix(c, texture(uPhotoF, p/FS+.5, max(0.,blur-4.)).rgb*1.15, k);

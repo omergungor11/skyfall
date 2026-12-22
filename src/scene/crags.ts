@@ -408,7 +408,7 @@ export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[], lay = survey(
   const cell = (p: Vec3, i = 0, j = 0, k = 0) => ((Math.floor(p[0] / 16) + i + 2048) * 4096 + Math.floor(p[2] / 16) + k + 2048) * 4096 + Math.floor(p[1] / 16) + j + 2048;
   const out: Crag[] = [];
   // big ones first, then what fills in round them
-  for (const [from, to, share, apart, floor] of [[9, 13, 0.14, 0.75, 0.1], [5.5, 9, 0.22, 0.62, 0.06], [3, 5.5, 0.3, 0.55, 0.06]] as const) {
+  for (const [from, to, share, apart, floor] of [[9, 13, 0.14, 0.8, 0.16], [5.5, 9, 0.18, 0.75, 0.16], [3, 5.5, 0.16, 0.8, 0.18]] as const) {
     for (const p of spots) {
       if (rand() > share) continue;
       // they gather along some beds and down some buttresses, with quiet wall between

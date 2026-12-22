@@ -48,17 +48,18 @@ describe("carved walls", () => {
     expect(far).toBe(0);
   });
 
-  it("have no holes, near or far, where the grid has made way for them", () => {
-    for (const coarse of [false, true]) {
+  it("have no holes at any distance, where the grid has made way for them", () => {
+    for (const level of [0, 1, 2]) {
       const open = new Map<string, number>();
       const where = new Map<string, Vec3>();
       for (const k of chunks) {
         const pos = new Int16Array(k.v);
-        const [from, to] = coarse || !k.fine ? [k.fine, k.i.length] : [0, k.fine];
+        const [from, to] = level === 2 ? [k.mid, k.i.length] : level === 1 || !k.fine ? [k.fine, k.mid] : [0, k.fine];
+        const slid = level === 2; // as it lies when it is drawn: on its own cells
         for (let t = from; t < to; t += 3) {
           const id = [0, 1, 2].map((c) => {
-            const p = at(k, pos, k.i[t + c]!, coarse);
-            const s = p.map((v) => Math.round(v * 64)).join();
+            const p = at(k, pos, k.i[t + c]!, slid);
+            const s = p.map((v) => Math.round(v * UNIT)).join();
             where.set(s, p);
             return s;
           });
@@ -74,7 +75,7 @@ describe("carved walls", () => {
       // the last column has no neighbour here
       const end = STRIP.x + 18 * 48 - 4;
       const bad = [...open].filter(([e, n]) => n > 0 && maskAt(where.get(e.split("|")[0]!)!) > 0.5 && where.get(e.split("|")[0]!)![0] < end);
-      console.log(coarse ? "coarse:" : "fine:", bad.length, "open edges of", open.size);
+      console.log(`${2 ** level} m:`, bad.length, "open edges of", open.size);
       expect(bad.length).toBeLessThan(open.size * 1e-4);
     }
   }, 30000);

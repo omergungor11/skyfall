@@ -13,10 +13,10 @@ import type { Vec3 } from "../math/vec";
 
 const [W, D] = [STRIP.w, STRIP.d];
 /** Metres from the flight line where the fine surface has given way to the coarse one for good. */
-const COARSE = [50, 70] as const;
+const COARSE = [32, 48] as const;
 /** Metres from the flight within which walls are carved. */
 export const REACH = 120;
-/** Edge of a chunk in cells of one metre; even, so that the coarse level's 2x2x2 cells never straddle one. */
+/** Edge of a chunk in cells of one metre; the coarser levels' cells of two and four metres never straddle one. */
 export const N = 48;
 /** Heights further than this above or below a point count alike: how round a crest comes out. */
 const T = 1.4;
@@ -256,7 +256,7 @@ const step = (b: number, x: number, z: number, size: number, of: number, soft: n
   return v + ((hash(bed, seed, 9) & 255) / 255 - 0.35) * 0.7 * (0.5 - t) + 0.3 * smoothstep(0.26, 0.06, t);
 };
 /** Seen from above a block is the same all the way up its bed, so a column asks once: two beds of each size are kept. */
-const kept = { bed: new Int32Array(53 * 53 * 4), v: new Float64Array(53 * 53 * 4) };
+const kept = { bed: new Int32Array(55 * 55 * 4), v: new Float64Array(55 * 55 * 4) };
 const recall = (x: number, z: number, bed: number, size: number, soft: number, seed: number, turn: number, column: number) => {
   if (column < 0) return blocks(x, z, bed, size, soft, turn);
   const k = column * 4 + (seed - 1) * 2 + (((bed - seed) / 5) & 1);
@@ -353,9 +353,10 @@ export interface Chunk {
   hi: Vec3;
   /** per vertex 20 bytes: position, light; position and light one level coarser; both normals */
   v: ArrayBuffer;
-  /** triangles, fine (none away from the flight line) then coarse */
+  /** triangles of one metre (none away from the flight line), of two, of four: `fine` and `mid` are where the second and third start */
   i: Uint16Array;
   fine: number;
+  mid: number;
 }
 export const STRIDE = 20;
 /** position units per metre */
@@ -374,7 +375,8 @@ export const columns = (l: Lay): [number, number][] => {
   return out;
 };
 
-const S = N + 5; // lattice points along a chunk: two cells of apron before it, one after, for normals and coarse cells
+const A = 4; // cells of apron before a chunk: its first vertices belong to a cell of four metres that the neighbour shares
+const S = N + A + 3; // lattice points along a chunk; `kept` holds a layer of them
 const B = (S - 1) / 2; // two-metre blocks along it
 const f = new Float32Array(S * S * S);
 const id = new Int32Array(S * S * S);
@@ -415,7 +417,7 @@ const window_ = (l: Lay, i0: number, j0: number) => {
 export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
   const F = carve(l);
   const { mask, deep, h } = l;
-  const i0 = a * N - 2, j0 = c * N - 2;
+  const i0 = a * N - A, j0 = c * N - A;
   const win = window_(l, i0, j0);
   // rock below lo and air above hi, column by column, without asking
   const lo = new Float32Array(S * S).fill(NaN);
@@ -443,7 +445,7 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
   const out: Chunk[] = [];
   const at = (p: number, q: number, r: number) => (r * S + q) * S + p; // r up
   for (let e = Math.floor(bottom / N); e <= Math.floor(top / N); e++) {
-    const y0 = e * N - 2;
+    const y0 = e * N - A;
     const value = (p: number, q: number, r: number): number => {
       const g = q * S + p;
       const y = y0 + r;
@@ -497,7 +499,7 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
           }
         }
     }
-    // a vertex in every cell the surface passes through
+    // a vertex in every cell the surface passes through, on whole units: neighbours must come to the very same means
     id.fill(-1);
     let n = 0;
     for (const o of live)
@@ -530,9 +532,9 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
         const q = ((k / S) | 0) % S;
         const p = k % S;
         id[k] = n;
-        pos[n * 3] = p + x / m - 2;
-        pos[n * 3 + 1] = r + y / m - 2;
-        pos[n * 3 + 2] = q + z / m - 2;
+        pos[n * 3] = p - A + Math.round((x / m) * UNIT) / UNIT;
+        pos[n * 3 + 1] = r - A + Math.round((y / m) * UNIT) / UNIT;
+        pos[n * 3 + 2] = q - A + Math.round((z / m) * UNIT) / UNIT;
         nor[n * 3] = gx / len;
         nor[n * 3 + 1] = gy / len;
         nor[n * 3 + 2] = gz / len;
@@ -555,15 +557,15 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
         const k = o + (w & 1) + (w & 2 ? S : 0) + (w & 4 ? S * S : 0);
         const s = f[k]!;
         const p = k % S;
-        if (s !== s || p < 2 || p >= N + 2 || k < 2 * S * S || k >= (N + 2) * S * S) continue;
+        if (s !== s || p < A || p >= N + A || k < A * S * S || k >= (N + A) * S * S) continue;
         const q = ((k / S) | 0) % S;
-        if (q < 2 || q >= N + 2) continue;
+        if (q < A || q >= N + A) continue;
         const x = f[k + 1]!, z = f[k + S]!, y = f[k + S * S]!;
         if (x === x && s > 0 !== x > 0) quad(k, S, S * S, s > 0);
         if (z === z && s > 0 !== z > 0) quad(k, S * S, 1, s > 0);
         if (y === y && s > 0 !== y > 0) quad(k, 1, S, s > 0);
       }
-    if (t) out.push(pack(l, F.any, [STRIP.x + i0 + 2.5, y0 + 2, STRIP.z + j0 + 2.5], n, t));
+    if (t) out.push(pack(l, F.any, [STRIP.x + i0 + A + 0.5, y0 + A, STRIP.z + j0 + A + 0.5], n, t));
   }
   return out;
 };
@@ -596,11 +598,15 @@ const sums = new Float32Array(B * B * B * 9);
 const used = new Int32Array(MOST);
 const settled = new Float32Array(MOST);
 const first = new Int32Array(B * B * B);
+const H = (B + 1) >> 1; // four-metre cells along it
+const sums4 = new Float32Array(H * H * H * 9);
+const first4 = new Int32Array(H * H * H);
+const four = (c: number) => (((c / (B * B)) | 0) >> 1) * H * H + ((((c / B) | 0) % B) >> 1) * H + ((c % B) >> 1);
 /** Drop what the chunk does not use, add light and the coarser level, and squeeze it all into bytes. */
 const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, n: number, tris: number): Chunk => {
   // the volume near a point: from the lattice where it reaches, or worked out afresh
   const rock = (x: number, y: number, z: number): number => {
-    const a = x + 2, b = y + 2, c = z + 2;
+    const a = x + A, b = y + A, c = z + A;
     if (a < 0 || b < 0 || c < 0 || a >= S - 1 || b >= S - 1 || c >= S - 1) return F(at[0] + x, at[1] + y, at[2] + z);
     const p = a | 0, r = b | 0, q = c | 0;
     const u = a - p, w = b - r, v = c - q;
@@ -616,6 +622,7 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     const o = cell[v]!;
     return ((((o / (S * S)) | 0) >> 1) * B + ((((o / S) | 0) % S) >> 1)) * B + ((o % S) >> 1);
   };
+  const touched: number[] = [];
   let was = -1;
   let wide = 0;
   for (let v = 0; v < n; v++) {
@@ -640,6 +647,7 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     }
     light[v * 2 + 1] = 1 - shut / 6;
     const s = k * 9;
+    if (!sums[s + 8]) touched.push(k);
     for (let i = 0; i < 3; i++) (sums[s + i]! += pos[v * 3 + i]!), (sums[s + 3 + i]! += nor[v * 3 + i]!);
     sums[s + 6]! += light[v * 2]!;
     sums[s + 7]! += light[v * 2 + 1]!;
@@ -659,22 +667,44 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     const g = (settled[v] = gone(v));
     if (g < 1) fine = true;
   }
-  first.fill(-1);
-  if (!fine) {
-    // one vertex stands for each coarse cell
-    let m = 0;
-    for (let t = 0; t < tris; t += 3) {
-      const p = tri[t]!, q = tri[t + 1]!, r = tri[t + 2]!;
-      if (cell[p] === cell[q] || cell[q] === cell[r] || cell[p] === cell[r]) continue;
-      for (const v of [p, q, r]) tri[m++] = first[cell[v]!]! < 0 ? (first[cell[v]!] = v) : first[cell[v]!]!;
-    }
-    tris = m;
-    first.fill(-1);
+  // cells of four metres, from those of two
+  sums4.fill(0);
+  for (const c of touched) {
+    const s = four(c) * 9;
+    for (let i = 0; i < 9; i++) sums4[s + i]! += sums[c * 9 + i]!;
   }
+  // the fine surface keeps its own vertices; the coarser two share one for every cell of two metres
   used.fill(-1, 0, n);
-  const order: number[] = [];
-  for (let t = 0; t < tris; t++) if (used[tri[t]!]! < 0) (used[tri[t]!] = order.length), order.push(tri[t]!);
-  const buf = new ArrayBuffer(order.length * STRIDE);
+  first.fill(-1);
+  first4.fill(-1);
+  const own: number[] = [];
+  const cells: number[] = [];
+  const i1: number[] = [];
+  const i2: number[] = [];
+  const i4: number[] = [];
+  if (fine)
+    for (let t = 0; t < tris; t++) {
+      const v = tri[t]!;
+      if (used[v]! < 0) (used[v] = own.length), own.push(v);
+      i1.push(used[v]!);
+    }
+  for (let t = 0; t < tris; t += 3) {
+    const p = cell[tri[t]!]!, q = cell[tri[t + 1]!]!, r = cell[tri[t + 2]!]!;
+    if (p === q || q === r || p === r) continue;
+    for (const c of [p, q, r]) {
+      if (first[c]! < 0) (first[c] = own.length + cells.length), cells.push(c);
+      i2.push(first[c]!);
+    }
+    const P = four(p), Q = four(q), R = four(r);
+    if (P === Q || Q === R || P === R) continue;
+    for (const c of [p, q, r]) {
+      const w = four(c);
+      if (first4[w]! < 0) first4[w] = first[c]!;
+      i4.push(first4[w]!);
+    }
+  }
+  const count = own.length + cells.length;
+  const buf = new ArrayBuffer(count * STRIDE);
   const s16 = new Int16Array(buf);
   const s8 = new Int8Array(buf);
   const u8 = new Uint8Array(buf);
@@ -686,38 +716,41 @@ const pack = (l: Lay, F: (x: number, y: number, z: number) => number, at: Vec3, 
     s8[o] = Math.round(y >= 0 ? a : (127 - Math.abs(b)) * (a < 0 ? -1 : 1));
     s8[o + 1] = Math.round(y >= 0 ? b : (127 - Math.abs(a)) * (b < 0 ? -1 : 1));
   };
-  for (let k = 0; k < order.length; k++) {
-    const v = order[k]!;
+  /** a cell's mean as position (`o` 0) or as where that will slide to (1) */
+  const mean = (k: number, o: number, of: Float32Array, s: number) => {
+    const w = of[s + 8]!;
+    for (let a = 0; a < 3; a++) {
+      const q = of[s + a]! / w;
+      s16[k * 10 + o * 4 + a] = Math.round(q * UNIT);
+      lo[a] = Math.min(lo[a]!, at[a]! + q);
+      hi[a] = Math.max(hi[a]!, at[a]! + q);
+    }
+    u8[k * STRIDE + o * 8 + 6] = Math.round((of[s + 6]! / w) * 255);
+    u8[k * STRIDE + o * 8 + 7] = Math.round((of[s + 7]! / w) * 255);
+    oct(of[s + 3]!, of[s + 4]!, of[s + 5]!, k * STRIDE + 16 + o * 2);
+  };
+  own.forEach((v, k) => {
     const s = cell[v]! * 9;
+    mean(k, 1, sums, s);
     const w = sums[s + 8]!;
     const g = settled[v]!;
+    const l = Math.hypot(sums[s + 3]!, sums[s + 4]!, sums[s + 5]!) || 1;
+    const turn = (a: number) => nor[v * 3 + a]! + (sums[s + 3 + a]! / l - nor[v * 3 + a]!) * g;
     for (let a = 0; a < 3; a++) {
-      const q = sums[s + a]! / w;
-      const p = pos[v * 3 + a]! + (q - pos[v * 3 + a]!) * g;
+      const p = pos[v * 3 + a]! + (sums[s + a]! / w - pos[v * 3 + a]!) * g;
       s16[k * 10 + a] = Math.round(p * UNIT);
-      s16[k * 10 + 4 + a] = Math.round(q * UNIT);
-      lo[a] = Math.min(lo[a]!, at[a]! + Math.min(p, q));
-      hi[a] = Math.max(hi[a]!, at[a]! + Math.max(p, q));
+      lo[a] = Math.min(lo[a]!, at[a]! + p);
+      hi[a] = Math.max(hi[a]!, at[a]! + p);
     }
-    u8[k * STRIDE + 6] = Math.round((light[v * 2]! + (sums[s + 6]! / w - light[v * 2]!) * g) * 255);
-    u8[k * STRIDE + 7] = Math.round((light[v * 2 + 1]! + (sums[s + 7]! / w - light[v * 2 + 1]!) * g) * 255);
-    u8[k * STRIDE + 14] = Math.round((sums[s + 6]! / w) * 255);
-    u8[k * STRIDE + 15] = Math.round((sums[s + 7]! / w) * 255);
-    const c = Math.hypot(sums[s + 3]!, sums[s + 4]!, sums[s + 5]!) || 1;
-    const turn = (a: number) => nor[v * 3 + a]! + (sums[s + 3 + a]! / c - nor[v * 3 + a]!) * g;
+    for (let a = 0; a < 2; a++) u8[k * STRIDE + 6 + a] = Math.round((light[v * 2 + a]! + (sums[s + 6 + a]! / w - light[v * 2 + a]!) * g) * 255);
     oct(turn(0), turn(1), turn(2), k * STRIDE + 16);
-    oct(sums[s + 3]!, sums[s + 4]!, sums[s + 5]!, k * STRIDE + 18);
-  }
-  const rep = (v: number) => (first[cell[v]!]! < 0 ? (first[cell[v]!] = used[v]!) : first[cell[v]!]!);
-  const i = new Uint16Array(tris * 2);
-  let m = fine ? tris : 0;
-  for (let t = 0; t < tris; t += 3) {
-    const p = tri[t]!, q = tri[t + 1]!, r = tri[t + 2]!;
-    if (fine) (i[t] = used[p]!), (i[t + 1] = used[q]!), (i[t + 2] = used[r]!);
-    if (cell[p] === cell[q] || cell[q] === cell[r] || cell[p] === cell[r]) continue;
-    (i[m++] = rep(p)), (i[m++] = rep(q)), (i[m++] = rep(r));
-  }
-  return { at, lo, hi, v: buf, i: i.slice(0, m), fine: fine ? tris : 0 };
+  });
+  cells.forEach((c, k) => (mean(own.length + k, 0, sums, c * 9), mean(own.length + k, 1, sums4, four(c) * 9)));
+  const i = new Uint16Array(i1.length + i2.length + i4.length);
+  i.set(i1);
+  i.set(i2, i1.length);
+  i.set(i4, i1.length + i2.length);
+  return { at, lo, hi, v: buf, i, fine: i1.length, mid: i1.length + i2.length };
 };
 const FEEL = [1.4, 0.6, 0, 2, 2.6, 0, 1.6, 1, 2.4, 1.6, 1, -2.4, 3, 3.6, 0, 1.8, -1.6, 0];
 const REACHES = [1.2, 2.4, 4, 6];

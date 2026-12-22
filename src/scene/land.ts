@@ -355,7 +355,8 @@ const TERRAIN_FS = `in vec3 vRel; uniform sampler2D uCarved;
 in float vHole;
 #else
 in vec3 vCarved; in vec2 vLight;
-vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7)); }
+// broken faces close by; further off the triangles are metres wide, and by their own light they would show as squares
+vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7*smoothstep(85.,40.,length(vRel)))); }
 #endif
  out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade, uRock, uWall; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
 uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
@@ -395,16 +396,22 @@ void main(){
   float dist = length(vRel); vec3 V = -vRel/dist;
   vec3 N; float sun, ao; surface(P.xz, N, sun, ao);
   float strip = inStrip(P.xz);
+#ifndef CARVED
   // a wall is only a few samples wide from above: read it coarser, or their columns show as stripes
   float cliff = smoothstep(.72,.45,N.y)*(1.-strip*.6);
   if (cliff > 0. && farMix(P.xz) <= 0.) { vec4 c = textureLod(uBake, P.xz/SZ+.5, 2.6); N = normalize(mix(N, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); }
+#endif
   // which way the ground lies, over a few metres: single samples of the map would turn the pattern at every step and melt the rock
   vec3 F = N; float smooth_ = N.y; // smooth_: over ten metres or so, which is what snow levels out to
   if (dist < 1500.) {
+#ifdef CARVED
+    vec2 f = textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8).xy; vec4 g = textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4);
+#else
     vec2 f = textureLod(uBake, P.xz/SZ+.5, .6).xy;
     if (strip > 0.) f = mix(f, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8).xy, strip);
     vec4 g = textureLod(uBake, P.xz/SZ+.5, 1.5);
     if (strip > 0.) g = mix(g, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4), strip);
+#endif
     float k = smoothstep(700.,1500.,dist);
     F = normalize(mix(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y), N, k)); smooth_ = mix(sqrt(max(.01,1.-dot(g.xy,g.xy))), N.y, k);
     // the same columns stand in the baked shadow of a wall as long dark bars
