@@ -4,6 +4,7 @@ import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
 import { Chalets } from "./chalets";
 import { inStream } from "./water";
 import { MEADOW } from "./meadow";
+import { Scree } from "./scree";
 import { boulder, placeStones, SHAPES, SOLID } from "./stones";
 import type { Stone } from "./stones";
 import { CLOUDSHADE, SHADOW } from "./land";
@@ -269,7 +270,10 @@ export class Rocks {
   private prog: Program;
   /** every boulder, for whoever flies past */
   readonly stones: Stone[];
+  /** the small stuff that only counts close by */
+  private scree: Scree;
   constructor(private gl: GL, t: Terrain, f: Flight) {
+    this.scree = new Scree(gl, t, f);
     const shapes = SHAPES.map((s) => ({ near: boulder(s, 3), far: boulder(s, 1) }));
     this.stones = placeStones(t, f);
     const cells = new Map<string, number[]>();
@@ -331,6 +335,7 @@ void main(){
       if (l > 1000 || !see([x - r, c.y - cam[1] - 90, z - r], [x + r, c.y - cam[1] + 90, z + r])) continue;
       drawMesh(gl, l < 45 ? c.near : c.far, c.n);
     }
+    this.scree.draw(frame, maps, cam, see);
   }
 }
 
