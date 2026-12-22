@@ -17,7 +17,7 @@ import fast_simplification
 C = os.path.abspath(sys.argv[1]); OUT = os.path.join(os.path.dirname(__file__), "../../public/world")
 UA = {"User-Agent": "skyfall-build"}
 TEX = 768
-TRIS = (6000, 1500, 300)
+TRIS = (5000, 1200, 240)
 RIM = 0.13  # how far the ragged edge is bent back, in widths
 Q = 16000  # position units per width
 # (model, part of its length): the long cliff makes two shapes

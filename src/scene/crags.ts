@@ -334,7 +334,7 @@ export const blocks = (k: Crag, b: { mid: Vec3; e: Vec3; r: number }, from: Vec3
 };
 
 /** Every line of sight of the film: the camera and the face it is framed on. */
-export const sightlines = (t: Terrain, f: Flight): [Vec3, Vec3][] => {
+const sightlines = (t: Terrain, f: Flight): [Vec3, Vec3][] => {
   const film = new Director(f, t);
   const out: [Vec3, Vec3][] = [];
   for (let s = 0; s < film.length; s += 1 / 12) {
@@ -439,15 +439,16 @@ export const placeCrags = (t: Terrain, f: Flight, shapes: Shape[]): Crag[] => {
 const CELL = 64;
 const FLOATS = 16;
 /** Pixels across at which a crag drops to the next level of detail, and vanishes. */
-const STEPS = [300, 90, 7];
-interface Cluster { lo: Vec3; hi: Vec3; list: { at: number; mid: Vec3; size: number; shape: number }[] }
+const STEPS = [560, 170, 12];
+interface Cluster { lo: Vec3; hi: Vec3; list: { at: number; mid: Vec3; r: number; size: number; shape: number }[] }
 
 export class Crags {
-  private prog: Program;
+  /** solid, and handing over between levels */
+  private progs: Program[];
   private tex: Tex;
   private clusters: Cluster[] = [];
   private data: Float32Array;
-  /** one per shape and level of detail: the instances drawn this frame */
+  /** one per shape, level of detail and program: the instances drawn this frame */
   private bins: { mesh: Mesh; buffer: WebGLBuffer; list: Float32Array; n: number }[] = [];
   private half: [number, number][];
   readonly count: number;
@@ -470,18 +471,19 @@ export class Crags {
         c.lo[a] = Math.min(c.lo[a]!, b.mid[a]! - b.r);
         c.hi[a] = Math.max(c.hi[a]!, b.mid[a]! + b.r);
       }
-      c.list.push({ at: i * FLOATS, mid: b.mid, size: k.size, shape: k.shape });
+      c.list.push({ at: i * FLOATS, mid: b.mid, r: b.r, size: k.size, shape: k.shape });
     });
     this.clusters = [...cells.values()];
     for (const s of shapes)
-      for (const lod of s.lods) {
+      for (const lod of s.lods)
+        for (let fading = 0; fading < 2; fading++) {
         const buffer = gl.createBuffer();
         const list = new Float32Array(all.length * FLOATS);
         gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ARRAY_BUFFER, list.byteLength, gl.DYNAMIC_DRAW);
         this.bins.push({ mesh: createMesh(gl, [3], lod.pos, lod.idx, { buffer, layout: [4, 4, 4, 4] }), buffer, list, n: 0 });
       }
-    this.prog = createProgram(gl, "crags", VS, FS);
+    this.progs = [createProgram(gl, "crags", VS, FS(false)), createProgram(gl, "cragsFading", VS, FS(true))];
   }
 
   /** `scale` turns metres at one metre's distance into pixels. */
@@ -493,14 +495,16 @@ export class Crags {
       .map((c) => ({ c, d: Math.hypot((c.lo[0] + c.hi[0]) / 2 - cam[0], (c.lo[1] + c.hi[1]) / 2 - cam[1], (c.lo[2] + c.hi[2]) / 2 - cam[2]) }))
       .sort((a, b) => a.d - b.d); // near first: they hide the rest
     const emit = (shape: number, lod: number, at: number, fade: number) => {
-      const bin = this.bins[shape * 3 + lod]!;
+      const bin = this.bins[(shape * 3 + lod) * 2 + (fade < 1 ? 1 : 0)]!;
       const o = bin.n++ * FLOATS;
       for (let i = 0; i < FLOATS - 1; i++) bin.list[o + i] = this.data[at + i]!;
       bin.list[o + FLOATS - 1] = fade;
     };
     for (const { c } of seen)
       for (const k of c.list) {
-        const px = (k.size * scale) / Math.max(1, Math.hypot(k.mid[0] - cam[0], k.mid[1] - cam[1], k.mid[2] - cam[2]));
+        const [x, y, z] = [k.mid[0] - cam[0], k.mid[1] - cam[1], k.mid[2] - cam[2]];
+        if (!see([x - k.r, y - k.r, z - k.r], [x + k.r, y + k.r, z + k.r])) continue;
+        const px = (k.size * scale) / Math.max(1, Math.hypot(x, y, z));
         // 0 finest .. 3 gone, with a dithered hand-over either side of each step
         let lod = 0;
         while (lod < 3 && px < STEPS[lod]! * 0.87) lod++;
@@ -510,24 +514,27 @@ export class Crags {
       }
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
-    use(gl, this.prog, frame, maps, { uCrag: this.tex });
-    const half = this.prog.uniforms.get("uHalf");
-    const layer = this.prog.uniforms.get("uLayer");
-    this.bins.forEach((b, i) => {
-      if (!b.n) return;
-      const s = Math.floor(i / 3);
-      if (half) gl.uniform2f(half.loc, this.half[s]![0], this.half[s]![1]);
-      if (layer) gl.uniform1f(layer.loc, s);
-      gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.list, 0, b.n * FLOATS);
-      drawMesh(gl, b.mesh, b.n);
+    this.progs.forEach((prog, fading) => {
+      use(gl, prog, frame, maps, { uCrag: this.tex });
+      const half = prog.uniforms.get("uHalf");
+      const layer = prog.uniforms.get("uLayer");
+      for (let i = fading; i < this.bins.length; i += 2) {
+        const b = this.bins[i]!;
+        if (!b.n) continue;
+        const s = Math.floor(i / 6);
+        if (half) gl.uniform2f(half.loc, this.half[s]![0], this.half[s]![1]);
+        if (layer) gl.uniform1f(layer.loc, s);
+        gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.list, 0, b.n * FLOATS);
+        drawMesh(gl, b.mesh, b.n);
+      }
     });
   }
 }
 
 const VS = `layout(location=0) in vec3 aP; layout(location=1) in vec4 iC; layout(location=2) in vec4 iT; layout(location=3) in vec4 iN; layout(location=4) in vec4 iB;
-uniform vec3 uCam; uniform mat4 uVP; uniform vec2 uHalf; uniform sampler2D uPhoto, uPhotoS;
-${DEPTH}${HEIGHT}
+uniform vec3 uCam; uniform mat4 uVP; uniform vec2 uHalf; uniform float uTime; uniform sampler2D uPhoto, uPhotoS, uDetail; uniform highp sampler2DArray uScan;
+${DEPTH}${HEIGHT}${ATMOS}${CLOUDSHADE}
 out vec3 vRel, vWall, vTone, vT, vB, vN; out vec2 vUv; out float vSun, vAo, vOut, vMirror, vFade;
 void main(){
   float m = sign(iT.w), size = iC.w; vec3 t = iT.xyz, n = iN.xyz, b = cross(n, t);
@@ -548,14 +555,24 @@ void main(){
   // the normal the ground round it is lit by: softer than the face itself
   vWall = wn;
   vSun = sun; vAo = ao; vOut = Z; vMirror = m; vFade = iB.w; vT = t; vB = b; vN = n; vUv = aP.xy/uHalf*.5+.5;
+  // the beds of the wall run on through it, with the broad grain and the cloud shade: all change over metres
+  float bed = P.y + .16*P.x - .09*P.z + 14.*(textureLod(uDetail, vec2((P.x+P.z)/520., P.y/430.), 4.).b-.5);
+  float tone = textureLod(uDetail, vec2(bed/47., (P.x-P.z)/1400.), 1.5).b, thin = textureLod(uDetail, vec2(bed/11.+.3, (P.x+P.z)/600.), 1.5).b;
+  vec3 stain = mix(vec3(1.), vec3(1.09,1.0,.88), smoothstep(.54,.74,textureLod(uDetail, vec2((P.x+P.z)/61., bed/29.)+.31, 1.5).b));
+  vec3 Q = vec3(P.x*.79-P.z*.61, P.y+P.x*.13, P.x*.61+P.z*.79), aw = pow(abs(vWall), vec3(4.)); aw /= aw.x+aw.y+aw.z;
+  float g0 = dot(aw, vec3(textureLod(uScan,vec3(vec2(Q.z,-Q.y)/58.,0.),3.).b, textureLod(uScan,vec3(vec2(Q.x,-Q.z)/58.,0.),3.).b, textureLod(uScan,vec3(vec2(Q.x,-Q.y)/58.,0.),3.).b));
+  vTone *= stain*mix(.72,1.28,smoothstep(.3,.7,tone))*mix(.85,1.15,smoothstep(.35,.65,thin))*mix(1., 2.*g0, .75);
+  vSun *= cloudShade(P);
   vRel = P - uCam; gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
 
-const FS = `in vec3 vRel, vWall, vTone, vT, vB, vN; in vec2 vUv; in float vSun, vAo, vOut, vMirror, vFade; out vec4 o;
-uniform vec3 uCam; uniform float uTime, uLayer; uniform sampler2D uRock, uDetail; uniform highp sampler2DArray uCrag, uScan;
-${ATMOS}${NOISE}${CLOUDSHADE}
+const FS = (fading: boolean) => `${fading ? "#define FADING\n" : ""}in vec3 vRel, vWall, vTone, vT, vB, vN; in vec2 vUv; in float vSun, vAo, vOut, vMirror, vFade; out vec4 o;
+uniform vec3 uCam; uniform float uLayer; uniform sampler2D uRock, uDetail; uniform highp sampler2DArray uCrag, uScan;
+${ATMOS}${NOISE}
 void main(){
-  if (vFade < 1.) { float k = ign(gl_FragCoord.xy); if (vFade > 0. ? k >= vFade : k < 1.+vFade) discard; }
+#ifdef FADING
+  float k = ign(gl_FragCoord.xy); if (vFade > 0. ? k >= vFade : k < 1.+vFade) discard;
+#endif
   float dist = length(vRel); vec3 V = -vRel/dist, P = vRel+uCam;
   vec3 face = normalize(cross(dFdx(vRel),dFdy(vRel))); if (dot(face,V) < 0.) face = -face;
   vec4 tex = texture(uCrag, vec3(vUv, uLayer));
@@ -571,29 +588,24 @@ void main(){
   float seam = smoothstep(-.35, .7, vOut);
   // broken sides lean to the wall's light too: a sliver turned from the sun would read as a hole
   N = normalize(mix(vWall, N, (.25+.75*seam)*(.3+.7*front)));
-  // the beds of the wall run on through it
-  float bed = P.y + .16*P.x - .09*P.z + 14.*(textureLod(uDetail, vec2((P.x+P.z)/520., P.y/430.), 4.).b-.5);
-  float tone = textureLod(uDetail, vec2(bed/47., (P.x-P.z)/1400.), 1.5).b, thin = textureLod(uDetail, vec2(bed/11.+.3, (P.x+P.z)/600.), 1.5).b;
-  vec3 stain = mix(vec3(1.), vec3(1.09,1.0,.88), smoothstep(.54,.74,textureLod(uDetail, vec2((P.x+P.z)/61., bed/29.)+.31, 1.5).b));
   float bright = tex.b*2.;
-  // the same grain as the wall round it: the two broad readings the terrain takes
-  vec3 aw = w, Q = vec3(P.x*.79-P.z*.61, P.y+P.x*.13, P.x*.61+P.z*.79);
-  float g0 = dot(aw, vec3(texture(uScan,vec3(Q.z,-Q.y,0.)/vec3(58.,58.,1.)).b, texture(uScan,vec3(Q.x,-Q.z,0.)/vec3(58.,58.,1.)).b, texture(uScan,vec3(Q.x,-Q.y,0.)/vec3(58.,58.,1.)).b));
-  float g1 = dot(aw, vec3(texture(uScan,vec3(P.z,-P.y,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.z,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.y,0.)/vec3(13.,13.,1.)).b));
-  float grain = clamp(mix(1., 2.*g0, .75)*mix(1., 2.*g1, .75), .3, 1.8);
+  // the same grain as the wall round it
+  float g1 = dot(w, vec3(texture(uScan,vec3(P.z,-P.y,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.z,0.)/vec3(13.,13.,1.)).b, texture(uScan,vec3(P.x,-P.y,0.)/vec3(13.,13.,1.)).b));
   vec3 grit = texture(uDetail, P.xz/2.3 + P.y*.31).rgb - .5;
-  vec3 alb = vTone*grain*stain*mix(.72,1.28,smoothstep(.3,.7,tone))*mix(.85,1.15,smoothstep(.35,.65,thin))
+  vec3 alb = vTone*clamp(mix(1., 2.*g1, .75), .4, 1.6)
     *mix(1., clamp(bright,.35,1.6), (.65+.35*seam)*mix(.35,1.,front))*mix(.8,1.2,smoothstep(.2,.85,r.b))*mix(.62,1.,smoothstep(.55,1.,r.a))*(1.+.4*grit.z*exp(-dist/60.));
   // fresh snow on whatever faces up, from the same altitude as on the ground
   float line = smoothstep(1050., 2050., P.y);
   // by the true face first: the leaning normal would put snow under the ledges
   float up_ = mix(face.y, N.y, .25) + .12*step(.4, face.y);
-  float sn = smoothstep(0.,.12,line)*smoothstep(-.07,.07, up_ + .35*grit.z + .2*grit.x + .25*(1.-bright) - mix(.98,.66,line));
+  float sn = smoothstep(0.,.12,line)*smoothstep(-.07,.07, up_ + .35*grit.z + .2*grit.x + .25*(1.-bright) + 1.1*(texture(uDetail, P.xz/11. + P.y*.07).b-.5) - mix(1.1,.78,line));
+  // the rim is bent back into the wall: its slope is not a ledge, and capped it would read as icing
+  vec2 e = vUv*2.-1.; sn *= 1. - .85*smoothstep(.55, .85, sqrt(sqrt(dot(e*e, e*e))));
   alb = mix(alb, vec3(.60,.64,.69)*(1.+.12*grit.y), sn);
   N = normalize(mix(N, face, .3*sn));
   // hollows, undersides and the root of each block see less sky
   float ao = vAo*mix(.6,1.,smoothstep(-.6,1.2,vOut))*mix(1., clamp(bright,.55,1.), .7*(1.-sn));
-  float sun = vSun*cloudShade(P);
+  float sun = vSun;
   float nl = max(0., dot(N,SUN)), up = .5+.5*N.y;
   vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.085*ao*(1.-up*.6);
   // the sunlit wall round a crag lights the faces turned from the sun

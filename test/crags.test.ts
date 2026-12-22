@@ -2,10 +2,11 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { world } from "./world";
-import { blocks, bounds, boxDistance, parseShapes, place, placeCrags, PROUD, sightlines, TUBE } from "../src/scene/crags";
+import { blocks, bounds, boxDistance, parseShapes, place, placeCrags, PROUD, TUBE } from "../src/scene/crags";
 import { simulate } from "../src/physics/flight";
 import { heightAt } from "../src/world/terrain";
-import { addScaled } from "../src/math/vec";
+import { Director, sampleFlight } from "../src/film/director";
+import { add, addScaled, quatRotate } from "../src/math/vec";
 
 const terrain = world();
 const flight = simulate(terrain);
@@ -27,13 +28,19 @@ describe("crags", () => {
       for (const { k, b } of boxed) if (Math.hypot(p[0] - b.mid[0], p[1] - b.mid[1], p[2] - b.mid[2]) < b.r + 20) nearest = Math.min(nearest, boxDistance(k, b, p));
     expect(Math.sqrt(nearest)).toBeGreaterThanOrEqual(TUBE);
   });
+  // its own reading of the film, twice as fine as the one the placement used
   it("never hold a camera or come between it and the pilot", () => {
+    const film = new Director(flight, terrain);
     const bad: number[] = [];
-    sightlines(terrain, flight).forEach(([eye, face], i) => {
-      if (boxed.some(({ k, b }) => boxDistance(k, b, eye) < 1 || blocks(k, b, eye, face))) bad.push(i / 12);
-    });
+    for (let i = 0; i < film.length * 24; i++) {
+      const at = film.at(i / 24 + 1e-3);
+      const cam = at.shot.cam(at.sim, at.x);
+      const h = sampleFlight(flight, at.sim);
+      const face = add(h.p, quatRotate(h.q, [0, 0, 0.6]));
+      if (boxed.some(({ k, b }) => boxDistance(k, b, cam.eye) < 1 || blocks(k, b, cam.eye, face))) bad.push(i / 24);
+    }
     expect(bad).toEqual([]);
-  });
+  }, 30000);
   it("stand little proud of what the pilot collides with", () => {
     let out = 0, seen = 0;
     for (const k of crags) {
