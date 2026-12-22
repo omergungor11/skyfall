@@ -351,6 +351,8 @@ export const carve = (l: Lay) => {
         };
         const a = end(mid + 0.5), b = end(high - 0.5);
         if (a === a && b === b) q = Float64Array.of(u, v, ax, az, mid, a, (b - a) / (high - mid - 1));
+        // on a slope that is no wall the face goes deeper in, and one block stands over the next like a step
+        if (q) q[5]! -= 2.5 * smoothstep(0.15, 0.6, -q[6]!);
       }
     }
     faces.set(id, q);

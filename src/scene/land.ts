@@ -466,14 +466,14 @@ void main(){
   // One or the other, never both on top of each other
   float lies = F.y;
 #ifdef CARVED
-  lies += .15; // beds drawn round a slope that is no wall run like contour lines, and it looks molten: there it is broken slabs
+  lies += .26*smoothstep(.22,.40,lies); // beds drawn round a slope that is no wall run like contour lines, and it looks molten: there it is broken slabs
 #endif
   float hang = smoothstep(.62,.50, lies + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
   vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
   float bed = steep > 0. ? bedAt(P) : 0.;
   if (steep > 0.) {
     float tone = mix(1., clamp(gray/.12, .8, 1.2), .8);
-    rock = limestone(P, bed, F)*tone;
+    rock = limestone(P, bed, vec3(F.x,lies,F.z))*tone;
 #ifdef CARVED
     rock *= mix(.34, 1.12, vLight.y); // dirt and damp gather in corners
 #endif
