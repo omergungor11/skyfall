@@ -8,7 +8,8 @@ import { ATMOS, DEPTH, HEIGHT } from "../gfx/glsl";
 import { CLOUDSHADE } from "./land";
 import { Chalets } from "./chalets";
 import { inStream } from "./water";
-import { boulder } from "./stones";
+import { boulder, SOLID } from "./stones";
+import type { Stone } from "./stones";
 import { keepOut } from "./keepout";
 import { couloir, EDGE_X, heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
@@ -402,7 +403,9 @@ export class Scree {
   private tiles = new Map<number, Tile>();
   private batches: Batch[];
   private clear: (x: number, y: number, z: number) => boolean;
-  constructor(private gl: GL, private terrain: Terrain, private flight: Flight) {
+  /** the boulders' own shadows are cast here: where each meets the ground, its size and draws */
+  private cast: { list: Float32Array; x: Float32Array; prog: Program; mesh: Mesh; buffer: WebGLBuffer; n: number };
+  constructor(private gl: GL, private terrain: Terrain, private flight: Flight, stones: readonly Stone[]) {
     this.clear = keepOut(terrain, flight);
     const program = (name: string, vs: string, fs: string) => createProgram(gl, name, vs, fs);
     const disc = discShape();
@@ -421,6 +424,15 @@ export class Scree {
     const stoneShade = program("screeShade", SHADE_VS(SPEC.stone.range, 1.3, 0.75), SHADE_FS);
     const shrub = program("shrubs", SHRUB_VS, SHRUB_FS);
     const shrubShade = program("shrubShade", SHADE_VS(SPEC.shrub.range, 0.55, 0.4), SHADE_FS);
+    const big = stones.filter((q) => q.size >= SOLID);
+    const x = new Float32Array(big.length * FLOATS);
+    big.forEach((q, i) => x.set([q.x, q.y + q.size * q.sunk, q.z, q.size, q.turn, q.tip], i * FLOATS));
+    {
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, x.byteLength, gl.DYNAMIC_DRAW);
+      this.cast = { x, list: new Float32Array(x.length), buffer, n: 0, prog: program("boulderShade", SHADE_VS(260, 1.25, 1.1), SHADE_FS), mesh: createMesh(gl, [4], disc, undefined, { buffer, layout: [4, 2] }) };
+    }
     this.batches = [
       batch("pebble", stoneShape(5, 1), program("pebbles", STONE_VS(SPEC.pebble.range), STONE_FS), 12000),
       batch("stone", stoneShape(23, 2), stoneNear, 5000, 0, 40, stoneShade),
@@ -487,6 +499,12 @@ export class Scree {
       gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.list, 0, b.n * FLOATS);
     }
+    const c = this.cast;
+    c.n = 0;
+    for (let o = 0; o < c.x.length; o += FLOATS)
+      if (Math.abs(c.x[o]! - cam[0]) < 260 && Math.abs(c.x[o + 2]! - cam[2]) < 260) c.list.set(c.x.subarray(o, o + FLOATS), c.n++ * FLOATS);
+    gl.bindBuffer(gl.ARRAY_BUFFER, c.buffer);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, c.list, 0, c.n * FLOATS);
     gl.disable(gl.CULL_FACE);
     // shadows first, on the bare ground: darkened, not painted over, and only where the sun reached
     gl.enable(gl.BLEND);
@@ -498,6 +516,10 @@ export class Scree {
       if (!b.n || !b.shade) continue;
       use(gl, b.shade.prog, frame, maps);
       drawMesh(gl, b.shade.mesh, b.n);
+    }
+    if (c.n) {
+      use(gl, c.prog, frame, maps);
+      drawMesh(gl, c.mesh, c.n);
     }
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthMask(true);

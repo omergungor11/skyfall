@@ -273,9 +273,10 @@ export class Rocks {
   /** the small stuff that only counts close by */
   private scree: Scree;
   constructor(private gl: GL, t: Terrain, f: Flight) {
-    this.scree = new Scree(gl, t, f);
+
     const shapes = SHAPES.map((s) => ({ near: boulder(s, 3), far: boulder(s, 1) }));
     this.stones = placeStones(t, f);
+    this.scree = new Scree(gl, t, f, this.stones);
     const cells = new Map<string, number[]>();
     for (const q of this.stones) {
       const key = `${Math.floor(q.x / RC)},${Math.floor(q.z / RC)},${q.shape}`;
@@ -315,8 +316,8 @@ void main(){
   vec3 alb = vTint*vec3(.202,.197,.184)*mix(.6,1.35,smoothstep(.2,.85,r.b))*mix(.55,1.,smoothstep(.55,1.,r.a))*(1.+.5*fine.z*exp(-dist/60.));
   // snow: a cap on whatever faces up, and a drift banked against the foot, shaded like the ground it joins
   float line = smoothstep(1100.,1900.,P.y);
-  float cap = smoothstep(.66,.84, n.y+.30*(.5-r.b)+.6*fine.z+.14*vH);
-  float bank = smoothstep(.20,-.04, vUp/vSize - .5*fine.z - .25*fine.x);
+  float cap = smoothstep(.80,.96, n.y+.45*(.5-r.b)+.8*fine.z+.10*vH);
+  float bank = smoothstep(.13,-.06, vUp/vSize - .5*fine.z - .25*fine.x);
   float sn = line*max(cap, bank); alb = mix(alb, vec3(.60,.64,.69)*(1.+.12*fine.y), sn);
   vec3 g = normalize(vGround); n = normalize(mix(n, g, max(.8*bank*line, .35*sn)));
   float ao = vAo*mix(mix(.45,1.,smoothstep(-.02,.45,vUp/vSize)), 1., bank*line); float sun = vSun*cloudShade(P)*mix(smoothstep(-.6,-.05,vH), 1., sn);

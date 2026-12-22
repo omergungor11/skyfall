@@ -8,7 +8,13 @@ import { add, addScaled, len, quatRotate, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 /** Places near the film's flight, its cameras and its lines of sight, where nothing new may stand. */
+const made = new WeakMap<Flight, (x: number, y: number, z: number) => boolean>();
 export const keepOut = (t: Terrain, f: Flight) => {
+  let known = made.get(f);
+  if (!known) made.set(f, (known = read(t, f)));
+  return known;
+};
+const read = (t: Terrain, f: Flight) => {
   const cells = new Map<number, [number, number, number, number][]>(); // x, y, z, radius
   const key = (x: number, z: number) => (Math.floor(x / 8) + 4096) * 8192 + Math.floor(z / 8) + 4096;
   const put = (p: Vec3, r: number) => {
