@@ -277,6 +277,7 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
 
   draw(frame: Record<string, UniformValue>, cam: Vec3, see: Frustum) {
     const gl = this.gl;
+    this.cliffs?.draw(frame, this.maps, cam, see); // first: they stand in front of much of the rest
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
     use(gl, this.terrain, frame, this.maps);
@@ -300,7 +301,6 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
         }
     }
     gl.disable(gl.CULL_FACE);
-    this.cliffs?.draw(frame, this.maps, cam, see);
   }
 }
 
@@ -350,8 +350,10 @@ void main(){
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
 
-const TERRAIN_FS = `in vec3 vRel; in float vHole; uniform sampler2D uCarved;
-#ifdef CARVED
+const TERRAIN_FS = `in vec3 vRel; uniform sampler2D uCarved;
+#ifndef CARVED
+in float vHole;
+#else
 in vec3 vCarved; in vec2 vLight;
 vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7)); }
 #endif
@@ -385,9 +387,9 @@ float thrown(vec2 q, vec2 toSun, float h, float size, float lod){
 }
 void main(){
   gX = dFdx(vRel); gY = dFdy(vRel);
-  if (vHole < ${(GRID / 4 - 2).toFixed(1)}) discard;
   vec3 P = vRel + uCam;
-#ifndef CARVED
+#ifndef CARVED // the carved walls never discard: that lets the GPU skip what they hide
+  if (vHole < ${(GRID / 4 - 2).toFixed(1)}) discard;
   if (inStrip(P.xz) > 0. && texture(uCarved, (P.xz-ST.xy)/ST.zw, -9.).r > .5) discard; // a carved wall stands here instead
 #endif
   float dist = length(vRel); vec3 V = -vRel/dist;

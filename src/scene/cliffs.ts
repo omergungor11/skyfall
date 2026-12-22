@@ -6,7 +6,7 @@ import type { Chunk, Lay } from "../world/cliff";
 import type { Vec3 } from "../math/vec";
 
 /** Metres over which the fine surface settles onto the coarse one. */
-const [NEAR, FAR] = [110, 160];
+const [NEAR, FAR] = [60, 95];
 
 /** Carve every wall near the flight, off the main thread. */
 export const carveCliffs = (lay: Lay): Promise<Chunk[]> => {
@@ -79,13 +79,13 @@ export class Cliffs {
 
 const VS = `layout(location=0) in vec4 aP; layout(location=1) in vec4 aQ; layout(location=2) in vec4 aN;
 uniform vec3 uAt; uniform mat4 uVP; ${DEPTH}
-out vec3 vRel, vCarved; out vec2 vLight; out float vHole;
+out vec3 vRel, vCarved; out vec2 vLight;
 vec3 oct(vec2 e){ vec3 n = vec3(e.x, 1.-abs(e.x)-abs(e.y), e.y); float t = max(-n.y, 0.); n.xz -= t*vec2(n.x < 0. ? -1. : 1., n.z < 0. ? -1. : 1.); return normalize(n); }
 vec2 two(float w){ int v = int(w) & 65535; return vec2(v & 255, v >> 8)/255.; }
 void main(){
   vec3 p = aP.xyz/${UNIT}. + uAt, q = aQ.xyz/${UNIT}. + uAt;
   // far off, every vertex has slid onto the coarse surface before that is drawn instead
   float k = smoothstep(${NEAR}., ${FAR}., length(p));
-  vRel = mix(p, q, k); vCarved = mix(oct(aN.xy), oct(aN.zw), k); vLight = mix(two(aP.w), two(aQ.w), k); vHole = 1e3;
+  vRel = mix(p, q, k); vCarved = mix(oct(aN.xy), oct(aN.zw), k); vLight = mix(two(aP.w), two(aQ.w), k);
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
