@@ -53,8 +53,8 @@ const grp = new Float64Array(BONES);
 const groups = (x: number, y: number, z: number) => {
   grp.fill(9);
   let d = ell(x, y, z, [0, 0.008, 0.33], [0.166, 0.112, 0.19]);
-  d = smin(d, cone(x, y, z, [-0.14, 0.016, 0.45], [0.14, 0.016, 0.45], 0.064, 0.064), 0.07);
-  d = smin(d, cone(abs(x), y, z, [0.02, 0.03, 0.565], [0.165, 0.02, 0.478], 0.05, 0.042), 0.05);
+  d = smin(d, cone(x, y, z, [-0.13, 0.016, 0.445], [0.13, 0.016, 0.445], 0.06, 0.06), 0.07);
+  d = smin(d, cone(abs(x), y, z, [0.02, 0.028, 0.572], [0.17, 0.018, 0.472], 0.052, 0.04), 0.05);
   d = smin(d, ell(abs(x), y, z, [0.08, -0.065, 0.385], [0.085, 0.055, 0.075]), 0.05);
   grp[Bone.Chest] = d;
   d = ell(x, y, z, [0, 0.0, 0.13], [0.138, 0.1, 0.17]);
@@ -65,11 +65,11 @@ const groups = (x: number, y: number, z: number) => {
   for (let i = 0; i < 2; i++) {
     const q = L[i]!;
     if ((x < 0) !== (i === 0) && abs(x) > 0.05) continue;
-    d = cone(x, y, z, q.s, q.e, 0.06, 0.046);
-    d = smin(d, ell(x, y, z, q.s, [0.064, 0.064, 0.068]), 0.03);
-    grp[Bone.ArmL + i] = smin(d, ell(x, y, z, q.bi, [0.053, 0.053, 0.08]), 0.04);
-    d = cone(x, y, z, q.e, q.w, 0.047, 0.035);
-    grp[Bone.ForeL + i] = smin(d, ell(x, y, z, q.fo, [0.054, 0.05, 0.08]), 0.04);
+    d = cone(x, y, z, q.s, q.e, 0.047, 0.038);
+    d = smin(d, ell(x, y, z, q.s, [0.049, 0.054, 0.053]), 0.03);
+    grp[Bone.ArmL + i] = smin(d, ell(x, y, z, q.bi, [0.043, 0.046, 0.085]), 0.04);
+    d = cone(x, y, z, q.e, q.w, 0.039, 0.033);
+    grp[Bone.ForeL + i] = smin(d, ell(x, y, z, q.fo, [0.043, 0.043, 0.08]), 0.04);
     d = cone(x, y, z, q.h, q.k, 0.088, 0.06);
     grp[Bone.ThighL + i] = smin(d, ell(x, y, z, q.quad, [0.09, 0.088, 0.17]), 0.05);
     d = cone(x, y, z, q.k, q.n, 0.059, 0.044);
