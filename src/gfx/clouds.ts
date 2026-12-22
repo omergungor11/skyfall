@@ -10,11 +10,11 @@ return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
  */
 export const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail, uSunH; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime;
 ${DEPTH}${ATMOS}${HEIGHT}${NOISE}${CLOUDCOVER}${REL}
-const float Y0 = 1650., Y1 = 2450.;
+const float Y0 = 1650., Y1 = 2500.;
 const float SIGMA = .042; // extinction per metre of the densest cloud
 const vec3 PUFF = vec3(-1560., 1930., -52.); // one small cloud sits right on the line
 // 0..1. 'fine' adds the small turrets and wisps; the light march does without them
-float dens(vec3 p, bool fine){
+float dens(vec3 p, bool fine, float far){
   vec3 q = p + vec3(-6.,0.,3.)*uTime;
   float d = 0., a = 0.;
   if (p.y > Y0 && p.y < Y1) {
@@ -42,9 +42,9 @@ float dens(vec3 p, bool fine){
   if (d <= -.04) return 0.;
   if (fine) {
     // cauliflower above, torn wisps along the base
-    float h = texture(uVol, q/330.+.23).g, f = texture(uVol, q/97.+.61).g;
-    float x = h*.68 + f*.32;
-    d -= mix(x, 1.-x, smoothstep(.06,.24,a))*.34*(1.-clamp(d*2.6,0.,1.));
+    float h = texture(uVol, q/560.+.23).g, f = texture(uVol, q/130.+.61).g;
+    float x = mix(h*.68 + f*.32, h*.9+.05, far); // the smallest turrets would only be grain from a distance
+    d -= mix(x, 1.-x, smoothstep(.06,.24,a))*.30*(1.-clamp(d*2.6,0.,1.));
   }
   return clamp(d*5.5,0.,1.);
 }
@@ -71,22 +71,22 @@ void main(){
   float prev = 0.;
   for (int i=0;i<72;i++){
     if (t > t1 || T < .015) break;
-    float dt = clamp(t*.022 + 9., 16., 340.);
+    float dt = clamp(t*.019 + 10., 16., 320.);
     float at = t + j*dt;
-    vec3 p = uCam + d*at; float k = at < t1 ? dens(p,true) : 0.;
+    vec3 p = uCam + d*at; float k = at < t1 ? dens(p,true,smoothstep(900.,3800.,at)) : 0.;
     if (k <= 0.) { was = false; prev = t; t += dt*1.7; continue; }
     // entering: go back over the long step just taken, so the edge is not missed
     if (!was && t > t0 && t - prev > dt*1.2) { t = prev + dt; prev = t; was = true; continue; }
     was = true;
-    float l = 0.; float ls = 22.; vec3 s = p; for(int m=0;m<5;m++){ s += SUN*ls; l += dens(s, m<2)*ls; ls *= 1.9; }
+    float l = 0.; float ls = 22.; vec3 s = p; for(int m=0;m<5;m++){ s += SUN*ls; l += dens(s, m<2, 1.)*ls; ls *= 1.9; }
     float tau = l*SIGMA;
-    float over = dens(p+vec3(0.,90.,0.),false); // cloud overhead shuts the sky out
-    float sun = exp(-tau)*ph.x + exp(-tau*.28)*ph.y*.62 + exp(-tau*.08)*ph.z*.22;
+    float over = dens(p+vec3(0.,90.,0.),false,1.); // cloud overhead shuts the sky out
+    float sun = exp(-tau)*ph.x + exp(-tau*.30)*ph.y*.45 + exp(-tau*.09)*ph.z*.13;
     // thin edges seen with the sun behind the camera are darker than the heart behind them
     float powder = mix(1., .45+.55*smoothstep(0.,.55,k), smoothstep(.5,-.4,c));
     float up = clamp((p.y-1700.)/450.,0.,1.);
     vec3 amb = mix(vec3(.36,.47,.66), vec3(.74,.86,1.08), up)*mix(1.,.55,over) + SUNLIGHT*.012*(1.-up); // the snowfields light the base a little
-    vec3 S = SUNLIGHT*.20*sun*powder + amb*.78;
+    vec3 S = SUNLIGHT*.235*sun*powder + amb*.74;
     float e = exp(-k*SIGMA*dt);
     C += T*(1.-e)*S; tm += T*(1.-e)*at; tw += T*(1.-e); T *= e;
     t += dt;
