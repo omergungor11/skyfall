@@ -1,7 +1,7 @@
 import { SIZE, STRIP } from "./terrain";
 import type { Terrain } from "./terrain";
 import { SUN } from "../gfx/glsl";
-import { noise2 } from "../math/noise";
+import { noise2, rng } from "../math/noise";
 import { smoothstep } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
@@ -185,9 +185,46 @@ const blocks = (x: number, z: number, bed: number, size: number, soft: number, t
   return sum / all + 0.45 * joint;
 };
 
-/** The slow bend of the beds; the same the ground shader draws, up to its noise. */
-const bedOf = (x: number, y: number, z: number) => y + 0.16 * x - 0.09 * z + 5 * noise2((x + z) / 87 + 3.7, y / 72 - 1.2);
-const BED = 6.4;
+/** The beds the ground shader draws (bedAt and wallTexture in scene/land.ts), so that carved ledges and drawn ones are the same:
+ *  their bend is its noise texture four levels down, their edges are its uneven 26 to 128 m. */
+const BEND = ((): Float32Array => {
+  const [n, m, rand] = [32, 8, rng(9)];
+  const out = new Float32Array(n * n);
+  for (let o = 0, per = 6, amp = 1; o < 3; o++, per *= 2, amp *= 0.55) {
+    const g = Array.from({ length: per * per }, () => rand() * 2 - 1);
+    const G = (p: number, q: number) => g[(q % per) * per + (p % per)]!;
+    for (let y = 0; y < n * m; y++)
+      for (let x = 0; x < n * m; x++) {
+        const [u, v] = [(x / n / m) * per, (y / n / m) * per];
+        const [i, j] = [u | 0, v | 0];
+        const [a, b] = [smoothstep(0, 1, u - i), smoothstep(0, 1, v - j)];
+        out[((y / m) | 0) * n + ((x / m) | 0)]! += (amp * ((G(i, j) * (1 - a) + G(i + 1, j) * a) * (1 - b) + (G(i, j + 1) * (1 - a) + G(i + 1, j + 1) * a) * b)) / (m * m);
+      }
+  }
+  return out.map((f) => (8 * f * 95) / 255);
+})();
+const bedOf = (x: number, y: number, z: number) => {
+  const u = ((x + z) / 620) * 32 - 0.5;
+  const v = (y / 530) * 32 - 0.5;
+  const i = Math.floor(u);
+  const j = Math.floor(v);
+  const a = u - i;
+  const b = v - j;
+  const at = (p: number, q: number) => BEND[(q & 31) * 32 + (p & 31)]!;
+  return y + 0.08 * x - 0.05 * z + (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+};
+const NB = 26;
+const EDGE = Float64Array.from({ length: NB }, (_, i) => {
+  const q = [(i * 0.1031) % 1, (3.7 * 0.1031) % 1, (i * 0.1031) % 1] as const;
+  const d = q[0] * (q[1] + 33.33) + q[1] * (q[2] + 33.33) + q[2] * (q[0] + 33.33);
+  return ((i + 0.8 * ((((q[0] + q[1] + 2 * d) * (q[2] + d)) % 1) - 0.5)) * 128) / NB;
+});
+/** Lower edge of a bed, or of a thick one made of `of` beds. */
+const edgeOf = (k: number, of: number) => {
+  k *= of;
+  const t = Math.floor(k / NB);
+  return EDGE[k - t * NB]! + t * 128;
+};
 
 const [LEAST, DEEPEST] = [0.5, 4.8];
 /** Metres the rock is set back at a point of a wall. */
@@ -195,15 +232,20 @@ export const setback = (x: number, y: number, z: number, column = -1): number =>
   const b = bedOf(x, y, z);
   // broken walls and quiet ones
   const wild = 0.55 + 0.6 * smoothstep(-0.35, 0.45, noise2((x + z) / 46 + 9.1, y / 38 + 2.2));
-  const big = step(b, x, z, 11, BED * 1.5, 0.6, 1, 0.5, 1.5, column);
-  const small = step(b, x, z, 4.4, BED / 2, 0.5, 2, 0.4, 0.9, column);
+  const big = step(b, x, z, 11, 2, 0.6, 1, 0.5, 1.5, column);
+  const small = step(b, x, z, 4.4, 1, 0.5, 2, 0.4, 0.9, column);
   return Math.min(DEEPEST, LEAST + wild * (3.4 * smoothstep(0.05, 0.95, big) + 1.1 * Math.max(0, small)));
 };
-/** One size of block over beds of one thickness; `edge` is half the height of the step from bed to bed. */
-const step = (b: number, x: number, z: number, size: number, thick: number, soft: number, seed: number, edge: number, turn: number, column: number) => {
-  const t = b / thick + seed * 0.37;
-  const k = Math.floor(t);
-  const f = (t - k) * thick;
+/** One size of block over beds, each made of `of` drawn ones; `edge` is half the height of the step from bed to bed. */
+const step = (b: number, x: number, z: number, size: number, of: number, soft: number, seed: number, edge: number, turn: number, column: number) => {
+  let k = Math.floor((b * NB) / 128 / of);
+  if (b < edgeOf(k, of)) k--;
+  else if (b >= edgeOf(k + 1, of)) k++;
+  const lo = edgeOf(k, of);
+  const thick = edgeOf(k + 1, of) - lo;
+  const f = b - lo;
+  const t = f / thick;
+  edge = Math.min(edge, thick * 0.3);
   const bed = run(k, seed);
   let v = recall(x, z, bed, size, soft, seed, turn, column);
   if (f < edge || f > thick - edge) {
@@ -211,7 +253,7 @@ const step = (b: number, x: number, z: number, size: number, thick: number, soft
     if (other !== bed) v += (recall(x, z, other, size, soft, seed, turn, column) - v) * 0.5 * (1 - Math.min(f, thick - f) / edge);
   }
   // each bed leans its own way, out over the one below or back as a slab; its foot is softer and has weathered in under the rest
-  return v + (((hash(bed, seed, 9) & 255) / 255 - 0.35) * 0.7) * (0.5 - (t - k)) + 0.3 * smoothstep(0.26, 0.06, t - k);
+  return v + ((hash(bed, seed, 9) & 255) / 255 - 0.35) * 0.7 * (0.5 - t) + 0.3 * smoothstep(0.26, 0.06, t);
 };
 /** Seen from above a block is the same all the way up its bed, so a column asks once: two beds of each size are kept. */
 const kept = { bed: new Int32Array(53 * 53 * 4), v: new Float64Array(53 * 53 * 4) };
