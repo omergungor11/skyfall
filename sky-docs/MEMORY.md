@@ -28,3 +28,12 @@
 - Dik duvarda çizilen mesh ile `heightAt` metrelerce ayrışır: duvara oturan her şeyi çizilen mesh'e göre yerleştir.
 - Kaya parçaları (`crags.ts`) duvarın rengini `LIMESTONE`'dan alır; duvarı değiştirirken oradan değiştir. Arazi ya da uçuş değişince yerleri de değişir, `test/crags.test.ts` korur.
 - Arazi shader'ında çok `textureGrad` pahalıdır; duvar gürültüsünü `textureLod` ile oku.
+- Canlı modda 960x540 ve altında güneşli zemin 8 karelik periyotla titrer (v0.6'da da var). Kareleri 1280x720 ve üstünde al.
+- Kamera pilotla aynı hizada ya da altındaysa kanatlar kenardan görünür; hep biraz üstte tut.
+- Ses kulaksız ölçülebilir: `scripts/hear.ts` gerçek `Sound` sınıfını OfflineAudioContext'te çalıştırır.
+- Tulum kırışığı `cloth.ts`'te bir kez yazılır, vertex ve fragment shader oradan okur; başka yerde değiştirme. Hız geçişi görünen geçişle aynı köşeleri üretmeli.
+- `nets()` ile üretilen şekil örnekleme kutusunun kenarından en az iki hücre içeride kalmalı, yoksa mesh açık kalır.
+- Tek satıra yazılmış GLSL'de `//` satırın gerisini yutar, `/* */` kullan.
+- Instance'lı toz parçacığında her püskürmeye ayrı rastgele kayma ver, yoksa iz boyunca paralel şeritler çıkar.
+- Ekran gölgesi yatık açıda ve kask kamerasında pilotun kendi kanadında yanlış gölge üretir.
+- `skyfall.fly` ile tuş dizisi tekrarlarken yarım örnek kaydır, yoksa node ile tarayıcı uçuşu ayrışır.

@@ -5,7 +5,8 @@ A wingsuit flight that runs in your browser: fly it yourself, or watch the two-m
 The mountain is real: measured heights and aerial photographs of the Swiss Alps, relit for the time of day in the film. Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the pilot, trees, clouds, snow and sound are generated in code. There are no runtime dependencies.
 
 ![The jump](docs/edge.jpg)
-![Down the couloir](docs/couloir.jpg)
+![A dive, arms swept back](docs/dive.jpg)
+![Close to the rock](docs/close.jpg)
 ![Past the second cliff](docs/cliff.jpg)
 ![Under the parachute](docs/valley.jpg)
 
@@ -35,7 +36,7 @@ Open the printed address in a desktop browser with WebGL2 and choose **Fly it yo
 | M | sound | sound |
 | Esc | menu | menu |
 
-Arrow keys work too. The camera you pick on the title screen is remembered. Some advice: keep your hands still for the first few seconds, while the suit fills. Open the parachute with at least 200 m under you, and hold S from about seven metres up to land softly.
+Arrow keys work too. The camera you pick on the title screen is remembered. Some advice: keep your hands still for the first few seconds, while the suit fills. Open the parachute with at least 200 m under you, and hold S from about seven metres up to land softly. A dive gets much faster than a glide, so start pulling out early.
 
 ## The flight
 
@@ -44,12 +45,13 @@ Arrow keys work too. The camera you pick on the title screen is remembered. Some
 - **Lift and drag** come from a wingsuit polar, as functions of angle of attack. Best glide is about 2.5:1 at 156 km/h.
 - **Air density** follows the ISA standard atmosphere, so the suit flies faster up high.
 - **The suit has to inflate.** For the first seconds the pilot simply falls, until dynamic pressure fills the cells.
+- **A dive** sweeps the arms back and closes the legs: less area, less drag. In our test, nine seconds of W reached 307 km/h. Pulling out loads the suit to about 3 g and turns speed back into height.
 - **Body pitch** has inertia and is only as controllable as the airflow allows.
 - **The parachute** opens over about four seconds, then flies as a ram-air wing with brakes and a landing flare.
 
 In the film a small autopilot plays the pilot. It chooses angle of attack and bank to follow the terrain; it never sets position or speed directly. When you fly, your keys give the same two commands to the same simulation, and they answer weakly until the suit has speed. A short tap banks gently, holding the key banks all the way, and a hard turn loads the suit to about 1.5 g and costs speed.
 
-What is simplified: the pilot is a point mass with pitch and bank states, not a full six-degree-of-freedom body. Coefficients are tuned to believable published figures, not to wind tunnel data. The canopy's collapse on the ground is animated.
+What is simplified: the pilot is a point mass with pitch and bank states, not a full six-degree-of-freedom body. Coefficients are tuned to believable published figures, not to wind tunnel data. The height won back after a dive has no good published figure behind it and may be generous. The canopy's collapse on the ground is animated.
 
 ## The engine
 
@@ -65,9 +67,12 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 - meadows with mown fields, seed heads and flowers
 - closed-form atmospheric scattering shared by sky and haze
 - the pilot is modelled as a volume: distance functions for body, harness, gloves, boots and helmet are turned into one 190,000-triangle mesh at load, then skinned on the GPU
+- folds follow the pose at elbow, shoulder, waist and knee, computed the same way for shape and for shading
 - wings are evaluated in the vertex shader from the joints: pressurised cells, seams, air inlets, flutter
 - cloth with fibre sheen and light passing through it, clear-coated helmet, reflective visor
 - broad rock relief pushed into the terrain along its normal, plus split boulders with snow caps on the flown line
+- one measure of how close the rock is, now and a moment ahead, drives the player's camera, the snow and dust lifted off the ground, and the sound of the wall
+- the player's cameras have weight: they fall behind when a dive starts, and are pressed down when it ends. They are worked out from the recorded flight, never from the frame before
 - a parachute shaped in the vertex shader: 22 cells with open mouths, ribs and seams, cascaded lines, a slider that rides down them, risers and a pilot chute, 68,000 triangles
 - sun shadows marched through the depth buffer, so every tree, boulder and ledge on screen casts one; they remove only the direct sunlight from a pixel
 - horizon-based ambient occlusion, tree and cloud shadows, and shafts of light marched through the valley haze
@@ -86,7 +91,7 @@ pnpm test        # physics limits, a simple bot flying with four keys, and every
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
 ## Rebuilding the terrain
 
@@ -102,6 +107,13 @@ uv run scripts/world/crags.py <cache folder>
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
 ## Versions
+
+**v0.7** (22 December 2026)
+- new pilot: slimmer build, cloth that folds with the pose, wings joined to the body with stitched cells, new helmet, harness, container, boots and gloves
+- diving: arms sweep back, real speed, a heavy pull-out that wins height back, cameras and sound that follow
+- flying close: the camera comes in, snow and dust lift off the ground, wind comes back off the wall, outcrops whoosh past
+- the chase camera keeps out of rock
+- fixed: parachute risers ran through the helmet, a false shadow across the ground in the helmet view
 
 **v0.6** (22 December 2026)
 - temporal anti-aliasing with upscaling: in our test on an Apple M5, film and flight now hold 60 fps at 2160x1215, where v0.5 fell back to a smaller picture
@@ -151,12 +163,13 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 **Known rough edges**
 - measured on one computer only, an Apple M5; there are no quality settings yet, and phones are not supported
 - the tops of cliffs and the lip at the exit still look angular
-- while you fly, the camera can pass through a piece of rock, and only the ground itself stops you
+- scanned rocks on the walls do not stop you yet: only the ground does, and you can fly through them
+- the closeness effects fade out above about eight metres
 
 **Next**
 - quality levels and faster loading, for weaker computers
 - trees that hold up from close by
-- softer, less angular cliff edges
+- softer, less angular cliff edges, and rocks that stop you
 - water that looks deep from close by
 - houses, fences and water that you can touch
 

@@ -17,5 +17,5 @@
 | 13 | v0.6 grafik: ölçüm ve küçük hatalar, TAA ve büyütme, uçurumlar (`sky-docs/GRAFIK.html` paket 0-2) | DONE |
 | 14 | v0.9: kalite seviyeleri ve yükleme (paket 3); orman (paket 4) v1 sonrası | BACKLOG |
 | 15 | Işık (paket 5) ve paraşüt kumaşı, v1 sonrası | BACKLOG |
-| 16 | v0.7: pilot, dalış hissi, yakın uçuş hissi (`sky-plans/v1.md`) | IN PROGRESS |
+| 16 | v0.7: pilot, dalış hissi, yakın uçuş hissi (`sky-plans/v1.md`) | DONE |
 | 17 | v0.8: arazi, görünen kayaya çarpma (8 ile birlikte) | BACKLOG |

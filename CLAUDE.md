@@ -10,6 +10,7 @@ Tarayıcıda çalışan, gerçek aerodinamikle hesaplanan sinematik wingsuit uç
 ```
 src/world     arazi üretimi (worker'da)      src/physics  uçuş simülasyonu
 src/gfx       WebGL2 motoru, post            src/scene    arazi, pilot, ağaç, duman, bulut çizimi
+src/play      oyuncu, dalış ve yakınlık hissi
 src/film      planlar ve kameralar           src/audio    sentezlenen ses
 scripts       map, fly, shots, play, render  out/         üretilmiş çıktı (git dışında)
 ```

@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+## D-010: Oyuncu kameraları ağırlıklı, etkiler kayıttan hesaplanır (2026-12-22)
+**Karar**: Dalış (`play/dive.ts`) ve yakınlık (`play/near.ts`) kamerayı, sesi ve tozu kaydedilmiş uçuştan türetir; kareler arasında state tutmaz. Sıra: temel kamera, dalış, yakınlık, en son kayadan kaçınma. Dalış fiziği (toplanan vücut, daha az alan ve sürükleme) yalnız `input` varken geçerli.
+**Gerekçe**: Hareket bulanıklığı bir önceki anı da sorar; gizli state kare hızına bağlı sıçrama yapardı. Film uçuşu `test/pin.test.ts` ile bit bit sabit.
+**Etki**: Dalıştan sonra kazanılan yükseklik için sağlam kaynak yok (`aero.ts`: `wideArea`, `wideGain`). Film yeni pozu ve sesi alır, kameraları aynı kalır.
+
 ## D-009: Canlı görüntü TAA kullanır, film saf kalır (2026-12-22)
 **Karar**: Oyunda ve canlı oynayan filmde kareler zaman içinde birikir (sahne eksende %75, çıktı tam). `seek`, `shots`, `pure` ve `render` geçmiş kullanmaz; video her kareyi 8 kaydırılmış çizimin ortalamasıyla alır.
 **Gerekçe**: v0.5 tam çözünürlükte 60 kareyi tutturamayıp görüntüyü küçültüyordu. Aynı hızda ölçülünce TAA'nın hareketli karedeki hatası sahneye göre %33-62 daha az. Tam çözünürlüklü 4x MSAA hızlı sahnede hâlâ biraz daha iyi, ama o hıza yetişmiyor.
