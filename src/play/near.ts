@@ -46,6 +46,8 @@ const REACH = [1.6, 3.4, 6, 10, 17, 30];
 const DIRS = 10;
 /** Metres kept between the chase camera and any surface. */
 export const ROOM = 0.45;
+/** Metres from the pilot the chase camera comes to, hard on the ground. */
+const CLOSE = 3.6;
 
 /** How strongly the surface streams by: v / d is the rate the ground turns past the eye. */
 export const gripOf = (dist: number, speed: number) =>
@@ -245,6 +247,11 @@ export class Near {
     return out;
   }
 
+  /** For the renderer: how close, and what has been stirred up. */
+  scene(f: Flight, t: number, seconds: number) {
+    return { grip: this.at(f, t).grip, touches: this.touches(f, t, seconds) };
+  }
+
   /** What closeness does to a camera that was set without knowing about it. Other effects may have moved it before. */
   camera(view: "Helmet" | "Chase" | "Free", cam: Camera, f: Flight, t: number): Camera {
     if (view === "Free") return cam;
@@ -252,25 +259,28 @@ export class Near {
     const fwd = sub(cam.target, cam.eye);
     const reach = len(fwd);
     // a fine tremor, not a sway: fast, and small enough to blur rather than to steer
-    const tremble = (0.0035 * c.grip + 0.0075 * c.grip * c.grip) * reach;
+    const s = sampleFlight(f, t);
+    // a fast dive already shakes and widens the picture: near the ground it gets the rest, not the sum
+    const tremble = (0.0035 * c.grip + 0.0075 * c.grip * c.grip) * reach * mix(1, 0.5, smoothstep(58, 85, len(s.v)));
+    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov));
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch
       const look = add(addScaled(addScaled(fwd, c.lean, 0.2 * reach), shake, tremble), scale(c.kick, 0.5 * reach));
       const eye = addScaled(cam.eye, c.kick, 0.35);
-      return { ...cam, eye, target: add(eye, look), fov: cam.fov + 7 * c.hold - 3 * c.relief };
+      return { ...cam, eye, target: add(eye, look), fov: wider(7, 98, 112) };
     }
-    const s = sampleFlight(f, t);
     let eye = cam.eye;
     let target = cam.target;
     // nearer to the pilot and down to half their height, where the surface streams past the lens;
     // and back out past where it was once the ground is gone
     const off = sub(eye, s.p);
-    const open = 1 + 0.22 * c.relief * (1 - c.hold);
-    eye = addScaled(add(s.p, scale(off, mix(1, 0.56, c.hold) * open)), c.lean, c.sink);
+    const far = Math.max(1e-3, len(off));
+    const pull = far > CLOSE ? mix(far, CLOSE, c.hold) + 1.4 * c.relief * (1 - c.hold) : far; // speed may have brought it in already
+    eye = addScaled(add(s.p, scale(off, pull / far)), c.lean, c.sink);
     target = add(addScaled(addScaled(target, shake, tremble), c.lean, 0.8 * c.sink), scale(c.kick, 0.7));
     eye = addScaled(eye, c.kick, 0.8);
-    return { ...cam, eye: this.clear(eye, s, f, t), target, fov: cam.fov + 9 * c.hold - 3 * c.relief };
+    return { ...cam, eye: this.clear(eye, s, f, t), target, fov: wider(9, 80, 98) };
   }
 
   /**

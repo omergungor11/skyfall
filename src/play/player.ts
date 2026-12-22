@@ -1,5 +1,6 @@
 import type { Camera } from "../gfx/renderer";
-import { sampleFlight, povAt } from "../film/director";
+import { sampleFlight } from "../film/director";
+import { chaseDive, helmetDive } from "./dive";
 import { createSim, HZ, NEVER, Phase } from "../physics/flight";
 import type { Input, Sim } from "../physics/flight";
 import { add, addScaled, clamp, len, mix, norm, quatRotate, scale, smoothstep } from "../math/vec";
@@ -61,7 +62,7 @@ export class Player {
   }
   private follow(view: View, t: number, head: Vec3): Camera {
     const f = this.flight;
-    if (view === "Helmet") return { ...povAt(f, t, head), fov: 92 };
+    if (view === "Helmet") return helmetDive(f, t, head);
     const s = sampleFlight(f, t);
     // only the past is known here, so the camera hangs on where the pilot has been heading
     const face = quatRotate(s.q, [0, -1, 1]); // belly first when upright, head first when flat: forward either way
@@ -82,8 +83,10 @@ export class Player {
       const buzz = 0.02 * smoothstep(25, 65, len(s.v));
       target = add(addScaled(addScaled(s.p, flat, 5), s.canopyUp, 2.6 * open), [buzz * noise2(t * 5, 1), buzz * noise2(t * 6, 2), buzz * noise2(t * 5, 3)]);
     }
-    if (view === "Free") eye[1] = Math.max(eye[1], heightAt(this.terrain, eye[0], eye[2]) + 0.9);
-    return { eye, target, fov: view === "Free" ? 50 : mix(60, 72, smoothstep(20, 65, len(s.v))), roll: view === "Free" || s.phase >= Phase.Deploy ? 0 : -s.bank * 0.35 };
+    const cam: Camera = { eye, target, fov: view === "Free" ? 50 : mix(60, 72, smoothstep(20, 65, len(s.v))), roll: view === "Free" || s.phase >= Phase.Deploy ? 0 : -s.bank * 0.35 };
+    if (view === "Chase") return chaseDive(cam, f, t, s.p);
+    cam.eye[1] = Math.max(cam.eye[1], heightAt(this.terrain, cam.eye[0], cam.eye[2]) + 0.9);
+    return cam;
   }
 
   /** The one thing worth telling the player right now. */

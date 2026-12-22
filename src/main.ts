@@ -6,6 +6,7 @@ import type { Sample } from "./physics/flight";
 import { Director, sampleFlight } from "./film/director";
 import { Player, VIEWS } from "./play/player";
 import type { View } from "./play/player";
+import { shutter } from "./play/dive";
 import { Sound } from "./audio/sound";
 import type { BodyMesh } from "./scene/body";
 import { LIFE } from "./scene/spray";
@@ -106,10 +107,10 @@ const start = async () => {
     const s = sampleFlight(f, t);
     r.flight = f;
     r.pose(s);
-    const sh = 1 / 150;
+    const sh = shutter(s);
     const cam = player.camera(view, t, r.head);
     const hit = player.sim.outcome === "rock" || player.sim.outcome === "low";
-    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view, near: { grip: player.near.at(f, t).grip, touches: player.near.touches(f, t, LIFE) } }, true);
+    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view, near: player.near.scene(f, t, LIFE) }, true);
     frameNo++;
     telemetry(s);
     return { s, near: len(sub(cam.eye, s.p)) };
@@ -157,7 +158,8 @@ const start = async () => {
       draw();
     },
     /** Fly by script: hold turn and pitch for some seconds, pressing the action key first if asked. */
-    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number; blind?: boolean }) => {
+    fly: (o: { view?: View; restart?: boolean; press?: boolean; turn?: number; pitch?: number; for?: number; blind?: boolean; from?: [yaw: number, pitch: number, dist: number] }) => {
+      if (o.from) [player.yaw, player.pitch, player.dist] = o.from; // the Free camera
       if (o.restart) player.restart();
       view = o.view ?? view;
       if (o.press) player.action();

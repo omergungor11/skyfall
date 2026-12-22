@@ -33,6 +33,8 @@ export interface Camera {
   /** focus on the pilot; 0 = everything sharp */
   blur?: number;
   hideHero?: boolean;
+  /** a heavy pull-out, 0..1: the edges of the picture go dark */
+  load?: number;
 }
 export interface FrameState {
   time: number; // simulation seconds
@@ -259,7 +261,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const frame: Record<string, UniformValue> = {
       uCam: cam, uVP: vp, uTime: f.time, uHero: heroRel, uFocus: f.sample.p, uShadowM: shadowM, uShadow: this.shadow.depth!,
       uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uDetail: this.land.maps.uDetail!, uRes: [iw, ih],
-      uCamVel: scale(sub(cam, f.prevCam.eye), 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
+      uCamVel: scale(sub(cam, f.prevCam.eye), f.near ? 60 / Math.sqrt(150 * Math.max(1e-4, f.time - f.prevSample.t)) : 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
       uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06 + 0.7 * grip, uNear: grip, uMip: Math.log2(iw / w),
       uThin: taa ? 1 : 0,
     };
@@ -349,7 +351,8 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
 
     bind(gl, this.post);
     use(gl, this.p.comp!, frame, src, {
-      uScene: seen, uJit: jit, uRes: [w, h], uMip: 0, uPrev: prev, uStreak: mix(0.045, 0.026, grip), uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
+      uScene: seen, uJit: jit, uRes: [w, h], uMip: 0, uPrev: prev, // low over the ground a short streak keeps rock and snow apart; a dive may smear them
+      uStreak: mix(0.045, mix(0.026, 0.038, smoothstep(56, 80, len(f.sample.v))), grip), uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
       uFocusD: len(heroRel), uBlur: (f.cam.blur ?? 0) * zoom, uHeroR: f.sample.phase >= 3 ? 11 : 1.7, uSeed: (f.grainSeed + (taa ? 0 : dither * 7)) % 64,
     });
     fullscreen(gl);
@@ -384,7 +387,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       uSrc: this.post.color!, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip,
       // the operator opens up as snow gives way to forest, and stops down when turning towards the sun
       uExpo: (1.16 - 0.64 * smoothstep(450, 1500, cam[1])) * (1 - 0.24 * smoothstep(0.35, 0.9, dot(fwd, SUN))),
-      uAspect: w / h,
+      uAspect: w / h, uLoad: f.cam.load ?? 0,
     });
     fullscreen(gl);
 
@@ -467,7 +470,7 @@ void main(){
   o = vec4(c,1.);
 }`;
 
-const FINAL = `in vec2 uv; out vec4 o; uniform sampler2D uSrc, uBloom, uDepth; uniform vec3 uSunP; uniform float uExpo, uAspect;
+const FINAL = `in vec2 uv; out vec4 o; uniform sampler2D uSrc, uBloom, uDepth; uniform vec3 uSunP; uniform float uExpo, uAspect, uLoad;
 ${TONEMAP}${NOISE}
 void main(){
   vec2 c = uv-.5; float r2 = dot(c,c);
@@ -485,6 +488,7 @@ void main(){
   x = mix(x, x*mix(vec3(.94,1.01,1.05), vec3(1.012,1.,.985), smoothstep(.06,.6,l)), .8); // cool shadows, barely warm lights
   x = mix(vec3(l), x, 1.12); x = mix(x, x*x*(3.-2.*x), .15);
   x *= 1. - r2*.32;
+  x *= 1. - uLoad*.62*smoothstep(.05,.42,r2);
   x = mix(x*12.92, 1.055*pow(max(x,vec3(.0031308)),vec3(1./2.4))-.055, step(.0031308,x));
   o = vec4(x, dot(x, vec3(.299,.587,.114))); // alpha: brightness, for the edge pass
 }`;

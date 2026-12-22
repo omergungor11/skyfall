@@ -5,7 +5,7 @@ import type { Quat, Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 import { couloir, EDGE2, EDGE_X, heightAt, LEAP, normalAt, SEA } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
-import { airDensity, CANOPY, canopyCD, canopyCL, G, SUIT, suitCD, suitCL } from "./aero";
+import { airDensity, alphaForCL, CANOPY, canopyCD, canopyCL, G, SUIT, suitCD, suitCL } from "./aero";
 
 export const enum Phase {
   Ready,
@@ -33,6 +33,10 @@ export interface Sample {
   alpha: number;
   bank: number;
   agl: number;
+  /** arms swept back and legs together, 0..1 */
+  tuck: number;
+  /** wings thrown wide against the air, 0..1 */
+  flare: number;
 }
 
 export interface Flight {
@@ -61,6 +65,12 @@ const windup = (k: number): [number, number] => {
 };
 /** Stands for "has not happened yet"; finite, so blends against it stay numbers. */
 export const NEVER = 1e6;
+
+/**
+ * What the keys ask for. W and S each want a flight path and pull or push the load that leads there:
+ * W pushes over until the pilot hangs weightless, S loads the suit as far as arms can hold it.
+ */
+const HOLD = { dive: -1.15, climb: 0.6, push: -0.35, pull: 3.3, rest: 1.7 };
 
 /** What the player holds down. turn: right is positive. pitch: up is positive. */
 export interface Input {
@@ -109,6 +119,8 @@ export const createSim = (terrain: Terrain, input?: Input) => {
   let outcome: Outcome = "";
   let ticks = 0;
   let dive = 0;
+  let tuck = 0;
+  let flare = 0;
   let touch = 0;
   // hands take a moment
   let turn = 0;
@@ -182,14 +194,22 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       const s = p[0] - EDGE_X;
       const spd = Math.max(12, Math.hypot(v[0], v[2]));
       let aCmd: number;
+      const [swept, wide] = input ? [tuck, flare] : [0, 0]; // the film shows the pose but keeps flying the plain suit
+      const S = mix(mix(SUIT.area, SUIT.tuckArea, swept), SUIT.wideArea, wide);
       // a half-filled suit barely answers; full control comes with speed, clear of the wall
       const say = inflate * smoothstep(2.5, 6.5, t - ev.exit);
       const look = clamp(spd * 1.6, 25, 110);
       const past2 = s > EDGE2;
       if (input) {
-        aCmd = pitch < 0 ? mix(0.27, 0.05, -pitch * say) : mix(0.27, 0.62, pitch * say);
+        const load = (n: number) => alphaForCL((n * SUIT.mass * G) / Math.max(1, qd * S * inflate));
+        const toward = (path: number) => Math.cos(gamma) + (1.2 * (path - gamma) * V) / G;
         // in a turn a pilot loads the suit, or the bank only slides them sideways and down
-        aCmd = Math.min(0.66, aCmd + 0.26 * (1 / Math.max(0.5, Math.cos(bank)) - 1) * (1 + Math.min(0, pitch)));
+        const steep = 1 / Math.max(0.5, Math.cos(bank));
+        const rest = Math.min(0.27 + 0.26 * (steep - 1), load(HOLD.rest * steep));
+        const to = pitch < 0
+          ? clamp(load(Math.max(HOLD.push, toward(HOLD.dive)) + 1.7 * Math.sin(bank) ** 2), -0.2, 0.27)
+          : Math.min(mix(0.62, 0.43, smoothstep(38, 58, V)) + 0.04 * (steep - 1), load(clamp(toward(HOLD.climb), 1, HOLD.pull)));
+        aCmd = mix(rest, pitch < 0 ? to : Math.max(rest, to), Math.abs(pitch) * say);
       }
       else if (qd < 260 && phase === Phase.Exit) aCmd = clamp(theta - gamma, 0.1, 0.62);
       else if (past2) aCmd = 0.29; // best glide out over the valley
@@ -202,6 +222,10 @@ export const createSim = (terrain: Terrain, input?: Input) => {
         aCmd = clamp(0.5 * Math.asin(clamp(cl, 0.03, 0.95)), 0.03, 0.6);
       }
       // stand off the wall while the suit is still filling: head-low, then pitch up
+      // the body says it first: arms go back at once and further as the air gets hard, or out wide against the load
+      const [asksDive, asksPull] = input ? [Math.max(0, -pitch) * say, Math.max(0, pitch) * say] : [0.7 * smoothstep(0.22, 0.05, aCmd) * inflate, 0.6 * smoothstep(0.36, 0.6, aCmd) * inflate];
+      tuck += (asksDive * mix(0.62, 1, smoothstep(45, 80, V)) - tuck) * damp(input ? 8 : 3, DT);
+      flare += (asksPull * mix(0.6, 1, smoothstep(1.1, 2.4, g)) - flare) * damp(input ? 12 : 3, DT);
       const thetaCmd = phase === Phase.Exit && qd < 260 ? mix(0.15, -0.62, smoothstep(0, 1.6, since)) : gamma + aCmd;
       const auth = clamp(qd / 350, 0.12, 1);
       // a person flies with arms and legs at full authority; the film's autopilot is gentler
@@ -222,9 +246,8 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       const right = norm(cross(vd, [0, 1, 0]));
       const lift0 = cross(right, vd);
       const liftDir = rotate(lift0, vd, bank);
-      const S = SUIT.area;
       const cl = suitCL(alpha) * inflate;
-      const cdA = mix(SUIT.bodyCdA * (0.45 + 0.55 * Math.abs(Math.sin(alpha))), suitCD(alpha) * S, inflate);
+      const cdA = mix(SUIT.bodyCdA * (0.45 + 0.55 * Math.abs(Math.sin(alpha))), mix(suitCD(alpha) * SUIT.area, SUIT.tuckCdA + (suitCD(alpha) - suitCD(0)) * S, swept), inflate) - wide * inflate * SUIT.wideGain * suitCL(alpha) ** 2;
       force = addScaled(force, liftDir, qd * S * cl);
       force = addScaled(force, vd, -qd * cdA);
 
@@ -249,6 +272,8 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       }
       if (input && p[1] - ground(p[0], p[2]) < 0.45 && t > ev.exit + 0.4) outcome = "rock";
     } else if (phase === Phase.Deploy || phase === Phase.Canopy) {
+      tuck -= tuck * damp(5, DT);
+      flare -= flare * damp(5, DT);
       // pilot chute and lines take ~0.9 s, then the slider holds the opening back
       if (phase === Phase.Deploy) {
         chute = Math.pow(smoothstep(0.7, 4.0, since), 1.6);
@@ -366,7 +391,7 @@ export const createSim = (terrain: Terrain, input?: Input) => {
     const x = cross(y, z);
     return {
       t, phase, p: [...p], v: [...v], q: quatFromBasis(x, y, z), inflate, chute, brake,
-      canopyUp: [...canopyUp], g, alpha, bank, agl: p[1] - ground(p[0], p[2]),
+      canopyUp: [...canopyUp], g, alpha, bank, agl: p[1] - ground(p[0], p[2]), tuck, flare,
     };
   }
 
