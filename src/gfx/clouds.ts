@@ -5,10 +5,10 @@ return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
 
 /**
  * Ray-marched cumulus at half resolution, and the shafts of light in the haze.
- * rgb: light added, a: how much of the scene shows through. The dither is fixed to the screen:
- * a frame depends on nothing but its time, and a pattern that changed each frame would be seen crawling.
+ * rgb: light added, a: how much of the scene shows through. uSeed moves the dither: 0 keeps it fixed to the screen,
+ * so a frame depends on nothing but its time; under TAA it changes each frame and the history averages it away.
  */
-export const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail, uSunH; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime;
+export const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail, uSunH; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime, uSeed;
 ${DEPTH}${ATMOS}${HEIGHT}${NOISE}${CLOUDCOVER}${REL}
 const float Y0 = 1650., Y1 = 2500.;
 const float SIGMA = .042; // extinction per metre of the densest cloud
@@ -52,7 +52,7 @@ float hg(float c, float g){ float g2 = g*g; return (1.-g2)/pow(1.+g2-2.*g*c,1.5)
 void main(){
   float z = viewZ(texture(uDepth,uv).r); vec3 R = rel(uv,z); float D = length(R); vec3 d = normalize(R);
   if (z > 60000.) D = 60000.;
-  float jj = ign(gl_FragCoord.xy); vec3 dark = vec3(0.);
+  float jj = ign(gl_FragCoord.xy+uSeed*5.588); vec3 dark = vec3(0.);
   { float L = min(D, 6500.), a0 = 0.; float ph = scatter(d).y+.035;
     for(int i=0;i<18;i++){ float a1 = L*pow(float(i+1)/18.,1.7), t = mix(a0,a1,jj), dt = a1-a0; a0 = a1; vec3 p = uCam+d*t;
       if (max(abs(p.x),abs(p.z)) > SZ*.5) break; float s = texture(uSunH, p.xz/SZ+.5).r; float shade = smoothstep(12.,-25.,p.y-s);
@@ -66,7 +66,7 @@ void main(){
   float c = dot(d,SUN);
   // three orders of scattering, each dimmer, deeper reaching and less directed than the last
   vec3 ph = vec3(mix(hg(c,-.18), hg(c,.80), .28), .55*mix(hg(c,-.10), hg(c,.42), .4), .34);
-  float j = ign(gl_FragCoord.xy+vec2(19.,7.)), t = t0;
+  float j = ign(gl_FragCoord.xy+vec2(19.,7.)+uSeed*2.7), t = t0;
   bool was = false; // was the last step inside cloud
   float prev = 0.;
   for (int i=0;i<52;i++){

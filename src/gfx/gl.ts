@@ -41,12 +41,29 @@ const compile = (gl: GL, type: number, src: string, name: string) => {
   return s;
 };
 
-const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D; precision highp sampler2DArray;\n";
+const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D; precision highp sampler2DArray; precision highp sampler2D; precision highp sampler2DShadow;\n";
+
+/**
+ * A mip bias for every picture a fragment shader reads, so a scene drawn small keeps the detail of the output.
+ * WebGL2 has no sampler bias; overloads behind a macro reach the materials without touching them.
+ * textureLod stays as written: whoever asks for a level means it.
+ */
+const BIAS = `uniform float uMip;
+vec4 tex_(sampler2D s, vec2 p){ return texture(s,p,uMip); }
+vec4 tex_(sampler2D s, vec2 p, float b){ return texture(s,p,b+uMip); }
+vec4 tex_(sampler2DArray s, vec3 p){ return texture(s,p,uMip); }
+vec4 tex_(sampler3D s, vec3 p){ return texture(s,p,uMip); }
+float tex_(sampler2DShadow s, vec3 p){ return texture(s,p); }
+vec4 grad_(sampler2D s, vec2 p, vec2 x, vec2 y){ float k = exp2(uMip); return textureGrad(s,p,x*k,y*k); }
+vec4 grad_(sampler2DArray s, vec3 p, vec2 x, vec2 y){ float k = exp2(uMip); return textureGrad(s,p,x*k,y*k); }
+#define texture tex_
+#define textureGrad grad_
+`;
 
 export const createProgram = (gl: GL, name: string, vs: string, fs: string): Program => {
   const prog = gl.createProgram()!;
   gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, HEAD + vs, name + ".vert"));
-  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, HEAD + fs, name + ".frag"));
+  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, HEAD + BIAS + fs, name + ".frag"));
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
     throw new Error(`link ${name}: ${gl.getProgramInfoLog(prog)}`);

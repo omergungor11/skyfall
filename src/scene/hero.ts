@@ -83,6 +83,26 @@ void main(){
 
 const CANOPY_VS = `${VS}${CANOPY_GLSL}`;
 
+/**
+ * The same vertex shader run twice, on this frame's pose and on the last one's, for the velocity of every point.
+ * Each uniform becomes a plain variable filled from two copies of it: name_0 now, name_1 before.
+ */
+const moving = (vs: string) => {
+  const now: string[] = [];
+  const was: string[] = [];
+  const src = vs.replace(/uniform (\w+) ([^;]+);/g, (_, type: string, list: string) =>
+    list.split(",").map((item) => {
+      const [, n, size = ""] = /(\w+)(\[\d+\])?/.exec(item)!;
+      now.push(`${n} = ${n}_0;`);
+      was.push(`${n} = ${n}_1;`);
+      return `uniform ${type} ${n}_0${size}, ${n}_1${size}; ${type} ${n}${size};`;
+    }).join(" "));
+  return `out vec4 vNow, vWas;\n${src.replace("void main()", "void shape()")}
+void main(){ ${was.join(" ")} shape(); vWas = gl_Position; ${now.join(" ")} shape(); vNow = gl_Position; }`;
+};
+const VELOCITY = `in vec4 vNow, vWas; out vec4 o; uniform vec2 uJit;
+void main(){ o = vec4((vNow.xy/vNow.w)*.5 - uJit - (vWas.xy/vWas.w)*.5, 0., 1.); }`;
+
 const FS = `in vec3 vRel, vN, vB, vC; in float vPart, vAO; out vec4 o; uniform float uSunVis, uTime, uInflate; uniform vec3 uCam; uniform sampler2D uDetail;
 ${ATMOS}${NOISE}${SHADOW}
 const vec3 RED = vec3(.60,.018,.020), INK = vec3(.020,.022,.026), CHALK = vec3(.68,.69,.71), GREY = vec3(.075,.08,.09);
@@ -186,6 +206,8 @@ export class Hero {
   private wings: Mesh;
   private sail: Mesh;
   private progs: Record<"body" | "wing" | "sail", Program>[];
+  /** uniforms of the frame before, for velocity */
+  private was: U = {};
   private u: U = {};
   constructor(private gl: GL, mesh: BodyMesh) {
     this.body = createMesh(gl, [3, 3, 2, 4, 4], mesh.v, mesh.i);
@@ -194,11 +216,14 @@ export class Hero {
     const c = canopyMesh();
     this.sail = createMesh(gl, [4], c.v, c.i);
     // the shadow pass must not reference the shadow map it is writing
-    this.progs = [FS, "void main(){}"].map((fs) => ({
-      body: createProgram(gl, "body", BODY_VS, fs),
-      wing: createProgram(gl, "wing", WING_VS, fs),
-      sail: createProgram(gl, "sail", CANOPY_VS, fs),
-    }));
+    this.progs = [FS, "void main(){}", VELOCITY].map((fs) => {
+      const vs = (v: string) => (fs === VELOCITY ? moving(v) : v);
+      return {
+        body: createProgram(gl, "body", vs(BODY_VS), fs),
+        wing: createProgram(gl, "wing", vs(WING_VS), fs),
+        sail: createProgram(gl, "sail", vs(CANOPY_VS), fs),
+      };
+    });
   }
   update(s: Sample, f: Flight, t: Terrain) {
     const p = poseAt(s, f);
@@ -230,11 +255,10 @@ export class Hero {
       uChute: s.chute, uOut: smoothstep(0, 0.85, since), uSlide: smoothstep(1.5, 4.4, since), uWind: smoothstep(3, 12, v),
     });
   }
-  private pass(frame: U, shadow: number) {
+  private pass(kind: number, frame: U, own: U) {
     const gl = this.gl;
     gl.disable(gl.CULL_FACE);
-    const progs = this.progs[shadow]!;
-    const own = { ...this.u, uShadowPass: shadow };
+    const progs = this.progs[kind]!;
     use(gl, progs.body, frame, own);
     drawMesh(gl, this.body);
     use(gl, progs.wing, frame, own);
@@ -244,9 +268,21 @@ export class Hero {
     drawMesh(gl, this.sail);
   }
   draw(frame: U) {
-    this.pass(frame, 0);
+    this.pass(0, frame, { ...this.u, uShadowPass: 0 });
   }
   drawShadow(frame: U) {
-    this.pass(frame, 1);
+    this.pass(1, frame, { ...this.u, uShadowPass: 1 });
+  }
+  /** Screen motion since the frame before. `vp` is this frame's matrix without jitter, kept for the next; `cut` drops the old pose. */
+  drawVelocity(frame: U, vp: Float32Array, jit: number[], cut: boolean) {
+    const now: U = { ...frame, ...this.u, uShadowPass: 0 };
+    const kept: U = { ...now, uVP: vp };
+    const own: U = { uJit: jit };
+    for (const k in now) {
+      own[k + "_0"] = now[k]!;
+      own[k + "_1"] = (cut ? kept : this.was)[k] ?? kept[k]!;
+    }
+    this.pass(2, {}, own);
+    this.was = kept;
   }
 }
