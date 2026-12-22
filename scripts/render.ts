@@ -20,7 +20,7 @@ const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-c:
 const n = Math.floor((len - from) * fps);
 const t0 = Date.now();
 for (let i = 0; i < n; i++) {
-  const url = await p.evaluate((t) => { (window as any).skyfall.seek(t); return (document.getElementById("view") as HTMLCanvasElement).toDataURL("image/jpeg", 0.95); }, from + i / fps);
+  const url = await p.evaluate((t) => { (window as any).skyfall.seek(t, 0, 8); return (document.getElementById("view") as HTMLCanvasElement).toDataURL("image/jpeg", 0.95); }, from + i / fps);
   if (!ff.stdin.write(Buffer.from(url.slice(url.indexOf(",") + 1), "base64"))) await once(ff.stdin, "drain");
   if (i % 240 === 0) console.log(`${i}/${n} ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 }

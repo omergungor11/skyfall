@@ -376,7 +376,7 @@ const start = async () => {
       // hold the frame rate by giving up pixels, never frames
       slow = raw > 24 ? slow + 1 : Math.max(0, slow - 0.5);
       // under TAA the output stays sharp and the scene behind it shrinks first
-      const shrink = r.taa && r.scale > 0.45;
+      const shrink = r.taa && r.scale > 0.5;
       if (slow > 40 && (shrink || scaleRes > 0.6) && !fixed) {
         if (shrink) r.scale *= 0.85;
         else scaleRes *= 0.85;
