@@ -233,7 +233,8 @@ describe("in flight", () => {
   it("costs next to nothing, even among the crags", () => {
     // every tick of a flight, moved in among the densest rock
     const solids = new Solids({ crags, stones });
-    const dense = crags.map(({ k }) => k.c).sort((a, b) => crags.filter((o) => len(sub(o.k.c, b)) < 20).length - crags.filter((o) => len(sub(o.k.c, a)) < 20).length)[0]!;
+    const crowd = new Map(crags.map(({ k }) => [k.c, crags.filter((o) => len(sub(o.k.c, k.c)) < 20).length]));
+    const dense = [...crowd].sort((a, b) => b[1] - a[1])[0]![0];
     const z: Vec3 = [1, 0, 0], x: Vec3 = [0, 0, 1], y: Vec3 = [0, 1, 0];
     const runs = () => {
       let prev = bodyAt(add(dense, [-20, 0, 0]), x, y, z);
@@ -246,8 +247,17 @@ describe("in flight", () => {
       return (performance.now() - t0) / 960;
     };
     runs(); // shapes are laid out on first approach
-    const each = Math.min(runs(), runs(), runs());
-    console.log("collision among crags", (each * 1000).toFixed(0), "us a tick,", (each * 4).toFixed(3), "ms a frame");
-    expect(each * 4).toBeLessThan(0.4); // 0.1 on a quiet machine; room for a busy one
-  });
+    // against a plain look at the ground, so that a busy machine does not fail it
+    let sum = 0;
+    const looks = () => {
+      const t0 = performance.now();
+      for (let i = 0; i < 40000; i++) sum += heightAt(terrain, dense[0] + (i % 200) * 0.3, dense[2] - (i % 70) * 0.2);
+      return (performance.now() - t0) / 40000;
+    };
+    const each = Math.min(...Array.from({ length: 5 }, runs));
+    const look = Math.min(...Array.from({ length: 5 }, looks));
+    console.log("collision among the densest crags", (each * 1000).toFixed(0), "us a tick,", Math.round(each / look), "looks at the ground", sum ? "" : "?");
+    // a quiet machine makes that well under 0.2 ms a frame, at the worst place there is
+    expect(each / look).toBeLessThan(1500);
+  }, 30000);
 });

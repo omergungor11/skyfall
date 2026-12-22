@@ -6,6 +6,7 @@ import type { Vec3 } from "../math/vec";
 import { couloir, EDGE_X, heightAt, normalAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import type { Flight } from "../physics/flight";
+import { keepOut } from "./keepout";
 
 /** A boulder this large or larger reads as something to hit, and is. Metres of `size`: about two and a half times that across. */
 export const SOLID = 0.6;
@@ -62,7 +63,7 @@ export const placeStone = (s: Stone, x: number, y: number, z: number): Vec3 => {
 export const placeStones = (t: Terrain, f: Flight): Stone[] => {
   const out: Stone[] = [];
   const rand = rng(17);
-  const put = (x: number, z: number, size: number, steepest: number) => {
+  const put = (x: number, z: number, size: number, steepest: number, rand: () => number) => {
     const n = normalAt(t, x, z, 5);
     if (n[1] < steepest || Math.hypot(x - f.exit[0], z - f.exit[2]) < 7) return;
     const h = heightAt(t, x, z);
@@ -81,12 +82,27 @@ export const placeStones = (t: Terrain, f: Flight): Stone[] => {
     const z = couloir(Math.max(0, s)) + Math.sign(off) * Math.pow(Math.abs(off), 1.3) * 190;
     const drift = fbm(x / 38, z / 38, 3) + 0.25 * noise2(x / 9, z / 9);
     if (drift + 0.35 * rand() < 0.16) continue;
-    put(x, z, Math.min(3.6, 0.16 / Math.pow(1 - rand() * 0.9985, 0.52)), 0.6);
+    put(x, z, Math.min(3.6, 0.16 / Math.pow(1 - rand() * 0.9985, 0.52)), 0.6, rand);
   }
   const land = f.samples.at(-1)!.p;
   for (let i = 0; i < 500; i++) {
     const a = rand() * 6.283, d = 14 + 260 * Math.sqrt(rand());
-    put(land[0] + Math.cos(a) * d, land[2] + Math.sin(a) * d, 0.12 / Math.pow(1 - rand() * 0.99, 0.5), 0.8);
+    put(land[0] + Math.cos(a) * d, land[2] + Math.sin(a) * d, 0.12 / Math.pow(1 - rand() * 0.99, 0.5), 0.8, rand);
+  }
+  // fields of larger blocks on the open slopes beside the line, on their own draws so that the rest stay where they were
+  const more = rng(29);
+  const clear = keepOut(t, f);
+  for (let i = 0; i < 230; i++) {
+    const s = 450 + 1900 * more();
+    const off = (more() < 0.5 ? -1 : 1) * (4 + 42 * more() ** 1.4);
+    const [x, z] = [EDGE_X + s, couloir(s) + off];
+    for (let n = 2 + Math.floor(6 * more()); n > 0; n--) {
+      const [px, pz, size] = [x + 14 * (more() - 0.5), z + 9 * (more() - 0.5), 0.62 + 0.85 * more() ** 2];
+      // not on the film's flight nor before its cameras
+      const y = heightAt(t, px, pz);
+      if ([-2, 0, 2].some((d) => clear(px + d * size, y + size, pz) || clear(px, y + size, pz + d * size))) continue;
+      put(px, pz, size, 0.7, more);
+    }
   }
   return out;
 };

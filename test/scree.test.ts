@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { world } from "./world";
-import { FLOATS, keepOut, KINDS, layTile, TILE } from "../src/scene/scree";
+import { FLOATS, KINDS, layTile, TILE } from "../src/scene/scree";
+import { keepOut } from "../src/scene/keepout";
+import { placeStones, SOLID } from "../src/scene/stones";
 import type { Kind } from "../src/scene/scree";
 import { simulate } from "../src/physics/flight";
 import { Director, sampleFlight } from "../src/film/director";
@@ -38,6 +40,12 @@ describe("the ground's small stuff", () => {
   it("is nowhere large enough to need to be solid", () => {
     // half again its size is the most a stone's shape reaches; it is half sunk, so what stands out stays under the ground check's reach
     for (const q of along("stone", 3)) expect(q.size).toBeLessThan(0.6);
+  }, 30000);
+  it("has whole fields of boulders to fly between, none on the film's flight", () => {
+    const rocks = placeStones(terrain, film).filter((q) => q.size >= SOLID && q.x > EDGE_X + 450 && q.x < EDGE_X + 2350 && Math.abs(q.z - couloir(q.x - EDGE_X)) < 50);
+    expect(rocks.length).toBeGreaterThan(400);
+    for (const { p } of film.samples)
+      for (const q of rocks) if (Math.abs(p[0] - q.x) < 8) expect(Math.hypot(p[0] - q.x, p[1] - q.y, p[2] - q.z)).toBeGreaterThan(q.size * 1.3 + 1);
   }, 30000);
   it("stands clear of the film's cameras and of what they look at", () => {
     const things = KINDS.flatMap((k) => along(k, 4));
