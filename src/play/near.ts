@@ -268,10 +268,11 @@ export class Near {
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch
-      const look = add(addScaled(addScaled(fwd, c.lean, 0.27 * reach), shake, tremble), scale(c.kick, 0.5 * reach));
+      const look = add(addScaled(addScaled(fwd, c.lean, 0.27 * reach), shake, tremble), scale(c.kick, 0.28 * reach));
       const eye = addScaled(cam.eye, c.kick, 0.35);
       return { ...cam, eye, target: add(eye, look), fov: wider(9, 100, 114) };
     }
+    const sink = c.sink * (1 - 0.8 * (cam.load ?? 0)); // a pull-out has pressed it down already, and shows the wings
     let eye = cam.eye;
     let target = cam.target;
     // nearer to the pilot and down to half their height, where the surface streams past the lens;
@@ -279,8 +280,8 @@ export class Near {
     const off = sub(eye, s.p);
     const far = Math.max(1e-3, len(off));
     const pull = far > CLOSE ? mix(far, CLOSE, c.hold) + 1.4 * c.relief * (1 - c.hold) : far; // speed may have brought it in already
-    eye = addScaled(add(s.p, scale(off, pull / far)), c.lean, c.sink);
-    target = add(addScaled(addScaled(target, shake, tremble), c.lean, 1.1 * c.sink), scale(c.kick, 0.7));
+    eye = addScaled(add(s.p, scale(off, pull / far)), c.lean, sink);
+    target = add(addScaled(addScaled(target, shake, tremble), c.lean, 1.1 * sink), scale(c.kick, 0.7));
     eye = addScaled(eye, c.kick, 0.8);
     return { ...cam, eye: this.clear(eye, s, f, t), target, fov: wider(9, 80, 98) };
   }
