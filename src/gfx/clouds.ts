@@ -21,7 +21,7 @@ float dens(vec3 p, bool fine, float far){
     // keep the flown face and the air in front of it mostly open
     float lane = smoothstep(700.,1900., abs(p.z-40.) + max(0.,p.x-600.)*.55);
     float cov = lane > 0. ? cloudCover(q.xz)*lane : 0.;
-    if (cov > .02) {
+    if (cov > .23) { // below this even the fullest billow stays clear
       // a level but not ruled base; the fuller the sky, the higher the towers
       vec4 m = texture(uDetail, q.xz/1900.+.47);
       float base = 1700. + (m.b-.5)*110.;
@@ -58,7 +58,7 @@ void main(){
       if (max(abs(p.x),abs(p.z)) > SZ*.5) break; float s = texture(uSunH, p.xz/SZ+.5).r; float shade = smoothstep(12.,-25.,p.y-s);
       float m = BM*exp(-max(p.y,-200.)/HM); dark += shade*m*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph; }
     dark *= vec3(1.07,.95,.80)*12.*.9; }
-  float t0 = 0., t1 = min(D, 26000.);
+  float t0 = 0., t1 = min(D, 20000.);
   if (abs(d.y) > 1e-4) { float a = (Y0-uCam.y)/d.y, b = (Y1-uCam.y)/d.y; t0 = max(t0, min(a,b)); t1 = min(t1, max(a,b)); }
   else if (uCam.y < Y0 || uCam.y > Y1) t1 = 0.;
   if (t1 <= t0) { o = vec4(-dark,1.); return; }
@@ -69,18 +69,20 @@ void main(){
   float j = ign(gl_FragCoord.xy+vec2(19.,7.)), t = t0;
   bool was = false; // was the last step inside cloud
   float prev = 0.;
-  for (int i=0;i<72;i++){
-    if (t > t1 || T < .015) break;
-    float dt = clamp(t*.019 + 10., 16., 320.);
+  for (int i=0;i<52;i++){
+    if (t > t1 || T < .04) break;
+    float dt = clamp(t*.028 + 14., 22., 420.)*(2.4-1.4*T); // deeper in, less of each step is seen
     float at = t + j*dt;
     vec3 p = uCam + d*at; float k = at < t1 ? dens(p,true,smoothstep(900.,3800.,at)) : 0.;
-    if (k <= 0.) { was = false; prev = t; t += dt*1.7; continue; }
+    if (k <= 0.) { was = false; prev = t; t += dt*2.2; continue; }
     // entering: go back over the long step just taken, so the edge is not missed
     if (!was && t > t0 && t - prev > dt*1.2) { t = prev + dt; prev = t; was = true; continue; }
     was = true;
-    float l = 0.; float ls = 22.; vec3 s = p; for(int m=0;m<5;m++){ s += SUN*ls; l += dens(s, m<2, 1.)*ls; ls *= 1.9; }
+    // what lies deep inside, or far off, is lit with fewer samples
+    float l = 0.; float ls = 34.; vec3 s = p; int n = T > .5 && at < 5000. ? 3 : 2; if (n == 2) ls = 60.;
+    for(int m=0;m<n;m++){ s += SUN*ls; l += dens(s, m<1, 1.)*ls; ls *= 2.6; }
     float tau = l*SIGMA;
-    float over = dens(p+vec3(0.,90.,0.),false,1.); // cloud overhead shuts the sky out
+    float over = smoothstep(0.,230.,l); // buried towards the sun is mostly buried from the sky too
     float sun = exp(-tau)*ph.x + exp(-tau*.30)*ph.y*.45 + exp(-tau*.09)*ph.z*.13;
     // thin edges seen with the sun behind the camera are darker than the heart behind them
     float powder = mix(1., .45+.55*smoothstep(0.,.55,k), smoothstep(.5,-.4,c));
@@ -91,7 +93,7 @@ void main(){
     C += T*(1.-e)*S; tm += T*(1.-e)*at; tw += T*(1.-e); T *= e;
     t += dt;
   }
-  T = clamp((T-.015)/.985, 0., 1.);
+  T = clamp((T-.04)/.96, 0., 1.);
   if (tw > 0.) { vec3 lit = aerial(C/max(1e-4,tw), uCam.y, d, tm/tw); C = lit*(1.-T); }
   o = vec4(C - dark*T, T);
 }`;
