@@ -84,7 +84,7 @@ void main(){
 const CANOPY_VS = `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec3 aC; layout(location=3) in float aG; ${VS}
 void main(){
   vC = aC; vB = aP; vAO = 1.; vPart = aG < 0. ? 12. : 11.; vec3 p = aP, n = aN;
-  if (aG < 0.) { p += aN*max(-aG*.6, uShadowPass > .5 ? .006 : .5*uPix*length(aP+uHero)); n = normalize(uHero+aP)*-1.; }
+  if (aG < 0.) { p += aN*max(-aG*.6, uShadowPass > .5 ? .006 : .3*uPix*length(aP+uHero)); n = normalize(uHero+aP)*-1.; }
   place(p, n);
 }`;
 

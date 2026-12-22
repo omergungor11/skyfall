@@ -6,7 +6,7 @@ import { ATMOS, DEPTH, FAR_PLANE, HEIGHT, NOISE, SUN, TONEMAP } from "./glsl";
 import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
 import { Hero } from "../scene/hero";
-import { cloudVolume, Flecks, Grass, Smoke, Trees } from "../scene/things";
+import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
@@ -52,6 +52,7 @@ export class Renderer {
   private land: Land;
   private hero: Hero;
   private trees: Trees;
+  private rocks: Rocks;
   private grass: Grass;
   private smoke: Smoke;
   private flecks: Flecks;
@@ -61,6 +62,7 @@ export class Renderer {
   private msaa!: Target;
   private scene!: Target;
   private cloud!: Target;
+  private ao!: Target;
   private post!: Target;
   private bloom: Target[] = [];
   private w = 0;
@@ -75,6 +77,8 @@ export class Renderer {
     this.hero = new Hero(gl, body);
     this.trees = new Trees(gl, terrain, flight);
     this.treeCount = this.trees.total;
+    this.land.maps.uShade = this.trees.shade;
+    this.rocks = new Rocks(gl, terrain, flight);
     this.grass = new Grass(gl);
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
@@ -95,6 +99,7 @@ void main(){
   o = vec4(c,1.);
 }`),
       clouds: mk("clouds", CLOUDS),
+      ao: mk("ao", OCCLUSION),
       comp: mk("comp", COMPOSITE),
       down: mk("down", `in vec2 uv; out vec4 o; uniform sampler2D uSrc; uniform float uFirst; void main(){ vec2 e = 1./vec2(textureSize(uSrc,0)); vec4 s = vec4(0.);
 for(int y=-1;y<=2;y++) for(int x=-1;x<=2;x++){ vec4 c = min(texture(uSrc, uv+(vec2(x,y)-.5)*e*1.4), 60.); if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c *= smoothstep(1.2,5.,l)/(1.+l*.03);} s += c; } o = s/16.; }`),
@@ -108,13 +113,14 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
   resize(w: number, h: number) {
     if (w === this.w && h === this.h) return;
     const gl = this.gl;
-    for (const t of [this.scene, this.cloud, this.post, ...this.bloom]) if (t) freeTarget(gl, t);
+    for (const t of [this.scene, this.cloud, this.ao, this.post, ...this.bloom]) if (t) freeTarget(gl, t);
     if (this.msaa) gl.deleteFramebuffer(this.msaa.fbo);
     this.w = w;
     this.h = h;
     this.msaa = createMsaa(gl, w, h, Math.min(Number(new URLSearchParams(location.search).get("aa") ?? 4), gl.getParameter(gl.MAX_SAMPLES) as number));
     this.scene = createTarget(gl, w, h, hdr(gl), "sample");
     this.cloud = createTarget(gl, w >> 1, h >> 1, hdr(gl));
+    this.ao = createTarget(gl, w >> 1, h >> 1, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE });
     this.post = createTarget(gl, w, h, hdr(gl));
     this.bloom = Array.from({ length: BLOOM }, (_, i) => createTarget(gl, Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)), hdr(gl)));
   }
@@ -166,6 +172,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     if (!f.cam.hideHero) this.hero.draw(frame);
     const see = frustum(vp);
     this.land.draw(frame, cam, see);
+    this.rocks.draw(frame, this.land.maps, cam, see);
     this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
     this.trees.draw(frame, this.land.maps, cam, see, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });
@@ -186,10 +193,14 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     use(gl, this.p.clouds!, frame, this.land.maps, src, { uVol: this.volume, uSeed: f.grainSeed % 64 });
     fullscreen(gl);
 
-    bind(gl, this.post);
     const zoom = 1 / Math.tan((f.cam.fov * Math.PI) / 360);
+    bind(gl, this.ao);
+    use(gl, this.p.ao!, frame, src, { uZoom: zoom, uSeed: f.grainSeed % 64 });
+    fullscreen(gl);
+
+    bind(gl, this.post);
     use(gl, this.p.comp!, frame, src, {
-      uCloud: this.cloud.color!, uPrev: prev, uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
+      uCloud: this.cloud.color!, uAO: this.ao.color!, uPrev: prev, uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
       uFocusD: len(heroRel), uBlur: (f.cam.blur ?? 0) * zoom, uHeroR: f.sample.phase >= 3 ? 11 : 1.7, uSeed: f.grainSeed % 64,
     });
     fullscreen(gl);
@@ -230,7 +241,7 @@ const REL = `vec3 rel(vec2 uv, float z){ vec4 a = uInv*vec4(uv*2.-1.,1.,1.); vec
 return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
 
 // Jitter scales with the step, so long far steps cannot band.
-const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime, uSeed;
+const CLOUDS = `in vec2 uv; out vec4 o; uniform sampler2D uDepth, uDetail, uSunH; uniform sampler3D uVol; uniform mat4 uInv; uniform vec3 uCam; uniform float uTime, uSeed;
 ${DEPTH}${ATMOS}${HEIGHT}${NOISE}${REL}
 const float Y0 = 1650., Y1 = 2380.;
 const vec3 PUFF = vec3(-2262., 2170., 74.); // one small cloud sits right on the line
@@ -253,15 +264,21 @@ float dens(vec3 p, bool fine){
 void main(){
   float z = viewZ(texture(uDepth,uv).r); vec3 R = rel(uv,z); float D = length(R); vec3 d = normalize(R);
   if (z > 60000.) D = 60000.;
+  float jj = fract(ign(gl_FragCoord.xy)+uSeed*.618034); vec3 dark = vec3(0.);
+  { float L = min(D, 6500.), a0 = 0.; float ph = scatter(d).y+.035;
+    for(int i=0;i<18;i++){ float a1 = L*pow(float(i+1)/18.,1.7), t = mix(a0,a1,jj), dt = a1-a0; a0 = a1; vec3 p = uCam+d*t;
+      if (max(abs(p.x),abs(p.z)) > SZ*.5) break; float s = texture(uSunH, p.xz/SZ+.5).r; float shade = smoothstep(12.,-25.,p.y-s);
+      float m = BM*exp(-max(p.y,-200.)/HM); dark += shade*m*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph; }
+    dark *= vec3(.86,.91,1.)*17.*.75; }
   float t0 = 0., t1 = min(D, 26000.);
   if (abs(d.y) > 1e-4) { float a = (Y0-uCam.y)/d.y, b = (Y1-uCam.y)/d.y; t0 = max(t0, min(a,b)); t1 = min(t1, max(a,b)); }
   else if (uCam.y < Y0 || uCam.y > Y1) t1 = 0.;
-  if (t1 <= t0) { o = vec4(0.,0.,0.,1.); return; }
+  if (t1 <= t0) { o = vec4(-dark,1.); return; }
   float T = 1.; vec3 C = vec3(0.); float tm = 0., tw = 0.;
   float s = scatter(d).y*4.; float c = dot(d,SUN);
   float j = fract(ign(gl_FragCoord.xy)+uSeed*.618034), t = t0;
-  for (int i=0;i<54;i++){
-    float dt = clamp((t-t0)*.075 + 10., 10., 420.); if (t > t1 || T < .02) break;
+  for (int i=0;i<46;i++){
+    float dt = clamp((t-t0)*.09 + 11., 11., 460.); if (t > t1 || T < .02) break;
     vec3 p = uCam + d*(t + j*dt); float k = dens(p,true);
     if (k > 0.) {
       float l = 0.; float ls = 26.; for(int m=0;m<4;m++){ l += dens(p+SUN*ls,false)*ls; ls *= 2.1; }
@@ -274,16 +291,34 @@ void main(){
     t += dt;
   }
   if (tw > 0.) { vec3 lit = aerial(C/max(1e-4,1.-T), uCam.y, d, tm/tw); C = lit*(1.-T); }
-  o = vec4(C, T);
+  o = vec4(C - dark*T, T);
 }`;
 
-const COMPOSITE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uDepth, uCloud; uniform mat4 uInv, uPrev; uniform vec3 uCamD, uHero, uHeroD; uniform vec2 uRes;
+// Horizon-based ambient occlusion, half resolution: seats boulders, trees and limbs on what they touch.
+const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uInv; uniform vec2 uRes; uniform float uZoom, uSeed;
+${DEPTH}${NOISE}${REL}
+// always read and rebuild at texel centres: a half-res pixel otherwise sits exactly between four
+vec3 at(vec2 p){ ivec2 i = clamp(ivec2(p*uRes), ivec2(0), ivec2(uRes)-1); return rel((vec2(i)+.5)/uRes, viewZ(texelFetch(uDepth,i,0).r)); }
+void main(){
+  vec2 uv = (floor(gl_FragCoord.xy)*2.+.5)/uRes; float z = viewZ(texelFetch(uDepth,ivec2(uv*uRes),0).r); if (z > 260.) { o = vec4(1.); return; }
+  vec2 e = 1./uRes; vec3 P = rel(uv,z), a = at(uv+vec2(e.x,0.))-P, b = P-at(uv-vec2(e.x,0.)), c = at(uv+vec2(0.,e.y))-P, d = P-at(uv-vec2(0.,e.y));
+  vec3 N = normalize(cross(dot(a,a)<dot(b,b)?a:b, dot(c,c)<dot(d,d)?c:d)); if (dot(N,P) > 0.) N = -N;
+  float R = mix(.35, 1.6, smoothstep(2.,25.,z)), pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) { o = vec4(1.); return; }
+  float th = ign(gl_FragCoord.xy+uSeed*5.588)*1.5708, j = fract(ign(gl_FragCoord.yx+uSeed*3.1)+.5), occ = 0.;
+  for(int k=0;k<4;k++){ vec2 dir = vec2(cos(th),sin(th)); th += 1.5708; float m = 0.;
+    for(int i=0;i<3;i++){ float r = (float(i)+.3+.7*j)/3.; vec3 v = at(uv + dir*vec2(uRes.y/uRes.x,1.)*pr*r) - P; float l = length(v); m = max(m, (dot(v,N)/max(l,1e-3)-.12)*smoothstep(R*1.6,R*.4,l)); }
+    occ += m; }
+  o = vec4(mix(1., clamp(1.-occ*.36,0.,1.), smoothstep(260.,120.,z)));
+}`;
+
+const COMPOSITE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uDepth, uCloud, uAO; uniform mat4 uInv, uPrev; uniform vec3 uCamD, uHero, uHeroD; uniform vec2 uRes;
 uniform float uFocusD, uBlur, uHeroR, uSeed;
 ${DEPTH}${NOISE}${REL}
 vec3 grab(vec2 p){
   vec2 e = .75/vec2(textureSize(uCloud,0));
   vec4 c = (texture(uCloud,p+e)+texture(uCloud,p-e)+texture(uCloud,p+vec2(e.x,-e.y))+texture(uCloud,p+vec2(-e.x,e.y)))*.25;
-  return min(texture(uScene,p).rgb, 400.)*c.a + c.rgb;
+  float a = (texture(uAO,p+e).r+texture(uAO,p-e).r+texture(uAO,p+vec2(e.x,-e.y)).r+texture(uAO,p+vec2(-e.x,e.y)).r)*.25;
+  return max(vec3(0.), min(texture(uScene,p).rgb, 400.)*a*c.a + c.rgb);
 }
 float coc(float z){ return clamp(uBlur*abs(1./max(.3,z)-1./uFocusD)*uFocusD*.004, 0., .011); }
 void main(){

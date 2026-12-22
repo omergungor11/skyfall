@@ -154,7 +154,7 @@ export const poseAt = (s: Sample, f: Flight): Pose => {
 
   return {
     bones, joints, axes: [X, Y, Z], shoulders: shoulders as [Vec3, Vec3], bend,
-    eye: app(W, add(neck, app(head, [0, -0.2, 0.24]))),
+    eye: app(W, add(neck, app(head, [0, -0.15, 0.44]))),
     flutter: smoothstep(8, 45, speed),
   };
 };

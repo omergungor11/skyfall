@@ -65,6 +65,36 @@ const detailTexture = (gl: GL): Tex => {
   return texture2D(gl, n, n, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, wrap: gl.REPEAT, mips: true }, out);
 };
 
+/** Fractured rock, tileable, drawn once on the GPU: rg = slope, b = height, a = cracks. */
+const rockTexture = (gl: GL): Tex => {
+  const n = 1024;
+  const H = `float h1(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec2 h2(vec2 p){ return vec2(h1(p), h1(p+57.3)); }
+float vn(vec2 p, float per){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(h1(mod(i,per)),h1(mod(i+vec2(1,0),per)),f.x), mix(h1(mod(i+vec2(0,1),per)),h1(mod(i+vec2(1,1),per)),f.x), f.y); }
+// broken blocks: every cell is a plane with its own tilt
+vec2 blocks(vec2 p, vec2 per){ vec2 i = floor(p), f = p-i; float d1 = 9., d2 = 9.; vec2 c = vec2(0.), o = vec2(0.);
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 g = vec2(x,y), q = mod(i+g,per); vec2 r = g + h2(q+per.x*3.1) - f; float d = dot(r,r); if (d < d1) { d2 = d1; d1 = d; c = q; o = r; } else d2 = min(d2,d); }
+  vec2 t = h2(c+9.7+per.y)-.5; return vec2(h1(c+per.x*1.7)*.6 + .2 - dot(t,o)*1.1, sqrt(d2)-sqrt(d1)); }
+vec2 rock(vec2 uv){
+  vec2 w = vec2(vn(uv*8.,8.), vn(uv*8.+31.,8.))*.11 + vec2(vn(uv*32.,32.), vn(uv*32.+7.,32.))*.010; vec2 u = uv + w;
+  vec2 a = blocks(u*vec2(5,8),vec2(5,8)), b = blocks(u*vec2(13,19)+.3,vec2(13,19)), c = blocks(u*vec2(37,47)+.7,vec2(37,47));
+  float f = vn(uv*64.,64.)*.5 + vn(uv*128.,128.)*.3 + vn(uv*256.,256.)*.2;
+  float h = a.x*.50 + b.x*.27 + c.x*.12 + f*.11 - .025*smoothstep(.06,.0,a.y) - .03*smoothstep(.10,0.,b.y);
+  return vec2(h, min(.6+.4*smoothstep(0.,.05,a.y), .5+.5*smoothstep(0.,.12,b.y))); }`;
+  const p = createProgram(gl, "rock", FULLSCREEN, `in vec2 uv; out vec4 o; ${H}
+void main(){ const float e = 1./${n}.; vec2 c = rock(uv); float x = rock(uv+vec2(e,0)).x-rock(uv-vec2(e,0)).x, y = rock(uv+vec2(0,e)).x-rock(uv-vec2(0,e)).x;
+  o = vec4(clamp(vec2(x,y)*3.5+.5,0.,1.), clamp(c.x,0.,1.), c.y); }`);
+  const t = createTarget(gl, n, n, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, wrap: gl.REPEAT, mips: true });
+  gl.disable(gl.DEPTH_TEST);
+  bind(gl, t);
+  use(gl, p);
+  fullscreen(gl);
+  gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  return t.color!;
+};
+
 export class Land {
   readonly maps: Record<string, UniformValue>;
   private terrain: Program;
@@ -78,7 +108,7 @@ export class Land {
     const uFar = texture2D(gl, FAR_N, FAR_N, r32, t.far);
     const uDetail = detailTexture(gl);
     const bake = this.bake(uH, uFar, t.n);
-    this.maps = { uH, uFar, uBake: bake[0]!, uFarBake: bake[1]!, uDetail };
+    this.maps = { uH, uFar, uBake: bake[0]!, uFarBake: bake[1]!, uDetail, uRock: rockTexture(gl), uSunH: this.sunHeight(uH, uFar) };
 
     const v: number[] = [];
     const idx: number[] = [];
@@ -137,6 +167,20 @@ void main(){
     return out;
   }
 
+  /** Lowest sunlit altitude above every point: what light shafts are marched against. */
+  private sunHeight(uH: Tex, uFar: Tex): Tex {
+    const gl = this.gl;
+    const dummy = texture2D(gl, 1, 1, hdr(gl));
+    const p = createProgram(gl, "sunHeight", FULLSCREEN, `in vec2 uv; out vec4 o; ${ATMOS}${HEIGHT}
+void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/length(SUN.xz), m = heightAt(p,false), t = 12.;
+  for(int i=0;i<90;i++){ m = max(m, heightAt(p+sd*t,false)-t*tn); t += max(12., t*.045); } o = vec4(m,0.,0.,1.); }`);
+    const t = createTarget(gl, 1024, 1024, hdr(gl));
+    bind(gl, t);
+    use(gl, p, { uH, uFar, uBake: dummy, uFarBake: dummy });
+    fullscreen(gl);
+    return t.color!;
+  }
+
   draw(frame: Record<string, UniformValue>, cam: Vec3, see: Frustum) {
     const gl = this.gl;
     gl.enable(gl.DEPTH_TEST);
@@ -178,9 +222,16 @@ float heroShadow(vec3 rel, float bias){
   return r/9.;
 }`;
 
+/** Soft patches of shadow under the cloud deck, from the same coverage the clouds use. */
+export const CLOUDSHADE = `
+float cloudShade(vec3 P){
+  if (P.y > 1700.) return 1.; vec3 q = P + SUN*((1950.-P.y)/SUN.y); float lane = smoothstep(700.,1900., abs(q.z-40.) + max(0.,q.x-600.)*.55); q += vec3(-6.,0.,3.)*uTime;
+  float cov = texture(uDetail, q.xz/11000.+.13).b*.75 + texture(uDetail, q.xz/3700.).b*.25;
+  return 1.-.80*smoothstep(.50,.66,cov)*lane; }`;
+
 const TERRAIN_VS = `layout(location=0) in vec2 aG; uniform vec4 uLevel; uniform vec3 uExit;
-${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uDetail;
-out vec3 vRel; out float vHole;
+${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uRock;
+out vec3 vRel, vFace; out float vHole;
 void main(){
   float c = uLevel.x; vec2 g = aG;
   vec2 w = uLevel.yz + g*c;
@@ -188,50 +239,71 @@ void main(){
   // slide odd vertices onto the coarser lattice towards the ring's rim
   float k = clamp((m - ${(GRID / 2) * 0.68})/${(GRID / 2) * 0.24}, 0., 1.);
   w -= fract(g*.5)*2.*c*k;
-  float h = heightAt(w, c < 3.);
-  if (c < 7.) {
+  // everything below depends on position only, so neighbouring rings agree and no cracks open
+  float far = max(abs(w.x-uCam.x), abs(w.y-uCam.z));
+  float h = heightAt(w, far < 170.); vec3 P = vec3(w.x, h, w.y);
+  // close up the baked normal is too soft at a cliff's lip, and a per-triangle one combs the rock into strips
+  vFace = far < 165. ? normalize(vec3(h-heightAt(w+vec2(1.5,0.),true), 1.5, h-heightAt(w+vec2(0.,1.5),true))) : vec3(0.);
+  if (far < 420.) {
+    // broken relief pushed in along the normal; only ever inwards, so cameras stay out of the rock
     vec3 n; float s, a; surface(w, n, s, a);
-    float rock = smoothstep(.82,.6,n.y)*smoothstep(8.,26.,distance(w,uExit.xz));
-    float d = textureLod(uDetail, w/61., 0.).b*2.-1. + .5*(textureLod(uDetail, (w+h*.7)/17., 0.).a*2.-1.);
-    h += rock*d*1.5*(1.-smoothstep(2.5,6.5,c));
+    float rock = smoothstep(.86,.62,n.y), lod = log2(max(.75, far/60.)*27.);
+    vec3 b = pow(abs(n), vec3(5.)); b /= b.x+b.y+b.z;
+    float d = textureLod(uRock,P.zy/41.,lod).b*b.x + textureLod(uRock,P.xz/41.,lod).b*b.y + textureLod(uRock,P.xy/41.,lod).b*b.z;
+    float e = textureLod(uRock,P.zy/11.,lod+1.9).b*b.x + textureLod(uRock,P.xz/11.,lod+1.9).b*b.y + textureLod(uRock,P.xy/11.,lod+1.9).b*b.z;
+    float amp = smoothstep(420.,150.,far)*smoothstep(5.,22.,distance(w,uExit.xz))*step(WATER+4.,h);
+    P -= n*amp*(rock*(max(0.,.80-d)*4.2 + max(0.,.75-e)*1.1) + (1.-rock)*max(0.,.7-d)*.28);
   }
-  vRel = vec3(w.x, h, w.y) - uCam;
+  vRel = P - uCam;
   vHole = uLevel.w > .5 ? max(off.x,off.y) : 1e3;
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`;
 
-const TERRAIN_FS = `in vec3 vRel; in float vHole; out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail; uniform vec3 uFocus;
-${COMMON}${ATMOS}${HEIGHT}${NOISE}${SHADOW}
+const TERRAIN_FS = `in vec3 vRel, vFace; in float vHole; out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uRock, uShade; uniform vec3 uFocus;
+uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${NOISE}${SHADOW}${CLOUDSHADE}
 // triplanar, but only along the axes that matter here
-vec4 tri(vec3 p, vec3 w){
-  vec3 dx = dFdx(p), dy = dFdy(p); vec4 s = vec4(0.);
+vec3 gX, gY; // screen derivatives of position, taken once
+vec4 tri(vec3 p, vec3 w, float k){
+  vec3 dx = gX*k, dy = gY*k; vec4 s = vec4(0.);
   if (w.x > .02) s += textureGrad(uDetail,p.zy,dx.zy,dy.zy)*w.x;
   if (w.y > .02) s += textureGrad(uDetail,p.xz,dx.xz,dy.xz)*w.y;
   if (w.z > .02) s += textureGrad(uDetail,p.xy,dx.xy,dy.xy)*w.z;
   return s;
 }
+// rock: xyz = world-space slope, w = height; cr = cracks
+vec4 triRock(vec3 p, vec3 w, float k, out float cr){
+  vec3 dx = gX*k, dy = gY*k; vec4 s = vec4(0.); cr = 0.; vec4 t;
+  if (w.x > .02) { t = textureGrad(uRock,p.zy,dx.zy,dy.zy); s += vec4(0.,t.y-.5,t.x-.5,t.z)*w.x; cr += t.w*w.x; }
+  if (w.y > .02) { t = textureGrad(uRock,p.xz,dx.xz,dy.xz); s += vec4(t.x-.5,0.,t.y-.5,t.z)*w.y; cr += t.w*w.y; }
+  if (w.z > .02) { t = textureGrad(uRock,p.xy,dx.xy,dy.xy); s += vec4(t.x-.5,t.y-.5,0.,t.z)*w.z; cr += t.w*w.z; }
+  return s;
+}
 void main(){
+  gX = dFdx(vRel); gY = dFdy(vRel);
   if (vHole < ${(GRID / 4 - 2).toFixed(1)}) discard;
   vec3 P = vRel + uCam; float dist = length(vRel); vec3 V = -vRel/dist;
   vec3 N; float sun, ao; surface(P.xz, N, sun, ao);
   // project by the drawn facet: baked normals are too soft right at a cliff's lip
-  vec3 gN = normalize(cross(dFdx(vRel), dFdy(vRel))); gN *= sign(gN.y+1e-6);
+  vec3 gN = normalize(cross(gX, gY)); gN *= sign(gN.y+1e-6); if (dot(vFace,vFace) > .5) gN = normalize(vFace);
   vec3 w = pow(abs(normalize(mix(N, gN, .85*exp(-dist/600.)*smoothstep(.8,.45,gN.y)))), vec3(7.)); w /= w.x+w.y+w.z; w = max(w-.02,0.); w /= w.x+w.y+w.z;
   float near = exp(-dist/90.), mid = exp(-dist/900.);
-  vec4 d0 = tri(P/310., w), d1 = tri(P/47., w), d2 = tri(P/7.3, w), d3 = tri(P/1.1, w);
+  vec4 d0 = tri(P/310., w, 1./310.), d1 = tri(P/47., w, 1./47.), d2 = tri(P/7.3, w, 1./7.3), d3 = near > .02 ? tri(P/1.1, w, 1./1.1) : vec4(.5);
   // second, rotated reading at an odd scale hides the tile
   vec3 Q = vec3(P.x*.79-P.z*.61, P.y+P.x*.13, P.x*.61+P.z*.79);
-  vec4 e0 = tri(Q/1130., w), e1 = tri(Q/137., w); d0 = mix(d0, e0, .55); d1 = mix(d1, e1, .5);
+  vec4 e0 = tri(Q/1130., w, 1./1130.), e1 = tri(Q/137., w, 1./137.); d0 = mix(d0, e0, .55); d1 = mix(d1, e1, .5);
   float steep = 1.-N.y;
   // rock: bedding planes bent by large noise, cracked at two scales
-  float bed = P.y + 26.*(d0.b-.5) + .22*P.x - .12*P.z;
-  float strata = texture(uDetail, vec2(bed/95., .37)).b*.6 + texture(uDetail, vec2(bed/17., .71)).b*.4;
-  vec3 rock = mix(vec3(.105,.098,.095), vec3(.29,.265,.24), smoothstep(.25,.78,strata*.38 + d1.b*.62));
-  rock = mix(rock, vec3(.33,.25,.18), .45*smoothstep(.55,.8,d0.b));
-  vec3 dd = tri(P.zxy/2.9 + d2.b*.5, w.zxy).rgb;
-  rock *= mix(1., .66+.68*d2.b, .8*mid) * mix(1., .6+.8*d3.b, near) * mix(1.,.55+.9*dd.b,near) * mix(.75,1.12,d1.a);
-  rock *= 1. - .45*near*smoothstep(.07,.0,d3.a)*smoothstep(.45,.6,dd.b);
-  rock *= vec3(.46,.49,.54);
+  float c0, c1 = 1., c2 = 1., c3; vec4 r3 = triRock(Q/390., w, 1./390., c3), r0 = triRock(P/41., w, 1./41., c0), r1 = vec4(0,0,0,.5), r2 = r1;
+  if (mid > .05) r1 = triRock(P/11., w, 1./11., c1);
+  if (near > .02) r2 = triRock(Q/2.3, w, 1./2.3, c2);
+  float bed = P.y + 150.*(e0.b-.5) + 60.*(d0.b-.5) + .22*P.x - .12*P.z;
+  float strata = texture(uDetail, vec2(bed/210., .37)).b*.6 + texture(uDetail, vec2(bed/31., e0.b*.6)).b*.4;
+  strata = mix(.5, strata, smoothstep(.42,.62,e1.b));
+  vec3 rock = mix(vec3(.040,.043,.050), vec3(.150,.150,.152), smoothstep(.22,.80,strata*.30 + d1.b*.25 + r0.w*.45));
+  rock = mix(rock, vec3(.17,.130,.095), .38*smoothstep(.55,.8,d0.b));
+  rock *= mix(1., .55+.9*r1.w, .85*mid) * mix(1., .55+.9*r2.w, near) * mix(.82,1.03,c0) * mix(1.,mix(.72,1.04,c1),mid) * mix(1.,mix(.72,1.04,c2),near) * (.8+.4*r3.w);
+  float seep = texture(uDetail, vec2((P.x+P.z)/23., P.y/260.)).b; rock *= 1.-.42*smoothstep(.56,.72,seep)*smoothstep(.35,.6,steep);
+  rock = mix(rock, vec3(.13,.135,.085), .5*near*smoothstep(.60,.75,d2.b)*smoothstep(1900.,1200.,P.y)); // lichen
   vec3 scree = mix(vec3(.095,.098,.105), vec3(.17,.175,.185), d2.b)*mix(1.,.7+.5*d3.a,near);
   float alt = P.y + 240.*(d0.b-.5) + 60.*(d1.b-.5);
   float green = smoothstep(1620.,1180.,alt);
@@ -248,18 +320,25 @@ void main(){
   float shore = smoothstep(WATER+2.6, WATER+.6, P.y); alb = mix(alb, vec3(.2,.185,.16)*(.6+.7*d3.b), shore);
   // snow settles on ledges and thins out with altitude
   float line = smoothstep(780., 1400., alt);
-  float hold = N.y + .3*(d1.b-.5) + .22*(d2.b-.5)*mid;
+  float hold = N.y + .3*(d1.b-.5) + .22*(d2.b-.5)*mid + (.52-r0.w)*.42 + (.5-r1.w)*.28*mid + (.5-r3.w)*.25;
+  hold += .5*smoothstep(3.6,.6,uExit.y-P.y+4.*(r0.w-.5)+3.*(d2.b-.5))*smoothstep(70.,20.,distance(P,uExit)); // rime over the lip
   float snow = line*smoothstep(.70-.16*line, .80-.14*line, hold);
   snow = max(snow, smoothstep(1250.,1700.,alt)*smoothstep(.50,.62,hold)*.9);
   vec3 g = (d1.rgb*2.-1.)*.5 + (d2.rgb*2.-1.)*.75*mix(.35,1.,mid) + (d3.rgb*2.-1.)*.7*near + (d0.rgb*2.-1.)*.45;
   vec3 T = normalize(cross(N, vec3(0,.02,1))), B = cross(T,N);
-  float rough = mix(mix(.35,1.35,smoothstep(.15,.4,steep)), .62, snow);
-  vec3 n = normalize(N - (T*g.x + B*g.y)*rough);
-  float rip = texture(uDetail, vec2(P.x*.9+P.z*.42, P.z*.9-P.x*.42)*vec2(.035,.16) + d2.b*.12).b; // wind crust
-  n = normalize(n + snow*mid*(texture(uDetail, vec2(P.x*.9+P.z*.42, P.z*.9-P.x*.42)*vec2(.035,.16)).rgr-.5)*vec3(.8,0.,1.4));
+  float bare = smoothstep(.15,.4,steep)*(1.-snow);
+  float rough = mix(.35, .62, snow)*(1.-.6*bare);
+  vec3 G = r3.xyz*1.6 + r0.xyz*2.6 + r1.xyz*2.0*mid + r2.xyz*1.5*near; G -= N*dot(G,N);
+  vec3 n = normalize(N - (T*g.x + B*g.y)*rough - G*mix(.12, 1., bare));
+  float rip = texture(uDetail, vec2(P.x*.9+P.z*.42+P.y*.7, P.z*.9-P.x*.42+P.y*.5)*vec2(.035,.16) + d2.b*.12).b; // wind crust
+  n = normalize(n + snow*mid*(texture(uDetail, vec2(P.x*.9+P.z*.42+P.y*.7, P.z*.9-P.x*.42+P.y*.5)*vec2(.035,.16)).rgr-.5)*vec3(.8,0.,1.4));
   vec3 sn = mix(vec3(.30,.37,.47), vec3(.50,.54,.59), clamp(d1.b*.5+rip*.35+d2.b*.3,0.,1.));
   alb = mix(alb, sn, snow);
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
+  float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
+  sun *= 1.-.88*shade*smoothstep(.45,.7,n.y); ao *= 1.-.35*shade;
+  sun *= cloudShade(P);
+  ao *= mix(1., mix(.8,1.,c0)*mix(1.,.75+.25*c1,mid)*(.7+.45*r0.w), bare);
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
   vec3 L = SUNLIGHT*nl*cs;
@@ -268,7 +347,7 @@ void main(){
   vec3 col = alb/PI*(L + amb*PI*.45);
   vec3 H = normalize(SUN+V);
   col += snow*cs*SUNLIGHT*.05*pow(max(0.,dot(n,H)),24.);
-  float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*near*pow(max(0.,dot(normalize(n+.35*(d3.rgb-.5)),H)),60.);
+  float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(normalize(n+.35*(d3.rgb-.5)),H)),60.);
   col += glint*SUNLIGHT*3.*cs;
   o = vec4(aerial(col, uCam.y, -V, dist), 1.);
 }`;

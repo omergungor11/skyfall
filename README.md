@@ -4,8 +4,9 @@ A two-minute wingsuit film that runs in your browser. A pilot steps off a 2,600 
 
 Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the mountain, pilot, forest, clouds and sound are all generated in code. There are no runtime dependencies and no asset files.
 
-![Leaving the wall](docs/leap.jpg)
-![Over the valley](docs/valley.jpg)
+![On the edge](docs/edge.jpg)
+![Down the couloir](docs/couloir.jpg)
+![The parachute opens](docs/valley.jpg)
 
 ## Run it
 
@@ -44,6 +45,11 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 
 - 2048² heightfield shaped by 700,000 erosion droplets, drawn as nested grids out to a 49 km horizon
 - closed-form atmospheric scattering shared by sky and haze
+- the pilot is modelled as a volume: distance functions for body, harness, gloves, boots and helmet are turned into one 190,000-triangle mesh at load, then skinned on the GPU
+- wings are evaluated in the vertex shader from the joints: pressurised cells, seams, air inlets, flutter
+- cloth with fibre sheen and light passing through it, clear-coated helmet, reflective visor
+- fractured rock relief pushed into the terrain along its normal, plus scattered boulders on the flown line
+- horizon-based ambient occlusion, tree and cloud shadows, and shafts of light marched through the valley haze
 - ray-marched volumetric clouds, instanced forest and grass
 - 4x MSAA in HDR, per-object motion blur, depth of field, bloom and filmic grading
 - logarithmic depth, from the helmet to the horizon
@@ -57,19 +63,27 @@ pnpm test        # physics limits, and every shot: framing, line of sight, no ca
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running, `pnpm shots` saves stills and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running, `pnpm shots` saves stills, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
 ## Versions
+
+**v0.2** (22 December 2026)
+- new pilot: a single skinned body with real proportions, full-face helmet, harness, gloved hands and boots
+- new wingsuit: the arm sits inside an inflated leading edge, with cells, inlets, seams and creases
+- new look: cold northern light, dark rock, heavy snow, red suit
+- mountain: broken rock relief, boulders, snow that settles in hollows, snow-laden spruces
+- light: ambient occlusion, tree and cloud shadows, light shafts
+- fixed: grain and jitter now depend on time only, so a frame is identical however you reach it
 
 **v0.1** (22 December 2026)
 - first complete film: 20 shots, 112 seconds
 - flight physics, eroded mountain, forest, clouds, smoke, parachute, synthesised sound
 - film, chase, helmet and orbit cameras
 
-**Next, v0.2**
-- a realistic pilot and wingsuit in place of the current simple figure
-- finer rock, snow and ground detail
-- better lighting and anti-aliasing
+**Next**
+- temporal anti-aliasing
+- true overhangs on the exit wall
+- richer grass and meadow
 
 ## License
 

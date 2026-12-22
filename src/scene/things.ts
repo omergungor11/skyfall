@@ -1,8 +1,8 @@
 import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, texture3D, updateMesh, use } from "../gfx/gl";
-import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
-import { SHADOW } from "./land";
-import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
+import { createMesh, createProgram, drawMesh, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
+import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
+import { CLOUDSHADE, SHADOW } from "./land";
+import { couloir, EDGE_X, heightAt, normalAt, SIZE, WATER_Y } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { fbm, noise2, rng } from "../math/noise";
@@ -15,33 +15,37 @@ const COMMON = `uniform vec3 uCam; uniform mat4 uVP; uniform float uTime;`;
 // --------------------------------------------------------------- trees ---
 const CHUNK = 256;
 interface Chunk { x: number; z: number; lo: number; hi: number; n: number; near: Mesh; mid: Mesh; far: Mesh }
-const conifer = (tiers: number, seg: number): Float32Array => {
+/** Spruce in unit height: whorls of drooping branch cards round a dark core. Floats: position, tint, along, across. */
+const conifer = (whorls: number, arms: number): Float32Array => {
   const v: number[] = [];
-  const cone = (y0: number, y1: number, r0: number, droop: number, tint: number) => {
-    for (let i = 0; i < seg; i++) {
-      const a = (i / seg) * 6.2832 + y0 * 9;
-      const b = ((i + 1) / seg) * 6.2832 + y0 * 9;
-      const m = (a + b) / 2;
-      const p = (g: number, r: number, y: number, t: number) => v.push(Math.cos(g) * r, y, Math.sin(g) * r, t);
-      if (tiers > 1) {
-        // jagged skirt: branch tips reach out and hang below the notches
-        p(a, r0 * 0.62, y0 + droop, tint * 0.55); p(m, 0, y1, 1); p(m, r0, y0 - droop * 0.6, tint);
-        p(m, r0, y0 - droop * 0.6, tint); p(m, 0, y1, 1); p(b, r0 * 0.62, y0 + droop, tint * 0.55);
-      } else {
-        p(a, r0, y0, tint * 0.6); p(m, 0, y1, 1); p(b, r0, y0, tint * 0.6);
-      }
+  const r = rng(whorls * 7 + 1);
+  const p = (a: number, d: number, y: number, tint: number, s: number, w: number) => v.push(Math.cos(a) * d, y, Math.sin(a) * d, tint, s, w);
+  const core = (rad: number, tint: number, n: number) => {
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.2832, b = ((i + 1) / n) * 6.2832;
+      p(a, rad, 0.06, tint, 0.5, 0); p((a + b) / 2, 0, 1, 0.9, 0.5, 0); p(b, rad, 0.06, tint, 0.5, 0);
     }
   };
-  if (tiers === 1) cone(0.02, 1, 0.17, 0, 0.7);
-  else {
-    for (let k = 0; k < tiers; k++) {
-      const q = k / tiers;
-      cone(0.1 + q * 0.8, Math.min(1, 0.1 + q * 0.8 + 0.34), 0.2 * (1 - q * 0.86), 0.035, 0.75 + 0.25 * q);
+  if (whorls === 1) return core(0.15, 0.45, 6), new Float32Array(v);
+  core(0.07, 0.2, 5);
+  for (let k = 0; k < whorls; k++) {
+    const q = k / whorls;
+    const y = 0.09 + 0.88 * q;
+    const R = 0.225 * Math.pow(1 - q, 0.8) + 0.012;
+    for (let i = 0; i < arms; i++) {
+      const a = ((i + (k % 2) * 0.5 + (r() - 0.5) * 0.5) / arms) * 6.2832;
+      const l = R * (0.72 + 0.5 * r());
+      const w = 0.42 + 1.3 / arms;
+      const dy = -l * (0.55 - 0.35 * q) + (r() - 0.5) * 0.02;
+      const c = 0.45 + 0.35 * q;
+      for (const s of [-1, 1]) {
+        p(a, 0, y + l * 0.22, c * 0.6, 0, 0); p(a, l, y + dy, c + 0.2, 1, 0); p(a + s * w, l * 0.66, y + dy * 0.72 - 0.012, c * 0.8, 0.6, s);
+      }
     }
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * 6.2832, b = ((i + 1) / 4) * 6.2832, r = 0.014;
-      v.push(Math.cos(a) * r, -0.05, Math.sin(a) * r, -1, 0, 0.5, 0, -1, Math.cos(b) * r, -0.05, Math.sin(b) * r, -1);
-    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * 6.2832, b = ((i + 1) / 4) * 6.2832;
+    p(a, 0.013, -0.05, -1, 0, 0); p(a, 0, 0.5, -1, 0, 0); p(b, 0.013, -0.05, -1, 0, 0);
   }
   return new Float32Array(v);
 };
@@ -50,9 +54,11 @@ export class Trees {
   private chunks: Chunk[] = [];
   private prog: Program;
   readonly total: number;
+  /** where trees keep the sun off the ground, splatted once */
+  readonly shade: Tex;
   constructor(private gl: GL, t: Terrain, f: Flight) {
-    const near = conifer(8, 9);
-    const mid = conifer(4, 5);
+    const near = conifer(15, 9);
+    const mid = conifer(8, 5);
     const far = conifer(1, 5);
     const rand = rng(4);
     const land = f.samples.at(-1)!.p;
@@ -84,6 +90,7 @@ export class Trees {
         total++;
       }
     this.total = total;
+    this.shade = this.splat(cells);
     for (const [key, list] of cells) {
       const buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -92,29 +99,58 @@ export class Trees {
       this.chunks.push({
         x: Math.floor(key / 100) * CHUNK - half + CHUNK / 2, z: (key % 100) * CHUNK - half + CHUNK / 2,
         lo: list.reduce((m, v, i) => (i % 6 === 1 ? Math.min(m, v) : m), 1e9), hi: 26 + list.reduce((m, v, i) => (i % 6 === 1 ? Math.max(m, v) : m), -1e9),
-        n: list.length / 6, near: createMesh(gl, [3, 1], near, undefined, inst), mid: createMesh(gl, [3, 1], mid, undefined, inst), far: createMesh(gl, [3, 1], far, undefined, inst),
+        n: list.length / 6, near: createMesh(gl, [3, 3], near, undefined, inst), mid: createMesh(gl, [3, 3], mid, undefined, inst), far: createMesh(gl, [3, 3], far, undefined, inst),
       });
     }
     this.prog = createProgram(gl, "trees",
-      `layout(location=0) in vec3 aP; layout(location=1) in float aT; layout(location=2) in vec4 iP; layout(location=3) in vec2 iR;
-${COMMON}${DEPTH}${HEIGHT} out vec3 vRel, vN, vL; out float vT, vR, vSun, vAo;
+      `layout(location=0) in vec3 aP; layout(location=1) in vec3 aT; layout(location=2) in vec4 iP; layout(location=3) in vec2 iR;
+${COMMON}${DEPTH}${HEIGHT} out vec3 vRel, vN, vT; out float vR, vSun, vAo;
 void main(){
-  vL = aP*iP.w; float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; p.xz = r*p.xz*(.8+.5*fract(iR.x*7.));
+  float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; p.xz = r*p.xz*(.8+.5*fract(iR.x*7.));
   vec3 P = iP.xyz + p*iP.w; P.xz += .012*iP.w*p.y*p.y*sin(uTime*1.3+iR.x*30.);
-  vRel = P-uCam; vN = normalize(vec3(p.x, .09+.05*p.y, p.z)); vT=aT; vR=iR.x;
+  vRel = P-uCam; vN = normalize(vec3(p.x, .10+.05*p.y, p.z)); vT = aT; vR = iR.x;
   vec3 n; surface(iP.xz, n, vSun, vAo); gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vN, vL; in float vT, vR, vSun, vAo; out vec4 o; uniform sampler2D uDetail; ${COMMON}${ATMOS}
+      `in vec3 vRel, vN, vT; in float vR, vSun, vAo; out vec4 o; uniform sampler2D uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
-  float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(vN);
-  float nd = texture(uDetail, vec2(atan(vL.x,vL.z)*.9, vL.y*.16+vR)).b; float cl = exp(-dist/140.);
-  if (vT > 0. && nd + vT*.55 < .74*cl) discard;
-  vec3 alb = (.55+.9*mix(.5,nd,cl))*mix(vec3(.018,.034,.014), vec3(.05,.066,.022), fract(vR*13.7)); float ao = max(vT,.25);
-  if (vT < 0.) { alb = vec3(.06,.04,.028); ao = .5; }
-  float nl = max(0., dot(N,SUN)*.7+.3), back = pow(max(0.,dot(-V,SUN)),4.)*.5;
-  vec3 col = alb/PI*((SUNLIGHT*(nl+back))*vSun*ao + SKYLIGHT*1.5*ao*vAo*(.6+.4*N.y));
+  float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(vN); vec3 P = vRel+uCam;
+  float cl = exp(-dist/90.), s = vT.y, a = abs(vT.z), nd = texture(uDetail, vec2(s*1.3+vR*5., vT.z*.8+vT.x*2.3+vR)).b;
+  // needles: twigs angled off the branch, ragged towards the edge
+  float twig = abs(fract(s*9. - a*2.6)-.5)*2.;
+  if (vT.x > 0. && a > .02 && twig < (a*1.5-.25+(nd-.5)*1.4)*min(1.,cl*1.6)) discard;
+  vec3 alb = (.5+nd)*mix(vec3(.014,.030,.016), vec3(.036,.052,.024), fract(vR*13.7)); float ao = clamp(vT.x,.12,1.)*mix(.55,1.,s);
+  float sn = smoothstep(620.,1250.,P.y+260.*(vR-.5))*smoothstep(.62,.86, nd+.36*s*(1.-.8*a))*step(0.,vT.x);
+  alb = mix(alb, vec3(.52,.56,.62), sn*.8); ao = mix(ao, max(ao,.7), sn);
+  if (vT.x < 0.) { alb = vec3(.05,.038,.030); ao = .5; }
+  float nl = max(0., dot(N,SUN)*.75+.25), back = pow(max(0.,dot(-V,SUN)),4.)*.5*(1.-sn);
+  vec3 col = alb/PI*((SUNLIGHT*(nl+back))*vSun*cloudShade(P)*ao + SKYLIGHT*1.5*ao*vAo*(.6+.4*N.y));
   o = vec4(aerial(col, uCam.y, -V, dist), 1.);
 }`);
+  }
+  private splat(cells: Map<number, number[]>): Tex {
+    const gl = this.gl;
+    const n = 4096;
+    const c = SIZE / n;
+    const d = new Uint8Array(n * n);
+    const [sx, sy, sz] = SUN;
+    for (const list of cells.values())
+      for (let k = 0; k < list.length; k += 6) {
+        const size = list[k + 3]!;
+        // a cone's shadow is a triangle: discs that shrink along it
+        for (let q = 0; q < 6; q++) {
+          const y = (q / 6) * size;
+          const x = (list[k]! - (sx / sy) * y + SIZE / 2) / c - 0.5;
+          const z = (list[k + 2]! - (sz / sy) * y + SIZE / 2) / c - 0.5;
+          const rad = (0.19 * size * (1 - q / 6)) / c + 0.35;
+          for (let j = Math.max(0, Math.ceil(z - rad - 0.7)); j <= Math.min(n - 1, z + rad + 0.7); j++)
+            for (let i = Math.max(0, Math.ceil(x - rad - 0.7)); i <= Math.min(n - 1, x + rad + 0.7); i++) {
+              const v = 255 * Math.min(1, Math.max(0, rad + 0.5 - Math.hypot(i - x, j - z)));
+              const o = j * n + i;
+              if (v > d[o]!) d[o] = v;
+            }
+        }
+      }
+    return texture2D(gl, n, n, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, d);
   }
   draw(frame: U, maps: U, cam: Vec3, see: Frustum, zoom: number) {
     const gl = this.gl;
@@ -127,7 +163,115 @@ void main(){
       // distance to the box, so a chunk next to the camera never drops detail
       const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, c.lo - cam[1], cam[1] - c.hi), Math.max(0, Math.abs(z) - r)) / zoom;
       if (l > 7000 || !see([x - r, c.lo - cam[1] - 2, z - r], [x + r, c.hi - cam[1], z + r])) continue;
-      drawMesh(gl, l < 70 ? c.near : l < 420 ? c.mid : c.far, c.n);
+      drawMesh(gl, l < 40 ? c.near : l < 240 ? c.mid : c.far, c.n);
+    }
+  }
+}
+
+// --------------------------------------------------------------- rocks ---
+const RC = 96;
+/** Unit boulder: a sphere cut by random planes. */
+const boulder = (seed: number, sub: number): Float32Array => {
+  const r = rng(seed);
+  const cuts = Array.from({ length: 13 }, () => ({ n: norm([r() - 0.5, r() - 0.5, r() - 0.5]), d: 0.5 + 0.34 * r() }));
+  const sq: Vec3 = [1, 0.62 + 0.3 * r(), 0.7 + 0.5 * r()];
+  const f = (v: Vec3): Vec3 => {
+    let p = norm(v);
+    for (const c of cuts) {
+      const d = p[0] * c.n[0] + p[1] * c.n[1] + p[2] * c.n[2];
+      if (d > c.d) p = sub3(p, scale(c.n, d - c.d));
+    }
+    p = scale(p, 1 + 0.07 * noise2(p[0] * 4 + seed, p[1] * 4 + p[2] * 3));
+    return [p[0] * sq[0], p[1] * sq[1], p[2] * sq[2]];
+  };
+  let tris: Vec3[][] = [];
+  const O: Vec3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]];
+  for (const [a, b, c] of [[0, 1, 2], [1, 3, 2], [3, 4, 2], [4, 0, 2], [1, 0, 5], [3, 1, 5], [4, 3, 5], [0, 4, 5]]) tris.push([O[a!]!, O[b!]!, O[c!]!]);
+  for (let k = 0; k < sub; k++)
+    tris = tris.flatMap(([a, b, c]) => {
+      const [x, y, z] = [norm(add(a!, b!)), norm(add(b!, c!)), norm(add(c!, a!))];
+      return [[a!, x, z], [x, b!, y], [z, y, c!], [x, y, z]];
+    });
+  return new Float32Array(tris.flat().flatMap(f));
+};
+const sub3 = sub;
+interface Pile { x: number; z: number; y: number; k: number; n: number; near: Mesh; far: Mesh }
+/** Fallen blocks along the flown line: the thing that gives the ground its scale. */
+export class Rocks {
+  private piles: Pile[] = [];
+  private prog: Program;
+  constructor(private gl: GL, t: Terrain, f: Flight) {
+    const shapes = [3, 11, 29].map((s) => ({ near: boulder(s, 3), far: boulder(s, 1) }));
+    const cells = new Map<string, number[]>();
+    const rand = rng(17);
+    const put = (x: number, z: number, size: number, steepest: number) => {
+      const n = normalAt(t, x, z, 5);
+      if (n[1] < steepest || Math.hypot(x - f.exit[0], z - f.exit[2]) < 7) return;
+      const h = heightAt(t, x, z);
+      if (h < WATER_Y + 1) return;
+      const key = `${Math.floor(x / RC)},${Math.floor(z / RC)},${Math.floor(rand() * 3)}`;
+      let c = cells.get(key);
+      if (!c) cells.set(key, (c = []));
+      c.push(x, h - size * (0.2 + 0.4 * rand()), z, size, rand(), rand());
+    };
+    for (let i = 0; i < 90000; i++) {
+      // most lie in the couloir and at the foot of its walls, in drifts
+      const s = -60 + 3000 * rand();
+      const off = (rand() - 0.5) * 2;
+      const x = EDGE_X + s;
+      const z = couloir(Math.max(0, s)) + Math.sign(off) * Math.pow(Math.abs(off), 1.3) * 190;
+      const drift = fbm(x / 38, z / 38, 3) + 0.25 * noise2(x / 9, z / 9);
+      if (drift + 0.35 * rand() < 0.16) continue;
+      put(x, z, Math.min(3.6, 0.16 / Math.pow(1 - rand() * 0.9985, 0.52)), 0.6);
+    }
+    const land = f.samples.at(-1)!.p;
+    for (let i = 0; i < 500; i++) {
+      const a = rand() * 6.283, d = 14 + 260 * Math.sqrt(rand());
+      put(land[0] + Math.cos(a) * d, land[2] + Math.sin(a) * d, 0.12 / Math.pow(1 - rand() * 0.99, 0.5), 0.8);
+    }
+    for (const [key, list] of cells) {
+      const [cx, cz, k] = key.split(",").map(Number) as [number, number, number];
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
+      const inst = { buffer, layout: [4, 2] };
+      this.piles.push({
+        x: (cx + 0.5) * RC, z: (cz + 0.5) * RC, y: list[1]!, k, n: list.length / 6,
+        near: createMesh(gl, [3], shapes[k]!.near, undefined, inst), far: createMesh(gl, [3], shapes[k]!.far, undefined, inst),
+      });
+    }
+    this.prog = createProgram(gl, "rocks",
+      `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec2 iR;
+${COMMON}${DEPTH}${HEIGHT} out vec3 vRel, vL; out float vSun, vAo, vH;
+void main(){
+  float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
+  float d = distance(iP.xyz,uCam); float s = iP.w*smoothstep(1.2,3.5,d-iP.w)*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
+  vL = p*iP.w; vH = p.y; vec3 n; surface(iP.xz, n, vSun, vAo);
+  if (s < .02) { gl_Position = vec4(2.); return; }
+  vRel = iP.xyz + p*s - uCam; gl_Position = logz(uVP*vec4(vRel,1.));
+}`,
+      `in vec3 vRel, vL; in float vSun, vAo, vH; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
+void main(){
+  float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(cross(dFdx(vRel),dFdy(vRel))); if (dot(N,V) < 0.) N = -N;
+  vec3 P = vRel+uCam, w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z; vec3 q = vL/2.6;
+  vec4 x = texture(uRock,q.zy), y = texture(uRock,q.xz), z = texture(uRock,q.xy); vec4 r = x*w.x+y*w.y+z*w.z;
+  vec3 G = vec3(0.,x.y-.5,x.x-.5)*w.x + vec3(y.x-.5,0.,y.y-.5)*w.y + vec3(z.x-.5,z.y-.5,0.)*w.z; vec3 n = normalize(N - 1.6*G*exp(-dist/60.));
+  vec3 alb = mix(vec3(.045,.048,.055), vec3(.145,.145,.15), r.b)*mix(.65,1.05,r.a);
+  float sn = smoothstep(760.,1250.,P.y)*smoothstep(.38,.62, n.y+.35*(.5-r.b)+.12*vH); alb = mix(alb, vec3(.47,.52,.58), sn);
+  float ao = vAo*mix(.35,1.,smoothstep(-.5,.45,vH)); float sun = vSun*cloudShade(P)*smoothstep(-.7,-.1,vH);
+  vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + SKYLIGHT*1.4*ao*(.4+.6*(.5+.5*n.y)));
+  o = vec4(aerial(col, uCam.y, -V, dist), 1.);
+}`);
+  }
+  draw(frame: U, maps: U, cam: Vec3, see: Frustum) {
+    const gl = this.gl;
+    gl.disable(gl.CULL_FACE);
+    use(gl, this.prog, frame, maps);
+    for (const c of this.piles) {
+      const x = c.x - cam[0], z = c.z - cam[2], r = RC / 2 + 4;
+      const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, Math.abs(z) - r));
+      if (l > 1000 || !see([x - r, c.y - cam[1] - 90, z - r], [x + r, c.y - cam[1] + 90, z + r])) continue;
+      drawMesh(gl, l < 45 ? c.near : c.far, c.n);
     }
   }
 }

@@ -1,5 +1,12 @@
 # Architecture Decisions
 
+## D-005: Görsel yön "soğuk kuzey", kapalı kask (2026-12-22)
+**Karar**: Koyu kaya, bol kar, soğuk ışık, kırmızı kıyafet. Kullanıcı üç yönün karşılaştırmasından seçti.
+
+## D-004: Pilot SDF'ten bir kez üretilir, GPU'da skinning yapılır (2026-12-22)
+**Gerekçe**: Omuz ve kalça doğal birleşir; CPU'da kare başına mesh kurmak üçgen sayısıyla ölçeklenmiyordu.
+**Etki**: Kanatlar ayrı: vertex shader'da eklemlerden hesaplanır. Paraşüt hâlâ CPU'da.
+
 ## D-003: Uçuş baştan sona önceden hesaplanır (2026-12-22)
 **Karar**: Simülasyon açılışta bir kez koşar, film kaydı oynatır.
 **Gerekçe**: Kameralar pilotun gideceği yeri bilir; ağır çekim ve sarma bedava gelir.

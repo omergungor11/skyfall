@@ -1,6 +1,6 @@
 {
   "name": "skyfall",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "A cinematic wingsuit flight, simulated with real aerodynamics and drawn by a tiny from-scratch WebGL2 engine.",
@@ -12,7 +12,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "shots": "tsx scripts/shots.ts",
-    "render": "tsx scripts/render.ts"
+    "render": "tsx scripts/render.ts",
+    "look": "tsx scripts/look.ts",
+    "perf": "tsx scripts/perf.ts",
+    "pure": "tsx scripts/pure.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
