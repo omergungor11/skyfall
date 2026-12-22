@@ -18,7 +18,7 @@ const fly = (steer: (p: Player, s: Sample) => void, seconds = 200) => {
   }
   return p;
 };
-/** Someone with four keys and ordinary eyes: aims 120 m down the line, taps left or right, pulls when low. */
+/** Someone with four keys and ordinary eyes: aims 120 m down the line, taps left or right, pulls when told to. */
 const person = (flare: number) => (p: Player, s: Sample) => {
   const h = Math.hypot(s.v[0], s.v[2]) || 1;
   if (p.sim.phase <= Phase.Flight) {
@@ -27,7 +27,7 @@ const person = (flare: number) => (p: Player, s: Sample) => {
     const off = (s.v[0] * dz - s.v[2] * 120) / h / Math.hypot(120, dz);
     p.input.turn = off > 0.06 ? 1 : off < -0.06 ? -1 : 0;
     p.input.pitch = s.agl < 25 ? 1 : s.agl > 60 && s.p[0] < -300 ? -1 : 0;
-    if (p.sim.phase === Phase.Flight && s.p[1] - floor < 330) p.action();
+    if (p.hint(floor).startsWith("Space now")) p.action();
   } else {
     p.input.turn = 0;
     p.input.pitch = s.agl < flare ? 1 : 0;
@@ -62,6 +62,21 @@ describe("the player's flight", () => {
     // x forward, z to the right
     expect(heading(1)).toBeGreaterThan(heading(0) + 0.3);
     expect(heading(-1)).toBeLessThan(heading(0) - 0.3);
+  });
+  it("answers a key at once, a tap gently, and lets go as fast", () => {
+    const bank = (hold: number, at: number) => {
+      const p = fly((q) => (q.input.turn = q.clock > 40 && q.clock < 40 + hold ? 1 : 0), 39 + at);
+      return p.flight.samples.at(-1)!.bank;
+    };
+    expect(bank(9, 0.5)).toBeGreaterThan(0.6);
+    expect(Math.max(bank(0.1, 0.2), bank(0.1, 0.3), bank(0.1, 0.4))).toBeLessThan(0.45);
+    expect(Math.abs(bank(1, 1.6))).toBeLessThan(0.15);
+  });
+  it("loads the suit in a turn, within what a body stands", () => {
+    const s = fly((q) => (q.input.turn = q.clock > 40 ? 1 : 0), 42).flight.samples.at(-1)!;
+    expect(s.g).toBeGreaterThan(1.25);
+    const all = fly((q) => { q.input.turn = Math.sin(q.clock * 2) > 0 ? 1 : -1; q.input.pitch = Math.sin(q.clock * 3.1) > 0 ? 1 : -1; }, 60).flight.samples;
+    for (const x of all) if (x.phase === Phase.Flight) expect(x.g).toBeLessThan(4);
   });
   it("can be flown to the meadow with four keys, and a flare makes the difference", () => {
     const soft = fly(person(7));

@@ -112,6 +112,8 @@ export const createSim = (terrain: Terrain, input?: Input) => {
   let touch = 0;
   // hands take a moment
   let turn = 0;
+  let held = 0;
+  let lastTurn = 0;
   let pitch = 0;
   const samples: Sample[] = [];
   const go = (n: Phase) => ((phase = n), (since = 0));
@@ -136,8 +138,12 @@ export const createSim = (terrain: Terrain, input?: Input) => {
   const step = () => {
     if (phase === Phase.Done || (outcome && outcome !== "landed" && outcome !== "hard")) return;
     if (input) {
-      turn += (clamp(input.turn, -1, 1) - turn) * damp(6, DT);
-      pitch += (clamp(input.pitch, -1, 1) - pitch) * damp(6, DT);
+      // a key is all or nothing: a tap asks for a half bank, holding it for all of it
+      const want = clamp(input.turn, -1, 1);
+      held = want !== 0 && Math.sign(want) === Math.sign(lastTurn) ? held + DT : 0;
+      lastTurn = want;
+      turn += (want * mix(0.5, 1, smoothstep(0.12, 0.5, held)) - turn) * damp(14, DT);
+      pitch += (clamp(input.pitch, -1, 1) - pitch) * damp(14, DT);
     }
     const agl = p[1] - ground(p[0], p[2]);
     const wind = windAt(p, t, agl);
@@ -177,10 +183,14 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       const spd = Math.max(12, Math.hypot(v[0], v[2]));
       let aCmd: number;
       // a half-filled suit barely answers; full control comes with speed, clear of the wall
-      const say = inflate * smoothstep(3, 9, t - ev.exit);
+      const say = inflate * smoothstep(2.5, 6.5, t - ev.exit);
       const look = clamp(spd * 1.6, 25, 110);
       const past2 = s > EDGE2;
-      if (input) aCmd = pitch < 0 ? mix(0.27, 0.07, -pitch * say) : mix(0.27, 0.58, pitch * say);
+      if (input) {
+        aCmd = pitch < 0 ? mix(0.27, 0.05, -pitch * say) : mix(0.27, 0.62, pitch * say);
+        // in a turn a pilot loads the suit, or the bank only slides them sideways and down
+        aCmd = Math.min(0.66, aCmd + 0.26 * (1 / Math.max(0.5, Math.cos(bank)) - 1) * (1 + Math.min(0, pitch)));
+      }
       else if (qd < 260 && phase === Phase.Exit) aCmd = clamp(theta - gamma, 0.1, 0.62);
       else if (past2) aCmd = 0.29; // best glide out over the valley
       else {
@@ -194,16 +204,18 @@ export const createSim = (terrain: Terrain, input?: Input) => {
       // stand off the wall while the suit is still filling: head-low, then pitch up
       const thetaCmd = phase === Phase.Exit && qd < 260 ? mix(0.15, -0.62, smoothstep(0, 1.6, since)) : gamma + aCmd;
       const auth = clamp(qd / 350, 0.12, 1);
-      thetaDot += (auth * 34 * (thetaCmd - theta) - (2.2 + 8.5 * Math.sqrt(auth)) * thetaDot) * DT;
+      // a person flies with arms and legs at full authority; the film's autopilot is gentler
+      const [stiff, calm] = input && phase === Phase.Flight ? [80, 13] : [34, 8.5];
+      thetaDot += (auth * stiff * (thetaCmd - theta) - (2.2 + calm * Math.sqrt(auth)) * thetaDot) * DT;
       theta += thetaDot * DT;
 
       const lx = p[0] + look * 1.25;
       const home = Math.hypot(target[0] - p[0], target[2] - p[2]);
       const want: Vec3 = !past2 ? norm([lx - p[0], 0, line(lx - EDGE_X) - p[2]]) : home > 90 ? norm([target[0] - p[0], 0, target[2] - p[2]]) : heading;
       const side = heading[0] * want[2] - heading[2] * want[0];
-      const bCmd = input ? turn * 1.0 * say : phase === Phase.Exit ? 0 : clamp(Math.atan((2.2 * side * spd * spd) / (look * G)), -1.0, 1.0);
+      const bCmd = input ? turn * 1.08 * say : phase === Phase.Exit ? 0 : clamp(Math.atan((2.2 * side * spd * spd) / (look * G)), -1.0, 1.0);
       const wob = 0.05 * noise2(t * 0.9, 3) + 0.02 * noise2(t * 3.1, 8);
-      bankDot += (16 * (bCmd + wob - bank) - 7 * bankDot) * DT;
+      bankDot += (input ? 62 * (bCmd + wob - bank) - 12.5 * bankDot : 16 * (bCmd + wob - bank) - 7 * bankDot) * DT;
       bank += bankDot * DT;
 
       // --- aerodynamics ---
@@ -268,13 +280,13 @@ export const createSim = (terrain: Terrain, input?: Input) => {
         const side = h[0] * want[2] - h[2] * want[0];
         const ahead = h[0] * want[0] + h[2] * want[2];
         const err = Math.atan2(side, ahead);
-        bCmd = input ? 0.6 * turn : clamp(err * 0.7, -0.42, 0.42) * smoothstep(4, 14, agl);
+        bCmd = input ? 0.75 * turn : clamp(err * 0.7, -0.42, 0.42) * smoothstep(4, 14, agl);
         const flare = agl < STAND + 2.6 ? smoothstep(STAND + 2.6, STAND + 0.2, agl) : 0;
         const hold = input ? Math.max(0, pitch) : flare;
-        brake += (Math.max(hold, 0.12 * Math.abs(bCmd)) - brake) * damp(hold > 0 ? 7 : 2, DT);
+        brake += (Math.max(hold, 0.12 * Math.abs(bCmd)) - brake) * damp(hold > 0 ? (input ? 10 : 7) : input ? 5 : 2, DT);
         dive = input ? Math.max(0, -pitch) : 0;
       }
-      bankDot += (5 * (bCmd - bank) - 3.6 * bankDot) * DT;
+      bankDot += (input ? 15 * (bCmd - bank) - 6.2 * bankDot : 5 * (bCmd - bank) - 3.6 * bankDot) * DT;
       bank += bankDot * DT;
       const liftDir = rotate(lift0, vd, bank);
       const S = CANOPY.area;
