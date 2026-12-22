@@ -159,7 +159,10 @@ describe("a carved wall", () => {
       const got = run(from, way, 18, 85, rand());
       const end = got?.p ?? addScaled(from, way, 18);
       const depth = walls.carved(end[0], end[2]) ? walls.rock(...end) : heightAt(terrain, end[0], end[2]) - end[1];
-      deep.push(depth > 0 ? Math.min(depth, away(end), front(end, [1, 0, 0]), front(end, [-1, 0, 0]), front(end, [0, 0, 1]), front(end, [0, 0, -1])) : 0);
+      // how far in: to the nearest drawn face, or back the way he came, out of the measured ground
+      let back = 0;
+      if (got?.ground) while (back < 8 && heightAt(terrain, end[0] - way[0] * back, end[2] - way[2] * back) > end[1] - way[1] * back) back += 0.05;
+      deep.push(depth > 0 ? Math.min(depth, away(end), got?.ground ? back : Infinity) : 0);
       if (!got && depth > 0) through++;
       tries[i % 2 ? "seam" : "rock"]++;
     }
