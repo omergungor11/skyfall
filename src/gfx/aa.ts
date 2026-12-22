@@ -4,8 +4,9 @@ import { NOISE } from "./glsl";
  * Last pass: an edge search on the graded picture (after FXAA 3.11), then grain, fade and film bars.
  * It catches what 4x MSAA cannot once a bright sky has been tone mapped: stepped ridges and thin dark lines.
  * It reads this frame only. uSrc.a holds the brightness.
+ * Under TAA the edges arrive smooth, and a second search would only soften them: a mild sharpening takes its place.
  */
-export const SMOOTH = `in vec2 uv; out vec4 o; uniform sampler2D uSrc; uniform float uFade, uBars, uAspect, uSeed;
+export const SMOOTH = `in vec2 uv; out vec4 o; uniform sampler2D uSrc; uniform float uFade, uBars, uAspect, uSeed, uTaa, uSharp;
 ${NOISE}
 float L(vec2 p){ return textureLod(uSrc,p,0.).a; }
 vec3 smoothed(){
@@ -37,8 +38,14 @@ vec3 smoothed(){
   k = max(k, sub_*.6);
   return textureLod(uSrc, uv + across*k, 0.).rgb;
 }
+vec3 sharpened(){ // unsharp mask that may not leave the range of its neighbours, so no halos
+  ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uSrc,0)-1;
+  vec3 c = texelFetch(uSrc,p,0).rgb, lo = c, hi = c, s = vec3(0.);
+  for(int i=0;i<4;i++){ vec3 n = texelFetch(uSrc, clamp(p+ivec2(i<2 ? i*2-1 : 0, i<2 ? 0 : i*2-5), ivec2(0), m),0).rgb; lo = min(lo,n); hi = max(hi,n); s += n; }
+  return clamp(c + (c-s*.25)*uSharp, lo, hi);
+}
 void main(){
-  vec3 x = smoothed(); float l = dot(x, vec3(.2126,.7152,.0722));
+  vec3 x = uTaa > .5 ? sharpened() : smoothed(); float l = dot(x, vec3(.2126,.7152,.0722));
   float g = hash12(gl_FragCoord.xy+uSeed*vec2(17.3,9.1))+hash12(gl_FragCoord.xy*1.3+uSeed*7.7)-1.; x += g*.022*(1.-l*.6);
   x *= uFade;
   if (uBars > 0.) x *= smoothstep(0., .0015, .5*uAspect/uBars - abs(uv.y-.5));

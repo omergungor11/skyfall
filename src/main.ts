@@ -46,6 +46,7 @@ const start = async () => {
   let dist = 9;
   const sharp = Math.min(devicePixelRatio, 1.5);
   let scaleRes = sharp;
+  const fine = r.scale; // TAA draws the scene at this share of the output, and gives that up first when frames run late
   let sound: Sound | null = null;
   let muted = false;
   let frameNo = 0;
@@ -70,7 +71,7 @@ const start = async () => {
   };
 
   /** Draw one instant. Everything is a pure function of time, so stills and video match playback. */
-  const draw = (nudge?: (c: Camera) => Camera): { near: number; shot: number; rate: number } => {
+  const draw = (nudge?: (c: Camera) => Camera, live = false, samples = 1): { near: number; shot: number; rate: number } => {
     const at = director.at(film);
     if (mode === 0) sim = at.sim;
     const rate = mode === 0 ? at.rate : 1;
@@ -91,7 +92,7 @@ const start = async () => {
     if (nudge) cam = prevCam = nudge(cam);
     let fade = 1;
     if (mode === 0) fade = smoothstep(0, 1.6, film) * smoothstep(director.length, director.length - 1.8, film);
-    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: nudge ? 0 : Math.floor((mode === 0 ? film : sim) * 60) });
+    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: nudge ? 0 : Math.floor((mode === 0 ? film : sim) * 60), cut: `${mode} ${mode === 0 ? at.index : ""}` }, live, samples);
     frameNo++;
     telemetry(s);
     return { near: len(sub(cam.eye, s.p)), shot: at.index, rate };
@@ -107,7 +108,7 @@ const start = async () => {
     const sh = 1 / 150;
     const cam = player.camera(view, t, r.head);
     const hit = player.sim.outcome === "rock" || player.sim.outcome === "low";
-    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60) });
+    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view }, true);
     frameNo++;
     telemetry(s);
     return { s, near: len(sub(cam.eye, s.p)) };
@@ -118,15 +119,26 @@ const start = async () => {
     length: director.length,
     shots: director.shots.map((s) => ({ name: s.name, dur: s.dur })),
     trees: r.treeCount,
-    seek: (t: number, m = 0) => {
+    /** One instant on its own: the same pixels whatever came before. `samples` > 1 averages shifted drawings. */
+    seek: (t: number, m = 0, samples = 1) => {
       mode = m;
       if (m) sim = t;
       else film = t;
-      draw();
+      draw(undefined, false, samples);
+      gl.finish();
+    },
+    /** Frames 1/60 s apart ending at `t`, drawn as live play draws them. */
+    live: (t: number, frames = 1, m = 0) => {
+      mode = m;
+      for (let i = frames - 1; i >= 0; i--) {
+        if (m) sim = t - i / 60;
+        else film = t - i / 60;
+        draw(undefined, true);
+      }
       gl.finish();
     },
     /** Time stands still, the camera wavers by less than a pixel: for measuring shimmer. */
-    waver: (t: number, i: number) => {
+    waver: (t: number, i: number, samples = 0) => {
       mode = 0;
       film = t;
       draw((c) => {
@@ -134,7 +146,7 @@ const start = async () => {
         const a = ((i * 0.618) % 1) - 0.5;
         const b = ((i * 0.755) % 1) - 0.5;
         return { ...c, target: [c.target[0] + a * px, c.target[1] + b * px, c.target[2] - a * px] };
-      });
+      }, !samples, samples || 1);
     },
     /** Orbit the pilot: for inspecting the model. */
     look: (t: number, y: number, p: number, d: number) => {
@@ -150,7 +162,10 @@ const start = async () => {
       if (o.press) player.action();
       player.input.turn = o.turn ?? 0;
       player.input.pitch = o.pitch ?? 0;
-      player.advance(o.for ?? 0);
+      // the last quarter second frame by frame, as play would have drawn it
+      const tail = Math.min(15, Math.floor((o.for ?? 0) * 60));
+      player.advance((o.for ?? 0) - tail / 60);
+      for (let i = 0; i < tail; i++) (player.advance(1 / 60), drawFlight());
       drawFlight();
       return { phase: player.sim.phase, outcome: player.sim.outcome, t: player.clock };
     },
@@ -158,7 +173,7 @@ const start = async () => {
       const px = new Uint8Array(4);
       const t0 = performance.now();
       for (let i = 0; i < n; i++) {
-        draw();
+        draw(undefined, true);
         gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       }
       return (performance.now() - t0) / n;
@@ -354,22 +369,26 @@ const start = async () => {
           $("again").focus();
         }
       } else {
-        const d = draw();
+        const d = draw(undefined, started);
         sound?.update(sampleFlight(flight, sim), film, d.shot, d.rate, d.near, playing);
         $<HTMLInputElement>("seek").value = String(mode === 0 ? film / director.length : sim / flight.events.end);
       }
       // hold the frame rate by giving up pixels, never frames
       slow = raw > 24 ? slow + 1 : Math.max(0, slow - 0.5);
-      if (slow > 40 && scaleRes > 0.6 && !fixed) {
-        scaleRes *= 0.85;
+      // under TAA the output stays sharp and the scene behind it shrinks first
+      const shrink = r.taa && r.scale > 0.5;
+      if (slow > 40 && (shrink || scaleRes > 0.6) && !fixed) {
+        if (shrink) r.scale *= 0.85;
+        else scaleRes *= 0.85;
         slow = 0;
         if (easy < 0) patience *= 2; // the last step up was one too many
         easy = 0;
         fit();
       }
       easy = raw > 24 ? Math.min(easy, 0) : easy + dt;
-      if (easy > patience && scaleRes < sharp && !fixed) {
-        scaleRes = Math.min(sharp, scaleRes / 0.85);
+      if (easy > patience && (scaleRes < sharp || (r.taa && r.scale < fine)) && !fixed) {
+        if (scaleRes < sharp) scaleRes = Math.min(sharp, scaleRes / 0.85);
+        else r.scale = Math.min(fine, r.scale / 0.85);
         easy = -10; // on trial
         fit();
       }

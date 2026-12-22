@@ -17,7 +17,8 @@
     "perf": "tsx scripts/perf.ts",
     "play": "tsx scripts/play.ts",
     "pure": "tsx scripts/pure.ts",
-    "shimmer": "tsx scripts/shimmer.ts"
+    "shimmer": "tsx scripts/shimmer.ts",
+    "motion": "tsx scripts/motion.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
