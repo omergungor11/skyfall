@@ -72,6 +72,7 @@ export const assemble = (base: Uint8Array, strip: Uint8Array, far: Uint8Array): 
       const ahead = dx * LEAP[0] + dz * LEAP[2];
       const r = Math.hypot(dx, dz);
       const k = v * STRIP.w + u;
+      if (r > 16) continue;
       if (ahead <= 0.5) {
         t.strip[k] = mix(t.strip[k]!, ey + Math.max(0, -ahead) * 0.06, 1 - smoothstep(5, 11.5, r));
         continue;
