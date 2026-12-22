@@ -147,6 +147,8 @@ export interface Target {
   fbo: WebGLFramebuffer;
   color?: Tex;
   depth?: Tex;
+  /** multisampled storage */
+  buffers?: WebGLRenderbuffer[];
   w: number;
   h: number;
 }
@@ -188,16 +190,17 @@ export const createMsaa = (gl: GL, w: number, h: number, samples: number): Targe
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, fmt, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, rb);
+    return rb;
   };
-  add(gl.RGBA16F, gl.COLOR_ATTACHMENT0);
-  add(gl.DEPTH_COMPONENT32F, gl.DEPTH_ATTACHMENT);
+  const buffers = [add(gl.RGBA16F, gl.COLOR_ATTACHMENT0), add(gl.DEPTH_COMPONENT32F, gl.DEPTH_ATTACHMENT)];
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { fbo, w, h };
+  return { fbo, w, h, buffers };
 };
 
 export const freeTarget = (gl: GL, t: Target) => {
   if (t.color) gl.deleteTexture(t.color.tex);
   if (t.depth) gl.deleteTexture(t.depth.tex);
+  for (const b of t.buffers ?? []) gl.deleteRenderbuffer(b);
   gl.deleteFramebuffer(t.fbo);
 };
 

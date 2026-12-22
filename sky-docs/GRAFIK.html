@@ -142,7 +142,7 @@ button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);borde
 <section id="teshis">
 <h2>Neresi zayıf, neden</h2>
 <div class="shots">
-<figure><img src="grafik/ucurum.jpg" alt="İkinci uçurumun kenarında dikey sarı ve yeşil renk çizgileri"><figcaption><b>66. sn: uçurumda akan renk</b>Renk yukarıdan çekilmiş fotoğraftan geliyor. Dik yüzeyde tek piksel metrelerce aşağı uzuyor. Şerit dışında arazi de 4 m örnekli, kenar bu yüzden sivri. → Paket 2</figcaption></figure>
+<figure><img src="grafik/ucurum.jpg" alt="İkinci uçurumun kenarında dikey sarı ve yeşil renk çizgileri"><figcaption><b>66. sn: uçurumda akan renk</b>Renk yukarıdan çekilmiş fotoğraftan geliyor. Dik yüzeyde tek piksel metrelerce aşağı uzuyor. Duvar, 1 m aralıklı haritada yalnız 1–2 örnek genişliğinde; kenar bu yüzden sivri. → Paket 2</figcaption></figure>
 <figure><img src="grafik/kaya.jpg" alt="Hareket bulanıklığı içinde pilot ve kaya duvarı"><figcaption><b>32. sn: hızlı geçişte çamur gibi kaya</b>Hareket bulanıklığı 10 örnekle yapılıyor ve orta ölçekte gerçek girinti yok. → Paket 1 ve 2</figcaption></figure>
 <figure><img src="grafik/cayir.jpg" alt="Çayıra inen pilot, arkada koyu ladinler"><figcaption><b>100. sn: kart gibi ağaçlar</b>Yakın ladinlerde üst üste düz dal kartları seçiliyor, gölge tarafları neredeyse siyah. İnce ipler kesik kesik. → Paket 1, 4 ve 5</figcaption></figure>
 <figure><img src="grafik/pilot.jpg" alt="Pilotun yakın çekimi, kırmızı tulum"><figcaption><b>12. sn: plastik figür</b>Tulumda ağırlık ve kırışık az, kollar pürüzsüz. Kumaş dokusu ve dikiş yakından okunmuyor. → Paket 6</figcaption></figure>
@@ -156,13 +156,14 @@ button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);borde
 <p>Sıra, görüntüye etkinin maliyete oranına göre. Her paket kendi dalında yapılır ve tek başına yayınlanabilir. Süre bütçeleri hedeftir, henüz ölçülmedi. <button type="button" id="all">Hepsini aç</button></p>
 
 <details open><summary><span class="n">0</span><b>Zemin: ölçüm ve küçük hatalar</b><span class="m">küçük iş · v0.6</span><em>Sonraki her adımın gerçekten iyileştirdiğini gösterebilmek için.</em></summary><div class="in">
-<h3>Koddan çıkan düzeltmeler</h3>
+<p><b>Durum: yapıldı</b> (<code>feat/v0.6</code>).</p><h3>Koddan çıkan düzeltmeler</h3>
 <ul>
 <li><b>MSAA belleği serbest bırakılmıyor.</b> <code>resize()</code> yalnız framebuffer'ı siliyor, <code>createMsaa</code> içindeki iki renderbuffer kalıyor. Pencere boyutu her değiştiğinde yaklaşık 126 MB, tarayıcı çöp toplayana kadar bekler. <code>Target</code> renderbuffer'ları tutmalı, <code>freeTarget</code> silmeli.</li>
 <li><b>Çözünürlük düşüyor ama geri çıkmıyor.</b> <code>main.ts</code> yavaşlamada <code>scaleRes</code>'i 0,85 ile çarpıyor, sonra hiç artırmıyor. Bir anlık yük bütün oturumu bulanık bırakır. 5 saniye rahat gidince bir kademe geri çık.</li>
 <li><b>Bağlam kaybı ele alınmıyor.</b> <code>webglcontextlost</code> dinleyicisi yok; ekran kartı sıfırlanınca sayfa donar. En azından "yeniden başlat" ekranı göster.</li>
-<li><b>Shader'lar sırayla derleniyor.</b> <code>createProgram</code> her programın durumunu hemen soruyor. Hepsini başlatıp sonucu sonda sormak ve <code>KHR_parallel_shader_compile</code> kullanmak açılışı kısaltır.</li>
+<li><b>Denendi, bırakıldı:</b> shader'ları topluca derletmek açılışı kısaltmadı (2,86 sn yerine 2,94 sn).</li>
 </ul>
+<h3>Titreşimin başlangıç değerleri</h3><p>v0.5 görüntüsü, <code>pnpm shimmer</code>: 8,5 sn 1,00 · 24 sn 3,85 · 46 sn 3,51 · 66 sn 1,68 · 97 sn 1,69 · 104 sn 2,58.</p>
 <h3>Ölçüm araçları</h3>
 <ul>
 <li><code>scripts/perf.ts</code>: iki portu dönüşümlü ölçsün, en iyi süreyi ve yayılımı versin. Tek ölçüm bu makinede 80–100 ms'ye kadar sıçrayabiliyor.</li>
@@ -211,8 +212,8 @@ vec3 tone = photo(P.xz, 6.);                       // yalnız geniş ton
 vec3 rock = palette(bed, wallNoise) * lum(tone) / meanLum;
 alb = mix(alb, rock, cliff);
 green *= 1. - cliff;                               // çim duvardan aşağı akmaz</code></pre>
-<h3>Adım 2: ikinci uçurum için ince veri</h3>
-<p>Uçuş şeridindeki 1 m veri ikinci uçurumu ve kenarını da kapsamalı. <code>scripts/world/build.py</code> içinde şerit genişletilir ya da ikinci küçük bir şerit eklenir. Maliyet: her 1.000 × 500 m için sıkıştırılmadan 2 MB yükseklik.</p>
+<h3>Adım 2: ince veri gerekmiyor</h3>
+<p>Kameradan ışın atılarak bakıldı: 18, 32, 64 ve 66. saniyelerde görünen yakın duvarların hepsi zaten 1 m veride. Kusur ölçüm eksikliğinden değil, yükseklik haritasının dik duvarı tutamamasından geliyor. Bu yüzden 3. ve 4. adım öne geçti.</p>
 <h3>Adım 3: yatay girinti</h3>
 <p>Yükseklik haritası çıkıntı ve sundurma tutamaz. Şerit için yatay kaydırma dokusu (RG8, metre cinsinden) bake edilir ve vertex shader noktayı duvardan içeri ya da dışarı iter. Dışarı itme fizikle çelişir: çarpışma <code>heightAt</code> kullanıyor. İlk sürüm yalnız içeri iter.</p>
 <h3>Adım 4: yakın plan kaya parçaları</h3>

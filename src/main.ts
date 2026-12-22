@@ -44,7 +44,8 @@ const start = async () => {
   let yaw = 2.6;
   let pitch = 0.25;
   let dist = 9;
-  let scaleRes = Math.min(devicePixelRatio, 1.5);
+  const sharp = Math.min(devicePixelRatio, 1.5);
+  let scaleRes = sharp;
   let sound: Sound | null = null;
   let muted = false;
   let frameNo = 0;
@@ -69,7 +70,7 @@ const start = async () => {
   };
 
   /** Draw one instant. Everything is a pure function of time, so stills and video match playback. */
-  const draw = (): { near: number; shot: number; rate: number } => {
+  const draw = (nudge?: (c: Camera) => Camera): { near: number; shot: number; rate: number } => {
     const at = director.at(film);
     if (mode === 0) sim = at.sim;
     const rate = mode === 0 ? at.rate : 1;
@@ -84,12 +85,13 @@ const start = async () => {
       if (m === "Orbit") return director.orbit(t, yaw, pitch, dist);
       return at.shot.cam(t, x);
     };
-    const cam = camAt(sim, at.x);
+    let cam = camAt(sim, at.x);
     const sh = rate / 150; // a fast shutter: speed shows, and so does the ground
-    const prevCam = camAt(sim - sh, Math.max(0, at.x - sh / at.shot.dur / Math.max(rate, 0.1)));
+    let prevCam = camAt(sim - sh, Math.max(0, at.x - sh / at.shot.dur / Math.max(rate, 0.1)));
+    if (nudge) cam = prevCam = nudge(cam);
     let fade = 1;
     if (mode === 0) fade = smoothstep(0, 1.6, film) * smoothstep(director.length, director.length - 1.8, film);
-    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: Math.floor((mode === 0 ? film : sim) * 60) });
+    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: nudge ? 0 : Math.floor((mode === 0 ? film : sim) * 60) });
     frameNo++;
     telemetry(s);
     return { near: len(sub(cam.eye, s.p)), shot: at.index, rate };
@@ -122,6 +124,17 @@ const start = async () => {
       else film = t;
       draw();
       gl.finish();
+    },
+    /** Time stands still, the camera wavers by less than a pixel: for measuring shimmer. */
+    waver: (t: number, i: number) => {
+      mode = 0;
+      film = t;
+      draw((c) => {
+        const px = (len(sub(c.target, c.eye)) * 2 * Math.tan((c.fov * Math.PI) / 360)) / canvas.height;
+        const a = ((i * 0.618) % 1) - 0.5;
+        const b = ((i * 0.755) % 1) - 0.5;
+        return { ...c, target: [c.target[0] + a * px, c.target[1] + b * px, c.target[2] - a * px] };
+      });
     },
     /** Orbit the pilot: for inspecting the model. */
     look: (t: number, y: number, p: number, d: number) => {
@@ -302,7 +315,17 @@ const start = async () => {
 
   let last = performance.now();
   let slow = 0;
+  let easy = 0; // seconds without a late frame
+  let patience = 5; // how many of those it takes to try more pixels
+  let lost = false;
+  canvas.addEventListener("webglcontextlost", () => {
+    lost = true;
+    home();
+    $("menu").hidden = true;
+    text("sub", "The graphics card was reset. Reload the page to go on.");
+  });
   const loop = (now: number) => {
+    if (lost) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     const raw = now - last;
     last = now;
@@ -340,6 +363,14 @@ const start = async () => {
       if (slow > 40 && scaleRes > 0.6 && !fixed) {
         scaleRes *= 0.85;
         slow = 0;
+        if (easy < 0) patience *= 2; // the last step up was one too many
+        easy = 0;
+        fit();
+      }
+      easy = raw > 24 ? Math.min(easy, 0) : easy + dt;
+      if (easy > patience && scaleRes < sharp && !fixed) {
+        scaleRes = Math.min(sharp, scaleRes / 0.85);
+        easy = -10; // on trial
         fit();
       }
     }

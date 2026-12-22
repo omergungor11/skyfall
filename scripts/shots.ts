@@ -1,7 +1,10 @@
-// Stills from the running page: tsx scripts/shots.ts [film seconds...] [--size 1280x720]
+// Stills from the running page: tsx scripts/shots.ts [film seconds...] [--set] [--size 1280x720]
+// --set: the twelve that every change to the picture is judged by
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 const args = process.argv.slice(2);
+const set = args.indexOf("--set");
+if (set >= 0) args.splice(set, 1, ..."7 12 18 24 32 46 50 66 76 92 97 104".split(" "));
 const si = args.indexOf("--size");
 const size = si >= 0 ? args.splice(si, 2)[1]! : "1280x720";
 const mi = args.indexOf("--mode");

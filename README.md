@@ -78,7 +78,7 @@ pnpm test        # physics limits, a simple bot flying with four keys, and every
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
 ## Rebuilding the terrain
 

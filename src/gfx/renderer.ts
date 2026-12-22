@@ -125,8 +125,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
   resize(w: number, h: number) {
     if (w === this.w && h === this.h) return;
     const gl = this.gl;
-    for (const t of [this.scene, this.cloud, this.ao, this.cloud2, this.ao2, this.post, this.graded, ...this.bloom]) if (t) freeTarget(gl, t);
-    if (this.msaa) gl.deleteFramebuffer(this.msaa.fbo);
+    for (const t of [this.msaa, this.scene, this.cloud, this.ao, this.cloud2, this.ao2, this.post, this.graded, ...this.bloom]) if (t) freeTarget(gl, t);
     this.w = w;
     this.h = h;
     this.msaa = createMsaa(gl, w, h, Math.min(Number(new URLSearchParams(location.search).get("aa") ?? 4), gl.getParameter(gl.MAX_SAMPLES) as number));
