@@ -168,7 +168,7 @@ export class Near {
       left_ = Math.min(left_, g.left + 9 * ahead);
       right_ = Math.min(right_, g.right + 9 * ahead);
       const o = this.out(p, ROOM + 0.2);
-      const k = Math.max(0, len(o) - 14 * ahead);
+      const k = Math.max(0, len(o) - 9 * ahead);
       if (k > len(detour)) detour = scale(norm(o), k);
     }
     const airborne = s.phase >= Phase.Exit && s.phase <= Phase.Deploy ? 1 - smoothstep(f.events.deploy, f.events.deploy + 1, s.t) : 0;
