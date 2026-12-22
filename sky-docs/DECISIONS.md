@@ -1,9 +1,14 @@
 # Architecture Decisions
 
+## D-009: Canlı görüntü TAA kullanır, film saf kalır (2026-12-22)
+**Karar**: Oyunda ve canlı oynayan filmde kareler zaman içinde birikir (sahne eksende %75, çıktı tam). `seek`, `shots`, `pure` ve `render` geçmiş kullanmaz; video her kareyi 8 kaydırılmış çizimin ortalamasıyla alır.
+**Gerekçe**: v0.5 tam çözünürlükte 60 kareyi tutturamayıp görüntüyü küçültüyordu. Aynı hızda ölçülünce TAA'nın hareketli karedeki hatası sahneye göre %33-62 daha az. Tam çözünürlüklü 4x MSAA hızlı sahnede hâlâ biraz daha iyi, ama o hıza yetişmiyor.
+**Etki**: Canlı görüntü ile video birebir aynı değil. Kendi başına hareket eden her yeni şey hız geçişine (`Hero.drawVelocity`) yazmalı. Paraşüt ipleri en sonda ayrı çizilir. "Titreşim yarıya insin" ölçütü bırakıldı: kusursuz görüntü bile ona ulaşmıyor; ölçüt artık `pnpm motion`.
+
 ## D-008: Kumanda hızlandı, film aynı kaldı (2026-12-22)
 **Karar**: Yatış ve burun tepkisi yaklaşık iki kat hızlı; kısa basış yarım, basılı tutma tam yatış. Ayarlar yalnız `input` verildiğinde geçerli, film otopilotu eski değerlerle uçar.
 **Gerekçe**: Kullanıcı "daha hassas ama gerçekçi" istedi. Dönüş hâlâ kuvvetlerden doğar ve dönüşte yük artar.
-**Etki**: Zaman geçmişi (TAA) hâlâ yok; kenarlar MSAA + tek karelik kenar geçişiyle yumuşar, titreşim deseni ekrana sabittir. Su, zemine serilmiş görsel şerittir, `heightAt` değişmez.
+**Etki**: Zaman geçmişi (TAA) bu sürümde yoktu (bkz. D-009); kenarlar MSAA + tek karelik kenar geçişiyle yumuşar, titreşim deseni ekrana sabittir. Su, zemine serilmiş görsel şerittir, `heightAt` değişmez.
 
 ## D-007: Hem oyun hem film, aynı simülasyon (2026-12-22)
 **Karar**: `createSim` tek adım ilerler. Film otopilotla baştan koşar (`simulate`), oyuncu aynı çekirdeği tuşlarla uçurur (`src/play/player.ts`). D-001'in yerine geçer, D-003 yalnız film için geçerli.

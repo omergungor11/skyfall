@@ -20,3 +20,11 @@
 - Katman deseni yumuşak eğimde kontur çizgisi gibi görünür, dikliğe bağla.
 - Bulut kapsaması yalnız `CLOUDCOVER` içinde değişir; bulut ve yerdeki gölgesi oradan okur.
 - `uTime`'ı yüzeyde değişen bir hızla çarpma, doku çizgi çizgi kayar.
+- Fragment shader'larda `texture` ve `textureGrad` makrodur, TAA'nın mip kaydırmasını taşır (`gl.ts`); `textureLod` taşımaz.
+- Kendi başına hareket eden şey `Hero.drawVelocity`'ye hız yazmazsa TAA'da arkasında iz bırakır.
+- Ekran gölgesinin eşikleri çizilen çözünürlüğe bağlıdır (`uCoarse`); unutulursa kar koyulaşır.
+- İki sürümü aynı çözünürlükte değil aynı hızda karşılaştır: oyun yetişemeyince görüntüyü küçültüyor (`pnpm motion`).
+- Duvar tepesinde bake eğimi (`F.y`) duvarı yarı düz sanır, çim ve foto oradan akar. Dikliği çizilen yüzeyden, yönü ve ışığı yumuşak normalden al; ~600 m'den sonra bırak, yoksa uzak zirvede kar kaybolur.
+- Dik duvarda çizilen mesh ile `heightAt` metrelerce ayrışır: duvara oturan her şeyi çizilen mesh'e göre yerleştir.
+- Kaya parçaları (`crags.ts`) duvarın rengini `LIMESTONE`'dan alır; duvarı değiştirirken oradan değiştir. Arazi ya da uçuş değişince yerleri de değişir, `test/crags.test.ts` korur.
+- Arazi shader'ında çok `textureGrad` pahalıdır; duvar gürültüsünü `textureLod` ile oku.

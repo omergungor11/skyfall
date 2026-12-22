@@ -15,7 +15,7 @@ pnpm install
 pnpm dev
 ```
 
-Open the printed address in a desktop browser with WebGL2 and choose **Fly it yourself** or **Watch the film**. The first visit loads about 22 MB of terrain.
+Open the printed address in a desktop browser with WebGL2 and choose **Fly it yourself** or **Watch the film**. The first visit loads about 24 MB of terrain.
 
 | Key | Flying | Film |
 |---|---|---|
@@ -52,7 +52,8 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 
 - measured terrain: one height per metre along the flight, four metres across the 8 km around it, 32 m out to a 49 km horizon, drawn as nested grids
 - aerial photographs with their sunlight and shadows divided out, so the engine can light them again
-- cliffs, which a photograph from above cannot show, carry bedded, jointed rock drawn per pixel over scanned stone, tinted by the photograph
+- cliffs, which a photograph from above cannot show, are painted as weathered limestone: beds, joints, ochre seeps, water streaks, ribs that shade each other
+- about 2,000 pieces of scanned rock stand out of the walls near the flight, seated on the drawn surface and painted with its colour
 - fresh snow by altitude, slope and the ledges visible in the photograph
 - about 183,000 trees of five kinds, standing where the photograph shows forest; the farm at the landing stands where it really is
 - 27 streams found from the heights and the photograph, with flow, foam and gravel banks
@@ -66,7 +67,9 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 - sun shadows marched through the depth buffer, so every tree, boulder and ledge on screen casts one; they remove only the direct sunlight from a pixel
 - horizon-based ambient occlusion, tree and cloud shadows, and shafts of light marched through the valley haze
 - ray-marched volumetric clouds with several orders of scattering, high cirrus, and instanced grass
-- 4x MSAA in HDR with an edge-smoothing pass, exposure that closes towards the sun, per-object motion blur, depth of field, bloom and filmic grading
+- temporal anti-aliasing with upscaling in live play: the scene is drawn at 75% per axis and gathered over frames into full resolution, with real motion vectors for body, suit and parachute; suspension lines, thinner than a pixel, are drawn last with their coverage as opacity
+- stills and the rendered video use no earlier frames: 4x MSAA, and eight shifted drawings averaged per video frame
+- exposure that closes towards the sun, per-object motion blur, depth of field, bloom and filmic grading
 - logarithmic depth, from the helmet to the horizon
 
 The film's flight is computed before the first frame, so `src/film/director.ts` can place cameras where the pilot is about to be, and time can be slowed or scrubbed freely.
@@ -78,7 +81,7 @@ pnpm test        # physics limits, a simple bot flying with four keys, and every
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
 ## Rebuilding the terrain
 
@@ -88,11 +91,20 @@ The files in `public/world` are ready to use. To make them again from the origin
 uv run scripts/world/build.py <cache folder>
 uv run scripts/world/scans.py <cache folder>
 uv run scripts/world/river.py
+uv run scripts/world/crags.py <cache folder>
 ```
 
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
 ## Versions
+
+**v0.6** (22 December 2026)
+- temporal anti-aliasing with upscaling: in our test on an Apple M5, film and flight now hold 60 fps at 2160x1215, where v0.5 fell back to a smaller picture
+- parachute lines stay fine and unbroken
+- cliffs: limestone colours in place of streaks from the aerial photograph
+- scanned rock on the walls: ledges, blocks and broken edges
+- picture size recovers after a slow moment; a message instead of a frozen page when the graphics card resets
+- fixed: a memory leak when the window is resized, ledges lit from the wrong side
 
 **v0.5** (22 December 2026)
 - quicker controls: the suit rolls and pitches about twice as fast, levels out when you let go, and answers a tap with a gentle turn
@@ -132,8 +144,9 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - film, chase, helmet and orbit cameras
 
 **Next**
-- temporal anti-aliasing
-- sharper rock on the walls outside the flown strip
+- quality levels and faster loading, for weaker computers
+- trees that hold up from close by
+- softer, less angular cliff edges
 - water that looks deep from close by
 - houses, fences and water that you can touch
 
