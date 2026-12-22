@@ -144,8 +144,8 @@ vec2 cells(vec2 p, vec2 per){ vec2 i = floor(p), f = p-i; float d1 = 9., d2 = 9.
 vec2 wall(vec2 uv){
   float calm = smoothstep(.36,.60, vn(uv*vec2(4.,5.)+.37, vec2(4.,5.)));
   // corners: long faces that lean out slowly and break back sharply, wandering a little on the way up
-  float n0 = 5., cx = uv.x*n0 + (vn(uv*vec2(2.,9.), vec2(2.,9.))-.5)*.42 + (vn(uv*vec2(5.,31.), vec2(5.,31.))-.5)*.07, ci = floor(cx), cf = cx-ci;
-  float turn = mix(.55,.86,h1(vec2(mod(ci,n0),21.))), amp = mix(1.2,4.2,h1(vec2(mod(ci,n0),23.)));
+  float n0 = 5., cx = uv.x*n0 + (vn(uv*vec2(2.,9.), vec2(2.,9.))-.5)*.62 + (vn(uv*vec2(5.,31.), vec2(5.,31.))-.5)*.07, ci = floor(cx), cf = cx-ci;
+  float turn = mix(.55,.86,h1(vec2(mod(ci,n0),21.))), amp = mix(1.2,4.2,h1(vec2(mod(ci,n0),23.)))*smoothstep(.12,.72, vn(vec2(mod(ci,n0), uv.y*6.), vec2(n0,6.)));
   float h = 1.2 + amp*(cf < turn ? cf/turn : (1.-cf)/(1.-turn));
   // beds
   float v = uv.y + (vn(uv*vec2(5.,5.), vec2(5.))-.5)*.010 + (vn(uv*vec2(40.,40.), vec2(40.))-.5)*.0022, k = floor(v*NB), i = k;
@@ -390,7 +390,7 @@ void main(){
   // Only the steepness is taken from the triangle: which way the wall faces, and its light, stay smooth, or every facet shows
   vec3 drawn = normalize(cross(gX, gY)); if (drawn.y < 0.) drawn = -drawn;
   vec3 lit_ = F;
-  float upright = mix(F.y, drawn.y, smoothstep(.56,.34,drawn.y)*smoothstep(.10,.32,F.y-drawn.y)*smoothstep(600.,300.,dist)); // further off, the photograph's snow and gullies say more than one facet
+  float upright = mix(F.y, drawn.y, smoothstep(.56,.34,drawn.y)*smoothstep(.10,.32,F.y-drawn.y)*smoothstep(.96,.86,smooth_)*smoothstep(600.,300.,dist)); // further off, the photograph's snow and gullies say more than one facet
   F = vec3(normalize(F.xz + drawn.xz*.15 + 1e-4)*sqrt(max(0.,1.-upright*upright)), upright).xzy;
   float near = exp(-dist/45.), mid = exp(-dist/320.), wide = exp(-dist/2600.);
   // a second, rotated reading at an odd scale hides the tile
@@ -416,7 +416,7 @@ void main(){
 
   // the rock. A wall is hung with faces, corners and beds; anything a man could walk up is broken slabs seen from above.
   // One or the other, never both on top of each other
-  float hang = smoothstep(.66,.54, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
+  float hang = smoothstep(.62,.50, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
   vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
   if (steep > 0.) {
     float bed = bedAt(P), tone = mix(1., clamp(gray/.12, .8, 1.2), .8);
@@ -462,6 +462,17 @@ void main(){
   alb = mix(alb, dot(alb,vec3(.3,.6,.1))*vec3(1.42,1.05,.52), green*(1.-forest)*smoothstep(450.,1100.,alt)*.75);
   alb = mix(alb, alb*vec3(1.15,1.25,1.0), forest);
   alb = meadowGround(alb, P.xz, green*(1.-forest)*smoothstep(.62,.85,N.y), smoothstep(.9,.97,N.y)*smoothstep(330.,230.,P.y), dist, n0.b, n1.b, n2.b);
+  // a slope of turf: heather and bilberry in patches, straw between, and the little steps that grazing and frost press into it
+  float sod = turf*(1.-forest)*smoothstep(330.,520.,P.y)*smoothstep(600.,200.,dist);
+  if (sod > .01) {
+    float patch_ = smoothstep(.50,.57, n2.b*.62 + n1.b*.38), pale = smoothstep(.47,.40, n2.b*.55 + n1.b*.45);
+    vec3 c = mix(vec3(1.), vec3(.74,.58,.56), patch_); c = mix(c, vec3(1.34,1.34,1.30), pale);
+    float t = P.y/1.3 + 2.2*n1.b + 1.5*n2.b, w = fwidth(t), step_ = smoothstep(.985,.94,smooth_), f = fract(t);
+    step_ *= smoothstep(.40,.56,n0.b*.5+n1.b*.5)*smoothstep(.45,.12,w);
+    float riser = smoothstep(0.,.10+w,f)*smoothstep(.42+w,.30,f);
+    c *= mix(1., mix(1.16,.58,riser), step_*.8);
+    alb *= mix(vec3(1.), c, sod); G += vec3(N.x,0.,N.z)*(riser-.3)*1.6*step_*sod + vec3(n2.r-.5,0.,n2.g-.5)*-1.1*sod;
+  }
 
   // fresh snow, as a depth: it fills what lies flat, thins out downhill, and rock stands through where the slope or a block rises above it
   float line = smoothstep(1050., 2050., alt);
@@ -469,11 +480,11 @@ void main(){
   float lean = dot(N.xz, normalize(vec2(1.,-.35)));
   float apart = smoothstep(.47,.61, n0.b*.55+n1.b*.45); // broken ground here, a clean field of snow there
   float shelf = mix(mix(F.y, smooth_, .65), normalize(F - RG).y*.92 - ragged, hang);
-  float hold = shelf - .06*lean - .16*abs(lit) + .12*lit + .22*(n1.b-.5) + .16*(n0.b-.5) + .05*(n2.b-.5);
+  float hold = shelf - .5*smoothstep(.50,.28,drawn.y)*smoothstep(600.,300.,dist)*(1.-hang) - .06*lean - .16*abs(lit) + .12*lit + .22*(n1.b-.5) + .16*(n0.b-.5) + .05*(n2.b-.5);
   hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.55,.80,min(F.y,drawn.y)); // rime over the lip, not on the flanks below it
   float deep = (hold - mix(1.04, .67, line))*mix(6.,3.,hang) - (slab-.42)*mix(.5,4.,apart)*bare*(1.-hang)*smoothstep(.95,.78,smooth_);
   deep = mix(deep - 1.2*forest, 1., white);
-  float soft_ = min(.5, fwidth(deep)*.6); float snow = smoothstep(-.05-soft_,.08+soft_,deep)*smoothstep(0.,.12,line); snow = max(snow, white);
+  float soft_ = min(1.4, fwidth(deep)*.7); float snow = smoothstep(-.05-soft_,.08+soft_,deep)*smoothstep(0.,.12,line); snow = max(snow, white);
   // the edge has a thickness: it rounds off towards the rock, and shades what lies behind it
   vec3 toDeep = vec3(0.);
   { float rim = smoothstep(220.,90.,dist); if (rim > 0.) { vec3 r1 = cross(gY,drawn), r2 = cross(drawn,gX); float det = dot(gX,r1); vec3 g = (dFdx(deep)*r1 + dFdy(deep)*r2)/(abs(det) < 1e-7 ? 1e-7 : det); toDeep = g/(1.+length(g))*rim; } }
@@ -497,7 +508,7 @@ void main(){
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
   float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
   sun *= 1.-.85*shade*smoothstep(.45,.7,n.y); ao *= (1.-.35*shade)*mix(cave,1.,snow);
-  sun *= cloudShade(P)*(1.-.85*cast_*(1.-snow));
+  sun *= cloudShade(P)*(1.-.75*cast_*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
   float up = .5+.5*n.y;
