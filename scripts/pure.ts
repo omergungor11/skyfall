@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 const b = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
 const p = await b.newPage({ viewport: { width: 960, height: 540 } });
-await p.goto("http://localhost:4181/?bare&size=960x540");
+await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&size=960x540`);
 await p.waitForFunction(() => "skyfall" in window || "skyfallError" in window, null, { timeout: 60000 });
 const grab = async (t: number) => {
   await p.evaluate((x) => (window as any).skyfall.seek(x), t);

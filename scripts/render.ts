@@ -11,7 +11,7 @@ const to = Number(opt("to", "1e9"));
 const out = a[0] ?? "out/skyfall.mp4";
 const b = await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
 const p = await b.newPage();
-await p.goto(`http://localhost:4181/?bare&size=${size}`);
+await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&size=${size}`);
 await p.waitForFunction(() => "skyfall" in window || "skyfallError" in window, null, { timeout: 60000 });
 const broken = await p.evaluate(() => (window as any).skyfallError);
 if (broken) { console.error(broken); await b.close(); process.exit(1); }

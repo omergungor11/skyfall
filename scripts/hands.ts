@@ -5,7 +5,7 @@ const b = await chromium.launch({ channel: "chrome", headless: true, args: ["--u
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on("pageerror", (e) => console.log("page error:", e.message));
 p.on("console", (m) => m.type() === "error" && console.log("page:", m.text()));
-await p.goto("http://localhost:4181/?bare&size=1280x720");
+await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&size=1280x720`);
 await p.waitForFunction(() => "skyfall" in window || "skyfallError" in window, null, { timeout: 60000 });
 mkdirSync("out/hands", { recursive: true });
 let n = 0;

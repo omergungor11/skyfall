@@ -5,7 +5,7 @@ const p = await b.newPage({ viewport: { width: 1440, height: 810 }, deviceScaleF
 p.on("console", (m) => (m.type() === "error" || m.type() === "warning") && console.log(m.type(), m.text()));
 p.on("pageerror", (e) => console.log("page error:", e.message));
 await p.addInitScript("window.__name = (f) => f"); // tsx leaves this helper in evaluated code
-await p.goto("http://localhost:4181/");
+await p.goto(`http://localhost:${process.env.PORT ?? 4181}/`);
 await p.waitForSelector("#menu:not([hidden])", { timeout: 60000 });
 await p.waitForTimeout(400);
 await p.screenshot({ path: "out/title.png" });
