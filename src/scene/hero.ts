@@ -22,12 +22,12 @@ void place(vec3 p, vec3 n){ vRel = p+uHero; vN = n; gl_Position = uShadowPass > 
 
 /** Skinned body: bones carry bind space straight to offsets from the pilot. */
 const BODY_VS = `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aA; layout(location=3) in vec4 aI; layout(location=4) in vec4 aW;
-uniform mat4 uBones[${BONES}]; uniform float uPack; ${VS}${SUIT_FOLDS}
+uniform mat4 uBones[${BONES}]; uniform float uPack, uInflate; ${VS}${SUIT_FOLDS}
 float fold_ = -9.; // found once: the velocity pass runs all this twice, and folds hardly change within a frame
 void main(){
   mat4 m = uBones[int(aI.x)]*aW.x + uBones[int(aI.y)]*aW.y + uBones[int(aI.z)]*aW.z + uBones[int(aI.w)]*aW.w;
   vec3 p = aP; if (aA.y == 5. && p.y > .12) p.y = .12 + (p.y-.12)*mix(1., .5, uPack); // the empty container goes flat
-  if (aA.y == 0.) { if (fold_ < -8.) { float seen = smoothstep(14.,9.,length(uHero))*smoothstep(.60,.55,p.z); fold_ = seen > 0. ? suitFold(p)*seen : 0.; } p += aN*fold_; }
+  if (aA.y == 0.) { if (fold_ < -8.) { float seen = (1.-uShadowPass)*smoothstep(14.,9.,length(uHero))*smoothstep(.60,.55,p.z); fold_ = seen > 0. ? suitFold(p, false)*seen : 0.; fold_ -= .014*uInflate*smoothstep(.25,.29,abs(p.x))*step(0.,p.z); } /* the arm stays inside a full sleeve */ p += aN*fold_; }
   vB = aP; vC = aN; vPart = aA.y; vAO = aA.x;
   place((m*vec4(p,1.)).xyz, normalize(mat3(m)*aN));
 }`;
@@ -154,7 +154,7 @@ void main(){
   float stitch = 0., weave = 0., cavity = 0.; int part = int(vPart+.5); H = 0.; thread = 0.; groove = 0.;
   px = dist*uPix/max(.3,dot(N,V)); float ax = abs(P.x), g = P.x < 0. ? -1. : 1.; vec2 cloth_ = P.xz;
   if (part == 0) { // suit
-    float fold = suitFold(P)*smoothstep(.60,.55,P.z); H = fold*keep(.05); cavity = fold; weave = 1.;
+    float fold = suitFold(P, true)*smoothstep(.60,.55,P.z); H = fold*keep(.05); cavity = fold; weave = 1.;
     vec3 M = vec3(ax,P.yz), d = M-vec3(.185,.012,.47); float t = dot(d,vec3(.7220,0.,-.6919)), fr = dot(d,vec3(.6919,0.,.7220)), arm = smoothstep(.0,.004,t-.012)*step(-.02,P.z)*step(-.095,fr);
     float yoke = P.z - .37 - .35*max(0.,ax-.05), back = step(0.,P.y);
     cloth_ = arm > .5 ? vec2(t,P.y+fr) : abs(vC.y) > .5 ? P.xz : P.yz;
@@ -267,7 +267,7 @@ void main(){
   float snowy = smoothstep(700.,1300.,uCam.y);
   vec3 snow = SUNLIGHT*.13*uSunVis, amb;
   if (suit_) { // sky above, sunlit snow or grass below, the bright side of the valley against the dark wall
-    vec3 low = mix(snow*vec3(.45,.55,.28), snow*vec3(.95,1.,1.12), snowy)+SKYLIGHT*.16; amb = mix(low, SKYLIGHT*1.55, smoothstep(-1.,1.,N.y));
+    vec3 low = mix(snow*vec3(.45,.55,.28), snow*vec3(.95,1.,1.12), snowy)+SKYLIGHT*.30; amb = mix(low, SKYLIGHT*1.55, smoothstep(-1.,1.,N.y));
     amb *= .92+.42*dot(N, vec3(.62,.12,-.77)); amb *= 1.25;
   } else amb = mix(snow*vec3(.8,.85,1.), SKYLIGHT*1.5, .5+.5*N.y)*1.4;
   ao = ao*ao*.75+.25*ao;
@@ -283,7 +283,7 @@ void main(){
   if (suit_) { // what the surroundings leave on every surface, dull or not: this is what gives black cloth its shape
     vec3 R = reflect(-V,N); float so = clamp(pow(nv+ao,2.)-1.+ao,0.,1.);
     vec4 r = rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float a4 = min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y; vec2 AB = vec2(-1.04,1.04)*a4+r.zw;
-    vec3 env = coat > .5 ? around(R,snowy) : mix(mix(snow*mix(vec3(.3,.4,.2),vec3(1.),snowy)*.45+.05, vec3(.80,.92,1.08), smoothstep(-.5,.15,R.y)), SKYLIGHT*.42, smoothstep(.1,.9,R.y));
+    vec3 env = coat > .5 ? around(R,snowy) : mix(mix(snow*mix(vec3(.3,.4,.2),vec3(1.),snowy)*.45+vec3(.16,.18,.21), vec3(.80,.92,1.08), smoothstep(-.5,.15,R.y)), SKYLIGHT*.42, smoothstep(.1,.9,R.y));
     col += env*(F0*AB.x+AB.y)*so*(coat > .5 ? 0. : 1.4);
     if (coat > .5) {
       float base = max(f0,.05), Fc = base+(1.-base)*pow(1.-nv,5.); vec3 tint = coat > 1.5 ? mix(vec3(.72,.88,1.12), vec3(1.12,.86,.62), smoothstep(.2,.9,1.-nv)) : vec3(1.);

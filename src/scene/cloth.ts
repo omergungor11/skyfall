@@ -26,11 +26,11 @@ float fan(vec3 P, vec3 J, vec3 ax, vec4 b, float R, float n, inout float calm){
   return b.w*g*smoothstep(-.8,.5,s)*r*.62/n*(abs(sin(atan(t,r)*n + .8*n3(P*13.)))-.6);
 }
 // loose cloth round a limb: tilted folds that come and go
-float hang(float t, float a, float b, float F, float seed){
-  float s = t + .85*a - .35*b; float n = n3(vec3(s*F+seed, a*8., b*8.)), m = n3(vec3(s*F*2.1-seed, a*13.+4., b*13.));
+float hang(float t, float a, float b, float F, float seed, bool fine){
+  float s = t + .85*a - .35*b; float n = n3(vec3(s*F+seed, a*8., b*8.)), m = fine ? n3(vec3(s*F*2.1-seed, a*13.+4., b*13.)) : .36;
   return (crest(n)-.42 + .34*(crest(m)-.42))*(.35+.65*smoothstep(-.35,.45,n3(vec3(t*7.+seed, a*5., b*5.))));
 }
-float suitFold(vec3 P){
+float suitFold(vec3 P, bool fine){ // fine: also the folds too small to move vertices
   float g = P.x < 0. ? -1. : 1.; int i = P.x < 0. ? 0 : 1; vec3 M = vec3(P.x*g, P.yz); float calm = 1., h = 0.;
   vec4 m = vec4(g,1.,1.,1.); vec3 A = vec3(.7220,0.,-.6919), F = vec3(.6919,0.,.7220), L = vec3(.0698,0.,-.9976);
   float arm = smoothstep(.17,.25,M.x)*smoothstep(-.02,.06,M.z), leg = smoothstep(-.06,-.16,M.z), body = (1.-arm)*(1.-leg);
@@ -38,10 +38,10 @@ float suitFold(vec3 P){
   h += fan(M, vec3(.092,.005,-.045), L, uFold[6+i]*m, .088, 4.5, calm);
   h += body*fan(P, vec3(0.,.01,.12), vec3(0.,0.,1.), uFold[8], .125, 8., calm);
   if (arm > 0.) { vec3 d = M-vec3(.185,.012,.47); h += fan(M, vec3(.3944,.012,.2694), A, uFold[i]*m, .052, 4.2, calm);
-    float t = dot(d,A); h += arm*.0150*calm*max(.3,uLoose*1.75-.75)*hang(t, d.y, dot(d,F), 21., g*7.)*(1.+.6*smoothstep(.40,.52,t)); }
+    float t = dot(d,A); h += arm*.0150*calm*max(.3,uLoose*1.75-.75)*hang(t, d.y, dot(d,F), 21., g*7., fine)*(1.+.6*smoothstep(.40,.52,t)); }
   if (leg > 0.) { vec3 d = M-vec3(.092,.005,-.045); h += fan(M, vec3(.122,.005,-.474), L, uFold[2+i]*m, .062, 4.2, calm);
-    float t = dot(d,L); h += leg*.0165*calm*uLoose*hang(t, d.y, d.x, 18., g*3.+20.)*(1.+.8*smoothstep(.62,.76,t))*(1.-.7*smoothstep(-.02,-.05,d.y)*smoothstep(.10,.05,abs(t-.43))); }
-  if (body > 0.) h += body*.0190*calm*uLoose*hang(P.z, P.y+.35*M.x, P.x*.6, 15., 40.);
+    float t = dot(d,L); h += leg*.0165*calm*uLoose*hang(t, d.y, d.x, 18., g*3.+20., fine)*(1.+.8*smoothstep(.62,.76,t))*(1.-.7*smoothstep(-.02,-.05,d.y)*smoothstep(.10,.05,abs(t-.43))); }
+  if (body > 0.) h += body*.0190*calm*uLoose*hang(P.z, P.y+.35*M.x, P.x*.6, 15., 40., fine);
   return h;
 }`;
 
