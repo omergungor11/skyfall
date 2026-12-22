@@ -1,5 +1,6 @@
 import { clamp, len, smoothstep } from "../math/vec";
 import type { Flight, Sample } from "../physics/flight";
+import { DiveSound } from "../play/dive";
 
 /** Everything is synthesised: wind from filtered noise, a pulse and a drone under it. */
 export class Sound {
@@ -11,6 +12,7 @@ export class Sound {
   private pad = this.ctx.createGain();
   private padF = this.ctx.createBiquadFilter();
   private noise: AudioBuffer;
+  private dive: DiveSound;
   private beat = -1;
   private shot = -1;
   private opened = false;
@@ -35,6 +37,7 @@ export class Sound {
     hp.type = "bandpass";
     hp.frequency.value = 2600;
     src.connect(hp).connect(this.hiss).connect(this.master);
+    this.dive = new DiveSound(c, src, this.master);
     src.start();
     this.wind.gain.value = this.hiss.gain.value = this.pad.gain.value = 0;
     this.padF.type = "lowpass";
@@ -79,12 +82,13 @@ export class Sound {
     const t = this.ctx.currentTime;
     const v = len(s.v);
     const ev = this.f.events;
-    const a = playing ? Math.pow(clamp(v / 75, 0, 1), 1.5) * (0.35 + 0.65 * smoothstep(90, 4, near)) + 0.05 : 0;
+    const hush = this.dive.update(s, rate, 0.35 + 0.65 * smoothstep(90, 4, near), playing);
+    const a = playing ? (Math.pow(clamp(v / 75, 0, 1), 1.5) * (0.35 + 0.65 * smoothstep(90, 4, near)) + 0.05) * hush : 0;
     this.wind.gain.setTargetAtTime(a * 0.9, t, 0.08);
     this.windF.frequency.setTargetAtTime((160 + v * 22) * (0.45 + 0.55 * rate), t, 0.1);
     this.hiss.gain.setTargetAtTime(a * 0.8 * smoothstep(15, 70, v) * rate, t, 0.1);
     const flying = s.t > ev.exit && s.t < ev.deploy;
-    this.pad.gain.setTargetAtTime(playing ? (flying ? 0.5 : 0.3) : 0, t, 0.6);
+    this.pad.gain.setTargetAtTime(playing ? (flying ? 0.5 * (0.4 + 0.6 * hush) : 0.3) : 0, t, 0.6);
     this.padF.frequency.setTargetAtTime(flying ? 260 + 9 * v * rate : 190, t, 0.4);
     if (!playing) return;
     const n = Math.floor(film * 2);

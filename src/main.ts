@@ -6,6 +6,7 @@ import type { Sample } from "./physics/flight";
 import { Director, sampleFlight } from "./film/director";
 import { Player, VIEWS } from "./play/player";
 import type { View } from "./play/player";
+import { shutter } from "./play/dive";
 import { Sound } from "./audio/sound";
 import type { BodyMesh } from "./scene/body";
 import { loadWorld } from "./world/load";
@@ -105,7 +106,7 @@ const start = async () => {
     const s = sampleFlight(f, t);
     r.flight = f;
     r.pose(s);
-    const sh = 1 / 150;
+    const sh = shutter(s);
     const cam = player.camera(view, t, r.head);
     const hit = player.sim.outcome === "rock" || player.sim.outcome === "low";
     r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view }, true);

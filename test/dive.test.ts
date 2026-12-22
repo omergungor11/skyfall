@@ -3,7 +3,10 @@ import { world } from "./world";
 import { Player } from "../src/play/player";
 import { Phase } from "../src/physics/flight";
 import type { Sample } from "../src/physics/flight";
-import { len } from "../src/math/vec";
+import { airSound, shutter } from "../src/play/dive";
+import { poseAt } from "../src/scene/rig";
+import { cross, dot, len, norm, sub } from "../src/math/vec";
+import type { Vec3 } from "../src/math/vec";
 
 const terrain = world();
 /** Seconds of [pitch, turn] from 44 s on, high over the couloir. */
@@ -71,4 +74,91 @@ describe("a dive", () => {
       for (const k of ["tuck", "flare"] as const) expect(Math.abs(arc.since[i]![k] - arc.since[i - 1]![k])).toBeLessThan(0.11);
     expect(arc.since.every((s) => s.phase === Phase.Flight)).toBe(true);
   });
+});
+
+describe("the cameras in a dive", () => {
+  const { p } = fly([[5, -1], [7, 1], [2, 0], [1.5, -1, 1], [1.5, 1, -1], [2, 0]]);
+  const f = p.flight;
+  const from = START - 0.5;
+  const to = f.samples.at(-2)!.t;
+  const see = (view: "Chase" | "Helmet", t: number) => {
+    const c = p.camera(view, t, [0, 0, 0]);
+    const s = f.samples[Math.round(t * f.hz)]!;
+    return { ...c, off: sub(c.eye, s.p), dir: norm(sub(c.target, c.eye)) };
+  };
+  const angle = (a: Vec3, b: Vec3) => (Math.atan2(len(cross(a, b)), dot(a, b)) * 180) / Math.PI;
+  it("move without a jump", () => {
+    for (const view of ["Chase", "Helmet"] as const) {
+      let was = see(view, from);
+      let turned = 0;
+      for (let i = Math.round(from * 60) + 1; i < to * 60; i++) {
+        const now = see(view, i / 60);
+        expect(len(sub(now.off, was.off))).toBeLessThan(0.3); // the pilot's own path not counted
+        expect(Math.abs(now.fov - was.fov)).toBeLessThan(0.75);
+        expect(Math.abs((now.load ?? 0) - (was.load ?? 0))).toBeLessThan(0.08);
+        turned = Math.max(turned, angle(now.dir, was.dir));
+        was = now;
+      }
+      expect(turned).toBeLessThan(2.2); // degrees in a sixtieth of a second
+    }
+  });
+  it("answer for any instant, whatever was asked before", () => {
+    for (const view of ["Chase", "Helmet"] as const)
+      for (const t of [45.31, 49.2, 51]) {
+        const a = p.camera(view, t, [0, 0, 0]);
+        p.camera(view, 60, [0, 0, 0]);
+        expect(p.camera(view, t, [0, 0, 0])).toEqual(a);
+        expect(len(sub(p.camera(view, t - shutter(f.samples[0]!), [0, 0, 0]).eye, a.eye))).toBeLessThan(1);
+      }
+  });
+  it("tell the story: left behind, wide open, pressed in", () => {
+    const still = see("Chase", START);
+    const full = see("Chase", START + 5);
+    const pull = see("Chase", START + 6.5);
+    expect(full.fov).toBeGreaterThan(still.fov + 9);
+    expect(len(full.off)).toBeLessThan(len(still.off) - 1);
+    expect(see("Chase", START + 0.8).off[1]).toBeGreaterThan(still.off[1] + 1.5);
+    expect(pull.off[1]).toBeLessThan(full.off[1] - 2);
+    expect(see("Helmet", START + 5).fov).toBeGreaterThan(see("Helmet", START).fov + 9);
+    expect(pull.load!).toBeGreaterThan(0.6);
+    expect(still.load!).toBeLessThan(0.05);
+  });
+  it("leave the glide alone", () => {
+    const calm = fly([[1, 0]]).p;
+    expect(calm.camera("Helmet", START, [0, 0, 0]).fov).toBeCloseTo(92, 0);
+    expect(calm.camera("Chase", START, [0, 0, 0]).load).toBeLessThan(0.02);
+  });
+});
+
+it("never folds a wing through the body", () => {
+  const { p, since } = fly([[4, -1], [2, 1], [0.5, 0], [3, -1, 1], [2, 1, -1]]);
+  for (const s of since) {
+    const { joints: j, axes: [X, , Z] } = poseAt(s, p.flight);
+    const at = (i: number): Vec3 => [j[i * 3]!, j[i * 3 + 1]!, j[i * 3 + 2]!];
+    [-1, 1].forEach((d, i) => {
+      const [elbow, wrist, hip, knee, ankle] = [1, 2, 3, 4, 5].map((k) => at(i * 7 + k)) as [Vec3, Vec3, Vec3, Vec3, Vec3];
+      const out = (v: Vec3) => dot(v, X) * d;
+      expect(out(sub(elbow, hip))).toBeGreaterThan(0.12); // arms stay outside the trunk
+      expect(out(sub(wrist, knee))).toBeGreaterThan(0.1); // and hands outside the legs
+      expect(out(ankle)).toBeGreaterThan(0.08); // legs do not cross
+      // the trailing edge stays behind the arm all along the span: root on the thigh, tip below the wrist
+      const root = hip.map((h, k) => h * 0.48 + knee[k]! * 0.52) as Vec3;
+      expect(dot(sub(elbow, root), Z)).toBeGreaterThan(0.25);
+    });
+  }
+});
+
+it("sounds like the arc feels", () => {
+  const { at } = fly([[5, -1], [7, 1], [1.5, 0]]);
+  const hear = (k: number) => airSound(at(k), 1, 1);
+  const [glide, full, pull, top] = [hear(0), hear(5), hear(6.5), hear(13)];
+  expect(full.roar.gain).toBeGreaterThan(4 * glide.roar.gain);
+  expect(full.scream.gain).toBeGreaterThan(4 * glide.scream.gain);
+  expect(full.scream.freq).toBeGreaterThan(1.3 * glide.scream.freq);
+  expect(full.cloth.beat).toBeGreaterThan(1.5 * glide.cloth.beat);
+  expect(pull.rumble.gain).toBeGreaterThan(0.5);
+  expect(full.rumble.gain).toBe(0);
+  expect(top.hush).toBeLessThan(0.35);
+  expect(top.roar.gain + top.scream.gain + top.rumble.gain).toBeLessThan(0.05);
+  expect(glide.hush).toBe(1);
 });
