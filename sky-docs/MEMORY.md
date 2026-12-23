@@ -68,3 +68,5 @@
 - Yüklü makinede süre sınırlı testler düşer: `pnpm test --maxWorkers=3`. `play`'in uçuş fps'i de makine yüküyle 15'e iner; `level.ts` COST'u sakin makinede ölç.
 - TAA'da kare gecikince canvas boyutu değil `r.scale` küçülür; çözünürlük düştü mü diye canvas'a bakma.
 - İki kol aynı dosyaya aynı adı eklerse git çakışma demeden birleştirir: her merge'den sonra typecheck.
+- Duvarı yalnız karşıdan değil tepeden de değerlendir (chase 9-12 sn): katman çizgileri orada kontur çizgisine sıkışır, kaya erimiş mum gibi görünür. `land.ts` bakış yönüne göre izdüşüm seçer; karşıdan (film 5, 18, 66. sn) değişmemeli.
+- Shader terimi ayıklarken derlenmiş bundle'ın metnini tarayıcıda değiştir (`page.route`): yeniden build gerekmez, eski ve yeni yan yana alınır.

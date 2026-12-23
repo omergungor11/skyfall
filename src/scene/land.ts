@@ -110,7 +110,8 @@ vec2 wall(vec2 uv){
   float lo = bedge(i), hi = bedge(i+1.), id = mod(i,NB), tb = (v-lo)*T, tt = (hi-v)*T, major = step(.62, h1(vec2(id,5.1)));
   h += (h1(vec2(id,7.3))-.5)*mix(1.5,.5,calm) - (.35+.75*major)*smoothstep(mix(.5,1.1,major), 0., tt) - .22*smoothstep(.22,0.,tb);
   // in broken zones the bed has come apart: uneven polygons, each its own plane
-  vec2 w = uv + vec2(h1(vec2(id,13.3)), 0.) + (vec2(vn(uv*13.,vec2(13.)), vn(uv*13.+6.5,vec2(13.)))-.5)*.05;
+  vec2 w = uv + vec2(h1(vec2(id,13.3)), 0.) + (vec2(vn(uv*13.,vec2(13.)), vn(uv*13.+6.5,vec2(13.)))-.5)*.05
+    + (vec2(vn(uv*47.,vec2(47.)), vn(uv*47.+23.5,vec2(47.)))-.5)*.022 + (vec2(vn(uv*131.,vec2(131.)), vn(uv*131.+65.5,vec2(131.)))-.5)*.004; // or the joints are ruled lines
   vec2 A = cells(w*vec2(9.,13.), vec2(9.,13.)), B = cells(w*vec2(31.,41.)+.3, vec2(31.,41.)); float loose = mix(1.,.10,calm);
   h += ((A.x-.5)*2.3 + (B.x-.5)*.75)*loose - .16*smoothstep(.05,0.,B.y)*loose;
   float f = vn(uv*96.,vec2(96.))*.5 + vn(uv*200.,vec2(200.))*.3 + vn(uv*410.,vec2(410.))*.2;
