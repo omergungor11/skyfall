@@ -1,5 +1,7 @@
-import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, layers, use } from "../gfx/gl";
+import type { Frustum, GL, Program, Tex, UniformValue } from "../gfx/gl";
+import { createProgram, layers, use } from "../gfx/gl";
+import { Q as LEVEL } from "../gfx/quality";
+import { Bins, Book, point } from "./bins";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
 import { CLOUDSHADE, LIMESTONE } from "./land";
 import { Director, sampleFlight } from "../film/director";
@@ -461,9 +463,11 @@ export const placeApart = (t: Terrain, f: Flight, shapes: Shape[], lay: Lay): Pr
 
 // ------------------------------------------------------------ drawing ---
 const CELL = 64;
+/** place and size, along, out, bend and fade */
+const CRAG = [4, 4, 4, 4];
 const FLOATS = 16;
-/** Pixels across at which a crag drops to the next level of detail, and vanishes. */
-const STEPS = [560, 170, 12];
+/** Pixels across at which a crag drops to the next level of detail, and vanishes: that last, at every level alike. */
+const STEPS = [560 * LEVEL.rocks.coarse, 170 * LEVEL.rocks.coarse, 12];
 interface Cluster { lo: Vec3; hi: Vec3; list: { at: number; c: Vec3; n: Vec3; mid: Vec3; r: number; size: number; shape: number }[] }
 
 export class Crags {
@@ -472,8 +476,10 @@ export class Crags {
   private tex: Tex;
   private clusters: Cluster[] = [];
   private data = new Float32Array(0);
+  /** every shape at every level of detail */
+  private book: Book;
   /** one per shape, level of detail and program: the instances drawn this frame */
-  private bins: { mesh: Mesh; buffer: WebGLBuffer; list: Float32Array; n: number }[] = [];
+  private bins: Bins;
   private half: [number, number][];
   count = 0;
   /** each crag and the box round it, for whoever flies past */
@@ -485,12 +491,14 @@ export class Crags {
     this.shapes = shapes;
     this.half = shapes.map((s) => s.half);
     this.tex = layers(gl, pics);
+    this.book = new Book(gl, 3, shapes.flatMap((s) => s.lods.map((l) => ({ v: l.pos, i: l.idx }))), CRAG.length);
+    this.bins = new Bins(gl, FLOATS, shapes.length * 6);
     this.progs = [createProgram(gl, "crags", VS, FS(false)), createProgram(gl, "cragsFading", VS, FS(true))];
   }
 
   /** Put the crags up once they have their places. */
   stand(all: Crag[]) {
-    const { gl, shapes } = this;
+    const { shapes } = this;
     this.count = all.length;
     this.data = new Float32Array(all.length * FLOATS);
     const cells = new Map<string, Cluster>();
@@ -508,31 +516,17 @@ export class Crags {
       c.list.push({ at: i * FLOATS, c: k.c, n: k.n, mid: b.mid, r: b.r, size: k.size, shape: k.shape });
     });
     this.clusters = [...cells.values()];
-    for (const s of shapes)
-      for (const lod of s.lods)
-        for (let fading = 0; fading < 2; fading++) {
-        const buffer = gl.createBuffer();
-        const list = new Float32Array(all.length * FLOATS);
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, list.byteLength, gl.DYNAMIC_DRAW);
-        this.bins.push({ mesh: createMesh(gl, [3], lod.pos, lod.idx, { buffer, layout: [4, 4, 4, 4] }), buffer, list, n: 0 });
-      }
   }
 
   /** `scale` turns metres at one metre's distance into pixels. */
   draw(frame: Record<string, UniformValue>, maps: Record<string, UniformValue>, cam: Vec3, see: Frustum, scale: number) {
-    const gl = this.gl;
-    for (const b of this.bins) b.n = 0;
+    const { gl, bins } = this;
+    bins.clear();
     const seen = this.clusters
       .filter((c) => see(sub(c.lo, cam), sub(c.hi, cam)))
       .map((c) => ({ c, d: Math.hypot((c.lo[0] + c.hi[0]) / 2 - cam[0], (c.lo[1] + c.hi[1]) / 2 - cam[1], (c.lo[2] + c.hi[2]) / 2 - cam[2]) }))
       .sort((a, b) => a.d - b.d); // near first: they hide the rest
-    const emit = (shape: number, lod: number, at: number, fade: number) => {
-      const bin = this.bins[(shape * 3 + lod) * 2 + (fade < 1 ? 1 : 0)]!;
-      const o = bin.n++ * FLOATS;
-      for (let i = 0; i < FLOATS - 1; i++) bin.list[o + i] = this.data[at + i]!;
-      bin.list[o + FLOATS - 1] = fade;
-    };
+    const emit = (shape: number, lod: number, at: number, fade: number) => bins.add((shape * 3 + lod) * 2 + (fade < 1 ? 1 : 0), this.data, at, fade);
     for (const { c } of seen)
       for (const k of c.list) {
         const [x, y, z] = [k.mid[0] - cam[0], k.mid[1] - cam[1], k.mid[2] - cam[2]];
@@ -548,21 +542,22 @@ export class Crags {
         if (lod < 3) emit(k.shape, lod, k.at, over > 0 ? 1 - over || 1e-3 : 1);
         if (over > 0 && lod < 2) emit(k.shape, lod + 1, k.at, -over);
       }
+    if (!bins.upload()) return;
     gl.enable(gl.DEPTH_TEST);
     gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(this.book.vao);
     this.progs.forEach((prog, fading) => {
+      if (!bins.n.some((n, i) => n && i % 2 === fading)) return;
       use(gl, prog, frame, maps, { uCrag: this.tex });
       const half = prog.uniforms.get("uHalf");
       const layer = prog.uniforms.get("uLayer");
-      for (let i = fading; i < this.bins.length; i += 2) {
-        const b = this.bins[i]!;
-        if (!b.n) continue;
+      for (let i = fading; i < bins.n.length; i += 2) {
+        if (!bins.n[i]) continue;
         const s = Math.floor(i / 6);
         if (half) gl.uniform2f(half.loc, this.half[s]![0], this.half[s]![1]);
         if (layer) gl.uniform1f(layer.loc, s);
-        gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.list, 0, b.n * FLOATS);
-        drawMesh(gl, b.mesh, b.n);
+        point(gl, bins.buffer, 1, CRAG, bins.first[i]!);
+        this.book.draw(i >> 1, bins.n[i]!);
       }
     });
   }
@@ -584,7 +579,7 @@ void main(){
   vec3 W = iC.xyz + t*X + b*Y + n*bend, P = W + n*Z;
   // light and shade of the wall behind this point, read as the terrain reads them on a cliff
   vec3 wn; float sun, ao; surface(W.xz, wn, sun, ao);
-  { vec4 c = textureLod(uBake, W.xz/SZ+.5, 2.6); float cliff = smoothstep(.72,.45,wn.y)*(1.-inStrip(W.xz)*.6); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); wn = normalize(mix(wn, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); }
+  { vec4 c = bakeAt(uBake, W.xz/SZ+.5, 2.6); float cliff = smoothstep(.72,.45,wn.y)*(1.-inStrip(W.xz)*.6); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); wn = normalize(mix(wn, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); }
   vec3 soft = mix(textureLod(uPhoto, W.xz/SZ+.5, 5.).rgb, textureLod(uPhotoS, (W.xz-ST.xy)/ST.zw, 6.).rgb, inStrip(W.xz));
   soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); float gray = dot(soft,vec3(.3,.55,.15));
   vPale = clamp(gray/.12, .8, 1.2); // how light the photograph has this side of the valley

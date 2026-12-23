@@ -1,4 +1,6 @@
 import { FAR_SIZE, SIZE, STRIP } from "../world/terrain";
+import { RAWH } from "./heights";
+import { Q } from "./quality";
 
 /** Direction to the sun: south-south-west, 22 degrees up. Low enough to rake the face, high enough to reach the meadow. */
 export const SUN = (() => {
@@ -58,20 +60,22 @@ vec3 sky(vec3 dir, float h0){
 `;
 
 export const HEIGHT = `
-uniform sampler2D uH, uFar, uStrip, uBake, uFarBake, uStripBake;
+uniform highp usampler2D uH, uFar, uStrip;
+uniform highp sampler2DArray uBake, uFarBake, uStripBake; // layer 0: the normal's x and z, layer 1: sun and open sky, 0..1 spread over -1..1
 const float SZ = ${SIZE.toFixed(1)}, FS = ${FAR_SIZE.toFixed(1)};
 const vec4 ST = vec4(${[STRIP.x, STRIP.z, STRIP.w, STRIP.d].map((v) => v.toFixed(1)).join(",")});
 float inStrip(vec2 p){ vec2 a = p-ST.xy, b = ST.xy+ST.zw-p; return smoothstep(4., 28., min(min(a.x,a.y),min(b.x,b.y))); }
-float tapH(sampler2D t, vec2 p){ // manual bilinear: float filtering is optional in WebGL2
+${RAWH}
+float tapH(highp usampler2D t, vec2 p){ // bilinear by hand: whole numbers are not filtered
   vec2 f = fract(p); ivec2 i = ivec2(floor(p)); ivec2 m = textureSize(t,0)-1;
-  float a = texelFetch(t, clamp(i,ivec2(0),m),0).r, b = texelFetch(t, clamp(i+ivec2(1,0),ivec2(0),m),0).r;
-  float c = texelFetch(t, clamp(i+ivec2(0,1),ivec2(0),m),0).r, d = texelFetch(t, clamp(i+ivec2(1),ivec2(0),m),0).r;
+  float a = rawH(t, clamp(i,ivec2(0),m)), b = rawH(t, clamp(i+ivec2(1,0),ivec2(0),m));
+  float c = rawH(t, clamp(i+ivec2(0,1),ivec2(0),m)), d = rawH(t, clamp(i+ivec2(1),ivec2(0),m));
   return mix(mix(a,b,f.x), mix(c,d,f.x), f.y);
 }
 float cr(vec4 v, float t){ return clamp(v.y+.5*t*(v.z-v.x+t*(2.*v.x-5.*v.y+4.*v.z-v.w+t*(3.*(v.y-v.z)+v.w-v.x))), min(v.y,v.z)-.25, max(v.y,v.z)+.25); }
-float cubicH(sampler2D t, vec2 p){
+float cubicH(highp usampler2D t, vec2 p){
   vec2 f = fract(p); ivec2 i = ivec2(floor(p)); vec4 r, c;
-  for(int y=0;y<4;y++){ for(int x=0;x<4;x++) r[x] = texelFetch(t, i+ivec2(x-1,y-1),0).r; c[y] = cr(r, f.x); }
+  for(int y=0;y<4;y++){ for(int x=0;x<4;x++) r[x] = rawH(t, i+ivec2(x-1,y-1)); c[y] = cr(r, f.x); }
   return cr(c, f.y);
 }
 float farMix(vec2 p){ vec2 e = abs(p); return smoothstep(SZ*.5-420., SZ*.5-60., max(e.x,e.y)); }
@@ -83,14 +87,20 @@ float heightAt(vec2 p, bool fine){
   if (k > 0.) h = mix(h, tapH(uFar, (p/FS+.5)*vec2(textureSize(uFar,0))-.5), k);
   return h;
 }
-// xyz: normal, w: packed sun visibility + ambient occlusion
+vec4 baked(sampler2DArray t, vec2 q){ return vec4(texture(t, vec3(q,0.)).rg, texture(t, vec3(q,1.)).rg*.5+.5); }
+// at a level counted in the full-sized bakes, whatever size this computer has them in: all of it, or the slope alone
+float bakeLod(float l){ return max(0., l-${Q.coarse.bake}.); }
+vec4 bakeAt(sampler2DArray t, vec2 q, float l){ l = bakeLod(l); return vec4(textureLod(t, vec3(q,0.), l).rg, textureLod(t, vec3(q,1.), l).rg*.5+.5); }
+vec2 slopeAt(sampler2DArray t, vec2 q, float l){ return textureLod(t, vec3(q,0.), bakeLod(l)).rg; }
 void surface(vec2 p, out vec3 n, out float sun, out float ao){
 #ifdef CARVED // a carved wall lies in the strip for certain: one reading instead of three
-  vec4 a = texture(uStripBake, (p-ST.xy)/ST.zw);
+  vec4 a = baked(uStripBake, (p-ST.xy)/ST.zw);
 #else
   float k = farMix(p);
-  float s = inStrip(p); vec4 a = mix(texture(uBake, p/SZ+.5), texture(uFarBake, p/FS+.5), k);
-  if (s > 0.) a = mix(a, texture(uStripBake, (p-ST.xy)/ST.zw), s);
+  float s = inStrip(p); vec4 a = vec4(0.);
+  if (k < 1. && s < 1.) a = baked(uBake, p/SZ+.5);
+  if (k > 0.) a = mix(a, baked(uFarBake, p/FS+.5), k);
+  if (s > 0.) a = mix(a, baked(uStripBake, (p-ST.xy)/ST.zw), s);
 #endif
   n = normalize(vec3(a.x, sqrt(max(.01,1.-dot(a.xy,a.xy))), a.y)); sun = a.z; ao = a.w;
 }

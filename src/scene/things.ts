@@ -1,27 +1,27 @@
 import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
+import { bind, createMesh, createProgram, createTarget, drawMesh, frustum, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
+import { Q } from "../gfx/quality";
+import { squeezeOne } from "../gfx/squeeze";
 import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
-import { Chalets } from "./chalets";
-import { inStream } from "./water";
+import { BROADLEAF, FADE, FIR, KIND, LARCH, plant, shadeOf, SNAG, Stand, SWAP, TREE } from "./wood";
+import type { Reach } from "./wood";
 import { MEADOW } from "./meadow";
+import { Bins, Book, point, weld } from "./bins";
 import { Scree } from "./scree";
 import { boulder, placeStones, SHAPES, SOLID } from "./stones";
 import type { Stone } from "./stones";
 import { CLOUDSHADE, SHADOW } from "./land";
-import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
 import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
-import { fbm, noise2, rng } from "../math/noise";
-import { mix, smoothstep } from "../math/vec";
+import { noise2, rng } from "../math/noise";
+import { smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 type U = Record<string, UniformValue>;
 const COMMON = `uniform vec3 uCam; uniform mat4 uVP; uniform float uTime;`;
 
 // --------------------------------------------------------------- trees ---
-const CHUNK = 128;
-interface Chunk { x: number; z: number; lo: number; hi: number; n: number; near: Mesh; mid: Mesh; far: Mesh }
 /** Spruce in unit height: whorls of drooping branch cards round a dark core. Floats: position, tint, along, across. */
 const conifer = (whorls: number, arms: number): Float32Array => {
   const v: number[] = [];
@@ -66,94 +66,59 @@ const conifer = (whorls: number, arms: number): Float32Array => {
   return new Float32Array(v);
 };
 
-/** Kinds of tree: the same branches, shaped and coloured by the shader. */
-const SPRUCE = 0, FIR = 1, LARCH = 2, BROADLEAF = 3, SNAG = 4;
+const TREES: Reach = Q.trees;
+const num = (v: number) => v.toFixed(1);
+/** Side of the picture of the shade under the trees. */
+const SHADE = 4096 >> Q.coarse.shade;
+/** The baked light of a tree sits in a picture this wide, one dot a tree. */
+const LIT = 512;
 
 export class Trees {
-  private chunks: Chunk[] = [];
   private prog: Program;
   readonly total: number;
   /** foot, height and draw of every tree, for whoever flies past */
   readonly trunks: { x: number; y: number; z: number; size: number }[] = [];
   /** where trees keep the sun off the ground, splatted once */
   readonly shade: Tex;
+  private stand: Stand;
+  private all: Mesh;
+  private near: Mesh;
+  private mid: Mesh;
+  private card: Mesh;
+  /** what `near` and `mid` read their trees from, filled anew for each picture */
+  private picked: { near: WebGLBuffer; mid: WebGLBuffer };
+  private lit: Tex | null = null;
   constructor(private gl: GL, world: World, f: Flight) {
-    const t = world.terrain;
-    const near = conifer(15, 9);
-    const mid = conifer(9, 5);
-    const far = conifer(1, 5);
-    const rand = rng(4);
-    const land = f.samples.at(-1)!.p;
-    const half = SIZE / 2 - 100;
-    const cells = new Map<number, number[]>();
-    let total = 0;
-    const step = 7.5;
-    const put = (px: number, pz: number, h: number, size: number, kind: number) => {
-      const key = Math.floor((px + half) / CHUNK) * 1000 + Math.floor((pz + half) / CHUNK);
-      let c = cells.get(key);
-      if (!c) cells.set(key, (c = []));
-      c.push(px, h - 0.3, pz, size, rand(), kind);
-      this.trunks.push({ x: px, y: h - 0.3, z: pz, size });
-      total++;
+    const trees = plant(world.terrain, world.colour, f.samples.at(-1)!.p);
+    for (let i = 0; i < trees.length; i += TREE) this.trunks.push({ x: trees[i]!, y: trees[i + 1]!, z: trees[i + 2]!, size: trees[i + 3]! });
+    this.shade = squeezeOne(gl, texture2D(gl, SHADE, SHADE, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, shadeOf(trees, SUN, SHADE)));
+    this.stand = new Stand(trees, TREES);
+    this.total = this.stand.total;
+    this.all = createMesh(gl, [4, 2], this.stand.data);
+    this.picked = { near: gl.createBuffer(), mid: gl.createBuffer() };
+    const shape = (v: Float32Array, buffer: WebGLBuffer) => {
+      const { v: data, i } = weld(v, 6);
+      const index = new Uint32Array(i);
+      return createMesh(gl, [3, 3], data, index, { buffer, layout: [4, 2] });
     };
-    for (let z = -half; z < half; z += step)
-      for (let x = -half; x < half; x += step) {
-        const px = x + (rand() - 0.5) * step * 1.7;
-        const pz = z + (rand() - 0.5) * step * 1.7;
-        const keep = rand();
-        const size = rand();
-        const pick = rand();
-        const h = heightAt(t, px, pz);
-        if (h > 1350) continue;
-        // a tree stands wherever the photograph shows dark green
-        const [r, g, b] = world.colour(px, pz);
-        const lum = 0.3 * r + 0.55 * g + 0.15 * b;
-        const dense = smoothstep(0.1, 0.045, lum);
-        // at the edge of the wood, where the photograph is only half dark, young growth and bushes
-        const edge = keep > dense;
-        if (g < Math.max(r, b) * 1.02 || (edge && (lum > 0.13 || keep > dense + 0.08))) continue;
-        const n = normalAt(t, px, pz, 5);
-        if (n[1] < 0.6) continue;
-        const s = px - EDGE_X;
-        if (s > 0 && s < 2300 && Math.abs(pz - couloir(s)) < 13) continue;
-        if (Math.hypot(px - land[0], pz - land[2]) < 24 || Chalets.blocks(px, pz) || inStream(px, pz)) continue;
-        // small clearings: thinned to nothing in the middle, young trees round it
-        const glade = smoothstep(0.2, 0.36, fbm(px / 55 + 7.3, pz / 55 - 2.1, 3));
-        if (glade > 0.9 && pick > 0.05) continue;
-        const stand = fbm(px / 85 - 4.7, pz / 85 + 9.2, 3);
-        const age = Math.min(1, Math.max(0, 0.55 + stand * 0.9 + (size - 0.5) * 0.9));
-        let tall = mix(7, 27, age) * mix(1, 0.3, glade) * mix(1, 0.5, smoothstep(700, 1300, h));
-        // broadleaf keeps to the warm valley floor and the water, larch takes the higher slopes in patches
-        const mixed = fbm(px / 110 + 21, pz / 110 - 13, 3);
-        const warm = smoothstep(330, 180, h + 90 * stand);
-        const wet = h < 300 && inStream(px, pz, 26);
-        const k = rand();
-        let kind = k < 0.28 ? FIR : SPRUCE;
-        if (rand() < warm * smoothstep(-0.08, 0.18, mixed) * 0.85 + (wet ? 0.45 : 0)) kind = BROADLEAF;
-        else if (h > 230 && rand() < 0.03 + 0.75 * smoothstep(0.08, 0.3, fbm(px / 160 - 31, pz / 160 + 5, 3))) kind = LARCH;
-        if (rand() < (h > 800 ? 0.05 : 0.014)) kind = SNAG;
-        if (kind === BROADLEAF) tall *= 0.66;
-        if (edge) (tall = 1.6 + 5 * size * size), (kind = pick < 0.6 ? BROADLEAF : kind === SNAG ? SPRUCE : kind);
-        put(px, pz, h, tall, kind);
-      }
-    this.total = total;
-    this.shade = this.splat(cells);
-    for (const [key, list] of cells) {
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
-      const inst = { buffer, layout: [4, 2] };
-      this.chunks.push({
-        x: Math.floor(key / 1000) * CHUNK - half + CHUNK / 2, z: (key % 1000) * CHUNK - half + CHUNK / 2,
-        lo: list.reduce((m, v, i) => (i % 6 === 1 ? Math.min(m, v) : m), 1e9), hi: 26 + list.reduce((m, v, i) => (i % 6 === 1 ? Math.max(m, v) : m), -1e9),
-        n: list.length / 6, near: createMesh(gl, [3, 3], near, undefined, inst), mid: createMesh(gl, [3, 3], mid, undefined, inst), far: createMesh(gl, [3, 3], far, undefined, inst),
-      });
-    }
+    this.near = shape(conifer(15, 9), this.picked.near);
+    this.mid = shape(conifer(9, 5), this.picked.mid);
+    this.card = shape(conifer(1, 5), this.all.vbo);
     this.prog = createProgram(gl, "trees",
       `layout(location=0) in vec3 aP; layout(location=1) in vec3 aT; layout(location=2) in vec4 iP; layout(location=3) in vec2 iR;
-${COMMON}${DEPTH}${HEIGHT}${NOISE} out vec3 vRel, vN, vT, vQ; out float vR, vSun, vAo, vKind, vY;
+${COMMON}${DEPTH}${NOISE} uniform sampler2D uLit; uniform float uWide; uniform int uForm; out vec3 vRel, vN, vT, vQ; out float vR, vSun, vAo, vKind, vY;
+// a shape grows inside the nearer one over the last of its range, before that one shrinks away: nothing pops
+float fades(float d, float range){ return smoothstep(range, range*${SWAP}, d); }
+float grows(float d, float range){ return range > 0. ? smoothstep(range*${FADE}, range*${SWAP}, d) : 1.; }
 void main(){
-  float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; vec3 T = aT; float kind = iR.y;
+  float d = distance(iP.xyz, uCam)*uWide;
+  float there = uForm == 0 ? fades(d, ${num(TREES.near)}) : uForm == 1 ? grows(d, ${num(TREES.near)})*fades(d, ${num(TREES.mid)}) : grows(d, ${num(TREES.mid)});
+  float size = iP.w*smoothstep(${num(TREES.gone)}, ${num(TREES.gone * 0.96)}, d), one = smoothstep(${num(TREES.lone * 0.8)}, ${num(TREES.lone)}, d);
+  // of three crossed cards the first closes, turns to the camera behind the other two, and opens again to take their place
+  bool turned = uForm == 2 && gl_VertexID < 4 && one > .5;
+  if (uForm == 2) there *= gl_VertexID < 4 ? abs(2.*one-1.) : 1.-smoothstep(.6, 1., one);
+  if (there*size <= 0.) { gl_Position = vec4(2.); return; }
+  float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; vec3 T = aT; float kind = floor(iR.y/${num(KIND)}); int id = int(iR.y - kind*${num(KIND)});
   float wide = .8+.55*fract(iR.x*7.);
   if (kind == ${BROADLEAF}.) {
     // the cone's branches pushed out into a lumpy round crown
@@ -167,10 +132,16 @@ void main(){
   else if (kind == ${LARCH}.) wide *= .9;
   else if (kind == ${SNAG}. && aT.x >= 0. && aT.x < 1.5) p.xz *= aT.z == 0. && aT.y == .5 ? .22 : .5;
   p.xz = r*p.xz*wide;
-  vQ = p*iP.w; vec3 P = iP.xyz + vQ; P.xz += .012*iP.w*p.y*p.y*sin(uTime*1.3+iR.x*30.);
-  vRel = P-uCam; vT = T; vR = iR.x; vKind = kind; vY = aP.y;
   vN = kind == ${BROADLEAF}. ? normalize(vec3(p.x, (p.y-.5)*.8+.02, p.z)) : normalize(vec3(p.x, .10+.05*p.y, p.z));
-  vec3 n; surface(iP.xz, n, vSun, vAo); gl_Position = logz(uVP*vec4(vRel,1.));
+  if (turned) {
+    // lit as the round crown it stands for
+    vec2 to = normalize(uCam.xz-iP.xz), side = vec2(-to.y, to.x); float across = dot(p.xz, r*vec2(1.,0.));
+    p.xz = across*side; vN = normalize(vec3(side*sign(across)+to*.7, .10+.05*p.y).xzy);
+  }
+  p.xz *= there;
+  vQ = p*size; vec3 P = iP.xyz + vQ; P.xz += .012*size*p.y*p.y*sin(uTime*1.3+iR.x*30.);
+  vRel = P-uCam; vT = T; vR = iR.x; vKind = kind; vY = aP.y;
+  vec2 light = texelFetch(uLit, ivec2(id%${LIT}, id/${LIT}), 0).rg; vSun = light.x; vAo = light.y; gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
       `in vec3 vRel, vN, vT, vQ; in float vR, vSun, vAo, vKind, vY; out vec4 o; uniform sampler2D uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
@@ -217,53 +188,63 @@ void main(){
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*vSun*cloudShade(P)*ao, col));
 }`);
   }
-  private splat(cells: Map<number, number[]>): Tex {
+  /** Sun and sky at the foot of every tree, read off the baked ground once: the whole tree stands in the same light. */
+  private light(maps: U): Tex {
     const gl = this.gl;
-    const n = 4096;
-    const c = SIZE / n;
-    const d = new Uint8Array(n * n);
-    const [sx, sy, sz] = SUN;
-    for (const list of cells.values())
-      for (let k = 0; k < list.length; k += 6) {
-        const size = list[k + 3]!;
-        // a cone's shadow is a triangle: discs that shrink along it
-        for (let q = 0; q < 6; q++) {
-          const y = (q / 6) * size;
-          const x = (list[k]! - (sx / sy) * y + SIZE / 2) / c - 0.5;
-          const z = (list[k + 2]! - (sz / sy) * y + SIZE / 2) / c - 0.5;
-          const kind = list[k + 5]!;
-          const spread = kind === BROADLEAF ? (q === 0 ? 0 : 0.36 * Math.sin((q / 6) * 3.14)) : (kind === SNAG ? 0.04 : kind === FIR ? 0.13 : 0.19) * (1 - q / 6);
-          const rad = (spread * size) / c + 0.35;
-          for (let j = Math.max(0, Math.ceil(z - rad - 0.7)); j <= Math.min(n - 1, z + rad + 0.7); j++)
-            for (let i = Math.max(0, Math.ceil(x - rad - 0.7)); i <= Math.min(n - 1, x + rad + 0.7); i++) {
-              const v = 255 * Math.min(1, Math.max(0, rad + 0.5 - Math.hypot(i - x, j - z)));
-              const o = j * n + i;
-              if (v > d[o]!) d[o] = v;
-            }
-        }
-      }
-    return texture2D(gl, n, n, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, d);
+    const [fbo, view, cut] = [gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, gl.getParameter(gl.VIEWPORT) as Int32Array, gl.isEnabled(gl.SCISSOR_TEST)];
+    const t = createTarget(gl, LIT, Math.max(1, Math.ceil(this.total / LIT)), { internal: gl.RG16F, format: gl.RG, type: gl.HALF_FLOAT, filter: gl.NEAREST });
+    bind(gl, t);
+    gl.disable(gl.SCISSOR_TEST);
+    const p = createProgram(gl, "treelight", `layout(location=0) in vec4 iP; ${HEIGHT} flat out vec2 v;
+void main(){ vec3 n; surface(iP.xz, n, v.x, v.y); gl_Position = vec4((vec2(gl_VertexID%${LIT}, gl_VertexID/${LIT})+.5)/vec2(${t.w}., ${t.h}.)*2.-1., 0., 1.); gl_PointSize = 1.; }`,
+      `flat in vec2 v; out vec4 o; void main(){ o = vec4(v, 0., 1.); }`);
+    use(gl, p, maps);
+    drawMesh(gl, this.all, 0, gl.POINTS);
+    gl.deleteProgram(p.prog);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.deleteFramebuffer(t.fbo);
+    gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!);
+    if (cut) gl.enable(gl.SCISSOR_TEST);
+    return t.color!;
   }
-  draw(frame: U, maps: U, cam: Vec3, see: Frustum, zoom: number) {
+  draw(frame: U, maps: U, cam: Vec3, _see: Frustum, zoom: number) {
     const gl = this.gl;
+    this.lit ??= this.light(maps);
+    const s = this.stand;
+    s.look(frame.uVP as Float32Array, cam, zoom);
     gl.disable(gl.CULL_FACE);
-    use(gl, this.prog, frame, maps);
-    const list = this.chunks.map((c) => ({ c, d: Math.hypot(c.x - cam[0], c.z - cam[2]) })).sort((a, b) => a.d - b.d); // near first: they hide the rest
-    for (const { c } of list) {
-      const x = c.x - cam[0];
-      const z = c.z - cam[2];
-      const r = CHUNK / 2 + 12;
-      // distance to the box, so a chunk next to the camera never drops detail
-      const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, c.lo - cam[1], cam[1] - c.hi), Math.max(0, Math.abs(z) - r)) / zoom;
-      if (l > 7000 || !see([x - r, c.lo - cam[1] - 2, z - r], [x + r, c.hi - cam[1], z + r])) continue;
-      drawMesh(gl, l < 22 ? c.near : l < 170 ? c.mid : c.far, c.n);
+    use(gl, this.prog, frame, maps, { uLit: this.lit, uWide: 1 / zoom });
+    const form = this.prog.uniforms.get("uForm")!.loc;
+    for (const [k, mesh, buffer, { data, n }] of [[0, this.near, this.picked.near, s.near], [1, this.mid, this.picked.mid, s.mid]] as const) {
+      if (!n) continue;
+      gl.uniform1i(form, k);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW, 0, n * TREE);
+      drawMesh(gl, mesh, n);
     }
+    gl.uniform1i(form, 2);
+    gl.bindVertexArray(this.card.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.all.vbo);
+    for (const [runs, corners] of [[s.cards, this.card.count], [s.lone, 6]] as const)
+      for (const r of runs) {
+        // WebGL2 cannot start at an instance, so the stretch is reached by moving the pointers
+        gl.vertexAttribPointer(2, 4, gl.FLOAT, false, TREE * 4, r.first * TREE * 4);
+        gl.vertexAttribPointer(3, 2, gl.FLOAT, false, TREE * 4, r.first * TREE * 4 + 16);
+        gl.drawElementsInstanced(gl.TRIANGLES, corners, gl.UNSIGNED_INT, 0, r.n);
+      }
   }
 }
 
 // --------------------------------------------------------------- rocks ---
-const RC = 96;
-interface Pile { x: number; z: number; y: number; k: number; n: number; near: Mesh; far: Mesh }
+const RC = 48;
+/** Drawn pixels its size comes to at which a boulder takes its next finer shape: 8, 32, 128, then 512 triangles. */
+const FINER = [3, 10, 30].map((px) => px * Q.rocks.coarse);
+/** x, y, z, size; heading, lean, how deep it sits */
+const ROCK = [4, 3];
+/** Metres at which one of this size has shrunk to nothing; the shader's own rule. The solid ones keep it at every level. */
+const gone = (size: number) => (420 / (1 - 0.6 * smoothstep(0.5, 2.5, size))) * (size < SOLID ? Q.rocks.reach : 1);
+/** Boulders `from` up to `to` of the list, and the box round them. */
+interface Pile { lo: Vec3; hi: Vec3; from: number; to: number; d: number }
 /** Fallen blocks along the flown line: the thing that gives the ground its scale. */
 export class Rocks {
   private piles: Pile[] = [];
@@ -272,35 +253,47 @@ export class Rocks {
   readonly stones: Stone[];
   /** the small stuff that only counts close by */
   private scree: Scree;
+  /** the drawn ones as the shader takes them, pile by pile, and where each is gone */
+  private data: Float32Array;
+  private gone: Float32Array;
+  private kind: Uint8Array;
+  private book: Book;
+  private bins: Bins;
   constructor(private gl: GL, t: Terrain, f: Flight) {
-
-    const shapes = SHAPES.map((s) => ({ near: boulder(s, 3), far: boulder(s, 1) }));
     this.stones = placeStones(t, f);
     this.scree = new Scree(gl, t, f, this.stones);
-    const cells = new Map<string, number[]>();
-    for (const q of this.stones) {
-      const key = `${Math.floor(q.x / RC)},${Math.floor(q.z / RC)},${q.shape}`;
-      let c = cells.get(key);
-      if (!c) cells.set(key, (c = []));
-      c.push(q.x, q.y, q.z, q.size, q.turn, q.tip, q.sunk);
+    // fewer of the small ones on a weak computer: some of these, never others
+    const shown = this.stones.filter((q) => q.size >= SOLID || (q.turn * 173) % 1 < Q.rocks.share);
+    const cells = new Map<string, Stone[]>();
+    for (const q of shown) {
+      const key = `${Math.floor(q.x / RC)},${Math.floor(q.z / RC)}`;
+      const c = cells.get(key);
+      if (c) c.push(q);
+      else cells.set(key, [q]);
     }
-    for (const [key, list] of cells) {
-      const [cx, cz, k] = key.split(",").map(Number) as [number, number, number];
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
-      const inst = { buffer, layout: [4, 3] };
-      this.piles.push({
-        x: (cx + 0.5) * RC, z: (cz + 0.5) * RC, y: list[1]!, k, n: list.length / 7,
-        near: createMesh(gl, [3], shapes[k]!.near, undefined, inst), far: createMesh(gl, [3], shapes[k]!.far, undefined, inst),
-      });
+    const F = ROCK[0]! + ROCK[1]!;
+    this.data = new Float32Array(shown.length * F);
+    this.gone = new Float32Array(shown.length);
+    this.kind = new Uint8Array(shown.length);
+    let n = 0;
+    for (const list of cells.values()) {
+      const pile: Pile = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], from: n, to: n + list.length, d: 0 };
+      for (const q of list) {
+        this.data.set([q.x, q.y, q.z, q.size, q.turn, q.tip, q.sunk], n * F);
+        this.gone[n] = gone(q.size);
+        this.kind[n++] = q.shape;
+        [q.x, q.y, q.z].forEach((v, a) => ((pile.lo[a] = Math.min(pile.lo[a]!, v - 1.7 * q.size)), (pile.hi[a] = Math.max(pile.hi[a]!, v + 1.7 * q.size))));
+      }
+      this.piles.push(pile);
     }
+    this.book = new Book(gl, 3, SHAPES.flatMap((s) => [0, 1, 2, 3].map((fine) => weld(boulder(s, fine), 3))), ROCK.length);
+    this.bins = new Bins(gl, F, SHAPES.length * 4);
     this.prog = createProgram(gl, "rocks",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec3 iR;
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint, vGround; out float vSun, vAo, vH, vUp, vSize;
 void main(){
   float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; b *= .5; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
-  float d = distance(iP.xyz,uCam); float s = iP.w*max(step(${SOLID}, iP.w), smoothstep(.3,1.2,d-iP.w))*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
+  float d = distance(iP.xyz,uCam); float s = iP.w*max(step(${SOLID}, iP.w), smoothstep(.3,1.2,d-iP.w))*smoothstep(420.,300.,d*(iP.w < ${SOLID} ? ${(1 / Q.rocks.reach).toFixed(3)} : 1.)*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
   vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vSize = iP.w; vec3 n; surface(iP.xz, n, vSun, vAo); vGround = n;
   if (s < .02) { gl_Position = vec4(2.); return; }
   vRel = iP.xyz + p*s - uCam; vUp = dot(p*s - vec3(0., iR.z*iP.w, 0.), n); gl_Position = logz(uVP*vec4(vRel,1.));
@@ -328,38 +321,71 @@ void main(){
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*max(0.,dot(n,SUN))*sun, col));
 }`);
   }
+  /** Every boulder in the picture by shape and by how large it shows, near piles first: they hide the rest. */
+  private gather(cam: Vec3, see: Frustum, m: Float32Array, pix: number) {
+    const { data, bins, gone, kind } = this;
+    const F = ROCK[0]! + ROCK[1]!;
+    const [wide, tall] = [1 + Math.hypot(m[0]!, m[4]!, m[8]!), 1 + Math.hypot(m[1]!, m[5]!, m[9]!)];
+    const seen: Pile[] = [];
+    for (const p of this.piles) {
+      const x = Math.max(0, p.lo[0] - cam[0], cam[0] - p.hi[0]), y = Math.max(0, p.lo[1] - cam[1], cam[1] - p.hi[1]), z = Math.max(0, p.lo[2] - cam[2], cam[2] - p.hi[2]);
+      p.d = Math.hypot(x, y, z);
+      if (p.d < 1050 && see(sub(p.lo, cam), sub(p.hi, cam))) seen.push(p);
+    }
+    seen.sort((a, b) => a.d - b.d);
+    bins.clear();
+    for (const p of seen)
+      for (let i = p.from, o = i * F; i < p.to; i++, o += F) {
+        const x = data[o]! - cam[0], y = data[o + 1]! - cam[1], z = data[o + 2]! - cam[2], size = data[o + 3]!;
+        const d = Math.sqrt(x * x + y * y + z * z);
+        if (d >= gone[i]!) continue;
+        // outside the picture? no shape reaches 1.7 of its size from the middle
+        const r = size * 1.7;
+        const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+        if (w < -r || Math.abs(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) > w + r * wide || Math.abs(m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) > w + r * tall) continue;
+        const px = size / Math.max(0.1, d - size) / pix;
+        bins.add(kind[i]! * 4 + (px < FINER[0]! ? 0 : px < FINER[1]! ? 1 : px < FINER[2]! ? 2 : 3), data, o);
+      }
+  }
+
   draw(frame: U, maps: U, cam: Vec3, see: Frustum) {
-    const gl = this.gl;
-    gl.disable(gl.CULL_FACE);
-    use(gl, this.prog, frame, maps);
-    for (const c of this.piles) {
-      const x = c.x - cam[0], z = c.z - cam[2], r = RC / 2 + 4;
-      const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, Math.abs(z) - r));
-      if (l > 1000 || !see([x - r, c.y - cam[1] - 90, z - r], [x + r, c.y - cam[1] + 90, z + r])) continue;
-      drawMesh(gl, l < 45 ? c.near : c.far, c.n);
+    const { gl, bins, book } = this;
+    this.gather(cam, see, frame.uVP as Float32Array, frame.uPix as number);
+    if (bins.upload()) {
+      use(gl, this.prog, frame, maps);
+      gl.bindVertexArray(book.vao);
+      for (let fine = 3; fine >= 0; fine--)
+        for (let k = fine; k < bins.n.length; k += 4) {
+          if (!bins.n[k]) continue;
+          point(gl, bins.buffer, 1, ROCK, bins.first[k]!);
+          book.draw(k, bins.n[k]!);
+        }
     }
     this.scree.draw(frame, maps, cam, see);
   }
 }
 
 // --------------------------------------------------------------- grass ---
-const BLADES = 290;
+const BLADES = Q.blades;
+/** Metres between blades, and the lattice is laid in squares of this many a side: only those in the picture are drawn. */
+const GAP = 0.15, PLOT = Math.max(1, Math.round(BLADES / 10));
 /** Blades live on a world lattice that follows the camera; placed entirely on the GPU. */
 export class Grass {
-  private mesh: Mesh;
-  private prog: Program;
+  private mesh?: Mesh;
+  private prog?: Program;
   constructor(private gl: GL) {
+    if (!BLADES) return;
     this.mesh = createMesh(gl, [2], new Float32Array([-1, 0, 1, 0, -0.6, 0.55, 1, 0, 0.6, 0.55, -0.6, 0.55, -0.6, 0.55, 0.6, 0.55, 0, 1]));
     this.prog = createProgram(gl, "grass",
-      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; out vec3 vRel, vC, vN; out float vS, vFar;
+      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; uniform vec2 uFrom; uniform int uAcross; out vec3 vRel, vC, vN; out float vS, vFar;
 ${ATMOS}${CLOUDSHADE}${MEADOW}
 void main(){
-  const float S = .15; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
+  const float S = ${GAP}; vec2 g = uFrom + vec2(gl_InstanceID%uAcross, gl_InstanceID/uAcross); vec2 c = floor(uCam.xz/S) + g;
   float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
   float h = heightAt(w,false);
   // most of the lattice is behind the camera or past the last blade: leave before the costly part
   vec4 root = uVP*vec4(vec3(w.x,h,w.y)-uCam, 1.);
-  if (d > ${((BLADES * 0.15) / 2).toFixed(1)} || root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) { gl_Position = vec4(2.); return; }
+  if (d > ${((BLADES * GAP) / 2).toFixed(1)} || root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) { gl_Position = vec4(2.); return; }
   vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h);
   if (grows <= 0.) { gl_Position = vec4(2.); return; }
   vec3 nn; float sun, ao; surface(w,nn,sun,ao); grows *= smoothstep(.7,.9,nn.y);
@@ -372,7 +398,7 @@ void main(){
   float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.006+.04*max(m.dry, clump*.4)), pick);
   if (flower > 0.) tall = .09+.16*e;
   if (seed > 0.) tall = .22+.18*e;
-  tall *= grows*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 8., d);
+  tall *= grows*smoothstep(${((BLADES * GAP) / 2).toFixed(1)}, 8., d);
   if (tall < .012) { gl_Position = vec4(2.); return; }
   float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .006+.0011*d;
   float y = aP.y, x = aP.x*wid; bool head = gl_VertexID >= 6 && flower+seed > 0.;
@@ -399,10 +425,24 @@ void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(
   o = vec4(aerial(c,uCam.y,-V,d), sunShare(vC/PI*SUNLIGHT*sh*lit, c)); }`);
   }
   draw(frame: U, maps: U, cam: Vec3, above: number) {
-    if (above > 14 || cam[1] > 1300) return;
-    this.gl.disable(this.gl.CULL_FACE);
-    use(this.gl, this.prog, frame, maps);
-    drawMesh(this.gl, this.mesh, BLADES * BLADES);
+    if (!this.mesh || !this.prog || above > 14 || cam[1] > 1300) return;
+    const gl = this.gl;
+    gl.disable(gl.CULL_FACE);
+    use(gl, this.prog, frame, maps);
+    const see = frustum(frame.uVP as Float32Array);
+    const half = BLADES / 2;
+    for (let j = 0; j < BLADES; j += PLOT) {
+      // this row of squares, from the first that shows to the last; the ground may rise or fall steeply within reach
+      const z = (j - half) * GAP;
+      let from = -1, to = 0;
+      for (let i = 0; i < BLADES; i += PLOT) {
+        const x = (i - half) * GAP, w = PLOT * GAP;
+        if (Math.hypot(Math.max(0, x, -x - w), Math.max(0, z, -z - w)) > half * GAP + 1 || !see([x - 1, -above - 60, z - 1], [x + w + 1, 45, z + w + 1])) continue;
+        if (from < 0) from = i;
+        to = Math.min(BLADES, i + PLOT);
+      }
+      if (from >= 0) use(gl, this.prog, { uFrom: [from - half, j - half], uAcross: to - from }), drawMesh(gl, this.mesh, (to - from) * Math.min(PLOT, BLADES - j));
+    }
   }
 }
 
