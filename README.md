@@ -5,9 +5,10 @@ A wingsuit flight that runs in your browser: fly it yourself, or watch the two-m
 The mountain is real: measured heights and aerial photographs of the Swiss Alps, relit for the time of day in the film. Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the pilot, trees, clouds, snow and sound are generated in code. There are no runtime dependencies.
 
 ![The jump](docs/edge.jpg)
-![A dive, arms swept back](docs/dive.jpg)
+![The face under the exit](docs/wall.jpg)
 ![Close to the rock](docs/close.jpg)
-![Past the second cliff](docs/cliff.jpg)
+![Low over snow and heath](docs/low.jpg)
+![Off the mountain](docs/cliff.jpg)
 ![Under the parachute](docs/valley.jpg)
 
 ## Run it
@@ -59,8 +60,11 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 
 - measured terrain: one height per metre along the flight, four metres across the 8 km around it, 32 m out to a 49 km horizon, drawn as nested grids
 - aerial photographs with their sunlight and shadows divided out, so the engine can light them again
-- cliffs, which a photograph from above cannot show, are painted as weathered limestone: beds, joints, ochre seeps, water streaks, ribs that shade each other
-- about 2,000 pieces of scanned rock stand out of the walls near the flight, seated on the drawn surface and painted with its colour
+- cliffs within 120 m of the flight are carved from a volume in Web Workers at load, because heights alone cannot make an overhang: beds that step back, joints, ledges that carry snow. They are drawn at three levels of detail in place of the grid
+- cliffs, which a photograph from above cannot show, are painted as weathered limestone, with the same beds and joints that shape them
+- about 800 pieces of scanned rock stand out of the walls near the flight, seated on the drawn surface and painted with its colour
+- what streams past close to the ground is laid out tile by tile from the place alone: pebbles, stone fans, grass tufts, dwarf shrubs, wind-packed snow, fields of boulders
+- you hit what you see: eight swept spheres on the pilot against the triangles of carved walls, rocks and boulders, and trunks as cylinders. Bushes, small stones and tree crowns let you through
 - fresh snow by altitude, slope and the ledges visible in the photograph
 - about 183,000 trees of five kinds, standing where the photograph shows forest; the farm at the landing stands where it really is
 - 27 streams found from the heights and the photograph, with flow, foam and gravel banks
@@ -107,6 +111,14 @@ uv run scripts/world/crags.py <cache folder>
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
 ## Versions
+
+**v0.8** (23 December 2026)
+- cliffs with real shape: stepped beds, cracks and overhangs in place of angular folds; a rounded snow lip at the exit
+- new rock and snow surfaces, also on the far walls of the valley, which used to be flat grey
+- ground that reads at speed: heath, stone fans, boulder fields, wind-packed snow
+- rocks, boulders and trees stop you, exactly where you see them
+- as fast or faster than v0.6 at all six moments we time, on an Apple M5; loading takes half a second to a second longer
+- the game still opens if the background workers fail
 
 **v0.7** (22 December 2026)
 - new pilot: slimmer build, cloth that folds with the pose, wings joined to the body with stitched cells, new helmet, harness, container, boots and gloves
@@ -162,14 +174,14 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 
 **Known rough edges**
 - measured on one computer only, an Apple M5; there are no quality settings yet, and phones are not supported
-- the tops of cliffs and the lip at the exit still look angular
-- scanned rocks on the walls do not stop you yet: only the ground does, and you can fly through them
+- the slope right under the jump still looks too smooth and rounded from close by
+- tree crowns, bushes, houses and fences do not stop you
+- one moment of the film, at 38 seconds, takes 17.0 ms a frame at 2160x1215, just over what 60 fps allows; the picture softens a little there
 - the closeness effects fade out above about eight metres
 
 **Next**
 - quality levels and faster loading, for weaker computers
 - trees that hold up from close by
-- softer, less angular cliff edges, and rocks that stop you
 - water that looks deep from close by
 - houses, fences and water that you can touch
 

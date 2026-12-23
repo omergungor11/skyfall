@@ -37,3 +37,21 @@
 - Instance'lı toz parçacığında her püskürmeye ayrı rastgele kayma ver, yoksa iz boyunca paralel şeritler çıkar.
 - Ekran gölgesi yatık açıda ve kask kamerasında pilotun kendi kanadında yanlış gölge üretir.
 - `skyfall.fly` ile tuş dizisi tekrarlarken yarım örnek kaydır, yoksa node ile tarayıcı uçuşu ayrışır.
+- Kar kararında fotoğrafı ~4 m, eğimi ~10 m ölçekten oku; metrelik yüzeyler kara karar verirse kar pul pul olur. Kar bir derinliktir, evet/hayır değil.
+- Bir yüzeyde tek doku izdüşümü kullan; karışan izdüşümler duvarı bulandırır. Eşit hücreli çatlak deseni taş örgüsü gibi görünür.
+- `scree.ts` SEAT, `land.ts` TERRAIN_VS itmesini ve TERRAIN_FS kar kuralını; `cliff.ts` `bedOf`/`EDGE` de `bedAt` ile katman kenarlarını kopyalar. Birlikte değiştir.
+- CARVED tanımlı arazi shader'ı asla `discard` etmez; yoksa duvarda delik açılır.
+- Tam boy yeni çizim geçişi `bind`'dan sonra `Renderer.open` çağırmalı; temizleme ve blit sırasında scissor kapalı olmalı.
+- Worker'ı `world/work.ts`'teki `ask` ya da `share` ile başlat; hata ve zaman aşımı oradan yönetilir.
+- Oyulmuş mesh'te sıfır alanlı üçgenler var, uzaklık NaN çıkar. İnce çıkıntılarda `carve().any()` mesh ile uyuşmayabilir, `Walls.rock` kullan.
+- Kaya parçalarının yeri değişince `test/near.test.ts` de bozulabilir.
+- Sık tekrarlanan döngüde array destructuring çöp toplamayı tetikler; kare süresinde sıçrama yapar.
+- 4x MSAA'da çok küçük üçgen pahalıdır; uzaktaki instance'lara kaba biçim ver.
+- Kameraya yakınken silinen nesne sağlam taşı gizlememeli; oyuncu göremediği taşa çarpar.
+- Üst üste binen saydam lekeler aynı dokuyu dünya konumundan okursa tekrar sıra sıra görünür; her birine kendi kayması ve dönüşünü ver.
+- Küçük zemin ayrıntısını önce duran kamerada, sonra hızda değerlendir. Atlama kenarına serbest kameradan bak.
+- Duvardaki yıldız biçimli koyu leke pilotun kendi gölgesidir (film 22. sn), hata değil.
+- Yükleme ya da perf ölçerken o sunucunun dosyalarını düzenleme, merge yapma: sayfa açılmaz, ölçüm asılı kalır. Shader değişince ilk açılış ~3 sn uzun sürer. `perf` süresi CPU payını da içerir.
+- Hata ayıklarken alfaya 0 yazmak ekran gölgesini kapatır; renk yanıltır.
+- Paralel agent'lar scratchpad'de ayrı alt klasör kullanmalı; aynı adlı betik iki kolu karıştırdı.
+- `scripts/skim.ts` varsayılan 3 m uçuşu 15,8. saniyede kayaya çarpar; `--want 4` kullan.

@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+## D-011: Yakın duvarlar hacimden oyulur, oyuncu görünene çarpar (2026-12-23)
+**Karar**: Uçuşa 120 m'den yakın duvarlar açılışta worker'larda hacimden oyulur (`world/cliff.ts`) ve arazi ızgarasının yerine çizilir. Oyuncu, çizilen üçgenlere çarpar (`play/hit.ts`, `play/walls.ts`); gövde sekiz küre, ağaç gövdesi silindirdir. Duvar yoksa `heightAt` geçerlidir.
+**Gerekçe**: Yükseklik haritası çıkıntı ve basamak yapamıyor, duvarlar perde gibi katlanıyordu. Çarpışma `heightAt`'te kalsaydı oyuncu geri çekilmiş kayanın 5 m önünde görünmez duvara çarpardı.
+**Etki**: Film uçuşu ve `heightAt` değişmedi (`test/pin.test.ts`). Worker'lar yüklenemezse oyun eski ızgarayla açılır. Açılış yarım ile bir saniye arası uzadı.
+
 ## D-010: Oyuncu kameraları ağırlıklı, etkiler kayıttan hesaplanır (2026-12-22)
 **Karar**: Dalış (`play/dive.ts`) ve yakınlık (`play/near.ts`) kamerayı, sesi ve tozu kaydedilmiş uçuştan türetir; kareler arasında state tutmaz. Sıra: temel kamera, dalış, yakınlık, en son kayadan kaçınma. Dalış fiziği (toplanan vücut, daha az alan ve sürükleme) yalnız `input` varken geçerli.
 **Gerekçe**: Hareket bulanıklığı bir önceki anı da sorar; gizli state kare hızına bağlı sıçrama yapardı. Film uçuşu `test/pin.test.ts` ile bit bit sabit.
