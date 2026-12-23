@@ -329,6 +329,9 @@ export class Land {
       const n = GRID / PATCH;
       const ox = Math.floor(cam[0]! / s) * s - cam[0];
       const oz = Math.floor(cam[2]! / s) * s - cam[2];
+      // patches in view that follow each other in the index go in one call
+      let [from, to] = [0, 0];
+      const flush = () => to > from && gl.drawElements(gl.TRIANGLES, (to - from) * PATCH * PATCH * 6, gl.UNSIGNED_INT, from * PATCH * PATCH * 24);
       for (let q = 0; q < n; q++)
         for (let p = 0; p < n; p++) {
           const x = (p - n / 2) * PATCH;
@@ -336,8 +339,11 @@ export class Land {
           if (l > 0 && x >= -PATCH && x < PATCH && z >= -PATCH && z < PATCH) continue; // finer ring covers it
           const pad = c * 3;
           if (!see([ox + x * c - pad, -cam[1], oz + z * c - pad], [ox + (x + PATCH) * c + pad, 4300 - cam[1], oz + (z + PATCH) * c + pad])) continue;
-          gl.drawElements(gl.TRIANGLES, PATCH * PATCH * 6, gl.UNSIGNED_INT, (q * n + p) * PATCH * PATCH * 24);
+          const at = q * n + p;
+          if (at !== to) flush(), (from = at);
+          to = at + 1;
         }
+      flush();
     }
     gl.disable(gl.CULL_FACE);
   }
