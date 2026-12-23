@@ -26,8 +26,8 @@ export interface Quality {
 }
 
 const TABLE: Record<Level, Omit<Quality, "level">> = {
-  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 70, lone: 300, gone: 7000 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, cliffs: 1 },
-  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 40, mid: 150, lone: 900, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, cliffs: 0 },
+  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 24, mid: 100, lone: 300, gone: 7000 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, cliffs: 1 },
+  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 50, mid: 160, lone: 900, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, cliffs: 0 },
   high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 90, mid: 200, lone: 1e5, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, cliffs: 0 },
 };
 
