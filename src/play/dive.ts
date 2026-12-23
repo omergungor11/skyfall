@@ -92,11 +92,11 @@ export const chaseDive = (cam: Camera, f: Flight, t: number, pilot: Vec3): Camer
 /** From the helmet: the head goes in first, the field opens with speed, and a pull-out drags the head down before it can follow. */
 export const helmetDive = (f: Flight, t: number, head: Vec3): Camera => {
   const h = feelAt(f, t);
-  const cam = povAt(f, t, head);
+  const cam = povAt(f, t, head, true);
   // a heavy head follows the body late
   let look: Vec3 = [0, 0, 0];
   for (let k = 0; k < 6; k++) {
-    const c = povAt(f, t - k * 0.055 * h.on, head);
+    const c = povAt(f, t - k * 0.055 * h.on, head, true);
     look = addScaled(look, norm(sub(c.target, c.eye)), 1 - k / 6);
   }
   look = norm(look);

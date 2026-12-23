@@ -73,6 +73,11 @@ export const NEVER = 1e6;
  * W pushes over until the pilot hangs weightless, S loads the suit as far as arms can hold it.
  */
 const HOLD = { dive: -1.15, climb: 0.6, push: -0.35, pull: 3.3, rest: 1.7 };
+/**
+ * W with A or D. Weightless there would be nothing to turn with, and enough lift to turn at the usual bank holds the nose up
+ * as well. So the pilot rolls further, `over` radians more: the lift then points along the turn and gravity has the dive to itself.
+ */
+const CARVE = { over: 0.38, alpha: 0.34, load: 1.9 };
 
 /** What the player holds down. turn: right is positive. pitch: up is positive. */
 export interface Input {
@@ -223,7 +228,8 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
         const steep = 1 / Math.max(0.5, Math.cos(bank));
         const rest = Math.min(0.27 + 0.26 * (steep - 1), load(HOLD.rest * steep));
         const to = pitch < 0
-          ? clamp(load(Math.max(HOLD.push, toward(HOLD.dive)) + 1.7 * Math.sin(bank) ** 2), -0.2, 0.27)
+          ? clamp(load(Math.max(HOLD.push * (1 - Math.abs(turn)), toward(HOLD.dive))), -0.2, 0.27) * Math.cos(bank)
+            + Math.min(CARVE.alpha, load(CARVE.load)) * mix(Math.sin(bank) ** 2, Math.abs(Math.sin(bank)), Math.abs(turn))
           : Math.min(mix(0.62, 0.43, smoothstep(38, 58, V)) + 0.04 * (steep - 1), load(clamp(toward(HOLD.climb), 1, HOLD.pull)));
         aCmd = mix(rest, pitch < 0 ? to : Math.max(rest, to), Math.abs(pitch) * say);
       }
@@ -253,7 +259,7 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
       const home = Math.hypot(target[0] - p[0], target[2] - p[2]);
       const want: Vec3 = !past2 ? norm([lx - p[0], 0, line(lx - EDGE_X) - p[2]]) : home > 90 ? norm([target[0] - p[0], 0, target[2] - p[2]]) : heading;
       const side = heading[0] * want[2] - heading[2] * want[0];
-      const bCmd = input ? turn * 1.08 * say : phase === Phase.Exit ? 0 : clamp(Math.atan((2.2 * side * spd * spd) / (look * G)), -1.0, 1.0);
+      const bCmd = input ? turn * (1.08 + CARVE.over * Math.max(0, -pitch) * smoothstep(HOLD.dive, HOLD.dive + 0.4, gamma)) * say : phase === Phase.Exit ? 0 : clamp(Math.atan((2.2 * side * spd * spd) / (look * G)), -1.0, 1.0);
       const wob = 0.05 * noise2(t * 0.9, 3) + 0.02 * noise2(t * 3.1, 8);
       bankDot += (input ? 62 * (bCmd + wob - bank) - 12.5 * bankDot : 16 * (bCmd + wob - bank) - 7 * bankDot) * DT;
       bank += bankDot * DT;
