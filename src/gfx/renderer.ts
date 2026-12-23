@@ -173,7 +173,7 @@ export class Renderer {
       resolve: mk("resolve", RESOLVE),
       ...(LENS ? { comp: mk("comp", COMPOSITE) } : {}),
       down: mk("down", `in vec2 uv; out vec4 o; uniform sampler2D uSrc; uniform float uFirst; ${PACK}void main(){ vec2 e = 1./vec2(textureSize(uSrc,0)); vec4 s = vec4(0.);
-for(int y=-1;y<=2;y++) for(int x=-1;x<=2;x++){ vec4 c = min(vec4(READ(texture(uSrc, uv+(vec2(x,y)-.5)*e*1.4).rgb),1.), 60.); if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c *= smoothstep(1.2,5.,l)/(1.+l*.03);} s += c; } o = s/16.; }`),
+for(int y=${Q.fringe ? "-1;y<=2" : "0;y<2"};y++) for(int x=${Q.fringe ? "-1;x<=2" : "0;x<2"};x++){ vec4 c = min(vec4(READ(texture(uSrc, uv+(vec2(x,y)-.5)*e*${Q.fringe ? "1.4" : "2."}).rgb),1.), 60.); if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c *= smoothstep(1.2,5.,l)/(1.+l*.03);} s += c; } o = s/${Q.fringe ? "16" : "4"}.; }`),
       up: mk("up", `in vec2 uv; out vec4 o; uniform sampler2D uSrc; void main(){ vec2 e = 1./vec2(textureSize(uSrc,0)); vec4 s = texture(uSrc,uv)*4.;
 s += (texture(uSrc,uv+vec2(e.x,0))+texture(uSrc,uv-vec2(e.x,0))+texture(uSrc,uv+vec2(0,e.y))+texture(uSrc,uv-vec2(0,e.y)))*2.;
 s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+texture(uSrc,uv-vec2(e.x,-e.y)); o = s/16.; }`),
@@ -542,7 +542,7 @@ const FINAL = `in vec2 uv; flat in float vis; out vec4 o; uniform sampler2D uSrc
 ${GRADE}${PACK}
 vec3 at(vec2 p){ return READ(texture(uSrc,p).rgb); }
 void main(){
-  vec2 c = uv-.5; vec2 ca = c*dot(c,c)*.006; vec3 x = vec3(at(uv+ca).r, at(uv).g, at(uv-ca).b);
+  vec2 c = uv-.5; vec2 ca = c*dot(c,c)*.006; vec3 x = ${Q.fringe ? "vec3(at(uv+ca).r, at(uv).g, at(uv-ca).b)" : "at(uv)"};
   x += texture(uBloom,uv).rgb*${(0.168 / Q.bloom.sizes).toFixed(4)};
   if (vis > 0.) { // veiling glare and faint ghosts
     vec2 s = uSunP.xy*.5+.5, d = (uv-s)*vec2(uAspect,1.); x += vec3(1.,.8,.55)*vis*(.24*exp(-length(d)*3.6) + .05/(1.+length(d)*30.));

@@ -69,7 +69,7 @@ void main(){
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ ${Q.taa.near === 5 ? "if (x*y != 0) continue;" : ""} ivec2 q = clamp(c+ivec2(x,y), ivec2(0), last);
     float d = texelFetch(uDepth,q,0).r; if (d < z) { z = d; front = q; } // the nearest of nine leads, so edges travel with what is in front
     vec3 s = enc(texelFetch(uNow,q,0).rgb); m1 += s; m2 += s*s;
-    vec2 off = ((vec2(q)+.5)/small - uJit - uv)*big; float w = exp(-2.*dot(off,off)) + 1e-5; // samples that landed near this pixel count
+    vec2 off = ((vec2(q)+.5)/small - uJit - uv)*big; float w = ${Q.taa.near === 5 ? "1./(1.+dot(off,off)*(2.+2.*dot(off,off)))" : "exp(-2.*dot(off,off))"} + 1e-5; // samples that landed near this pixel count
     now += s*w; wsum += w; hit = max(hit,w); }
   now /= wsum; m1 /= ${Q.taa.near}.; m2 /= ${Q.taa.near}.;
   vec2 v = texelFetch(uVel,front,0).xy; float own = step(v.x, 4.);

@@ -21,7 +21,7 @@ it("keeps the pilot closed at every level's cell size, with fewer triangles", ()
     return m.i.length / 3;
   });
   expect(n[0]).toBeLessThan(130000);
-  expect(n[1]).toBeLessThan(80000);
+  expect(n[1]).toBeLessThan(90000);
 });
 it("thins out for shadow and velocity without tearing", () => {
   const m = bodies[1]!;

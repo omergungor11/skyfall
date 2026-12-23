@@ -23,7 +23,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #now { font-style: normal; opacity: 0.75; }
 #reload { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #title #note { grid-column: 1 / -1; margin: 0; font-size: 16px; font-weight: 500; }
-#title #note:empty, #back, #title #nokeys { display: none; }
+#title #note:not(:empty) + #keys, #title #note:empty, #back, #title #nokeys { display: none; }
 #menu #note button { padding: 4px 10px; margin-left: 10px; font-size: 16px; background: #10151cb8; }
 #menu #note button:hover { background: #10151ce6; }
 #title #keys { grid-column: 1 / -1; margin: 6px 0 0; font-size: 16px; font-weight: 500; }
@@ -32,7 +32,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 .touch #fly, .touch #views, .touch #keys { display: none; }
 .touch #menu { grid-template-columns: auto; }
 .touch #menu #play { background: #f0480f; }
-.touch #title #nokeys { display: block; margin: 0; font-size: 17px; }
+.touch #title #nokeys { display: block; margin: 0; padding: 0 16px; font-size: 17px; text-wrap: balance; }
 .touch #back { display: block; }
 #hint { position: fixed; left: 0; right: 0; bottom: 19vh; margin: 0; text-align: center; font-size: 26px; font-weight: 600; text-shadow: 0 1px 3px #000c, 0 0 22px #000c; pointer-events: none; }
 #end { position: fixed; inset: 0; display: grid; grid-template-columns: auto auto; place-content: center; justify-items: center; gap: 12px; text-align: center; text-shadow: 0 1px 3px #000c, 0 0 24px #000a; }

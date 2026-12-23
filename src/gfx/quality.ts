@@ -30,6 +30,8 @@ export interface Quality {
   ao: readonly [dirs: number, taps: number];
   /** reach of the filter that takes the grain out of occlusion, in pixels */
   calm: number;
+  /** colour fringes towards the edge of the picture, and glow gathered from sixteen places at each size instead of four */
+  fringe: boolean;
   /** glow: sizes it is gathered at, the first being the output halved this many times */
   bloom: { sizes: number; from: number };
   /** the lens: samples of motion blur and of depth of field. Without both that pass is left out */
@@ -43,11 +45,11 @@ export interface Quality {
 }
 
 /** The screen's own share: what each pass after the scene may cost. */
-type Screen = Pick<Quality, "ao" | "calm" | "bloom" | "lens" | "taa" | "cirrus" | "pilot">;
+type Screen = Pick<Quality, "ao" | "calm" | "fringe" | "bloom" | "lens" | "taa" | "cirrus" | "pilot">;
 const SCREEN: Record<Level, Screen> = {
-  low: { ao: [0, 0], calm: 1, bloom: { sizes: 5, from: 2 }, lens: [0, 0], taa: { near: 5, packed: true }, cirrus: false, pilot: { cell: 1.8, wing: [30, 42] } },
-  medium: { ao: [4, 2], calm: 2, bloom: { sizes: 6, from: 1 }, lens: [6, 10], taa: { near: 9, packed: false }, cirrus: true, pilot: { cell: 1.3, wing: [40, 56] } },
-  high: { ao: [4, 3], calm: 2, bloom: { sizes: 6, from: 1 }, lens: [10, 18], taa: { near: 9, packed: false }, cirrus: true, pilot: { cell: 1, wing: [60, 84] } },
+  low: { ao: [0, 0], calm: 1, fringe: false, bloom: { sizes: 4, from: 2 }, lens: [0, 0], taa: { near: 5, packed: true }, cirrus: false, pilot: { cell: 1.8, wing: [30, 42] } },
+  medium: { ao: [4, 2], calm: 2, fringe: true, bloom: { sizes: 6, from: 1 }, lens: [6, 10], taa: { near: 9, packed: false }, cirrus: true, pilot: { cell: 1.3, wing: [40, 56] } },
+  high: { ao: [4, 3], calm: 2, fringe: true, bloom: { sizes: 6, from: 1 }, lens: [10, 18], taa: { near: 9, packed: false }, cirrus: true, pilot: { cell: 1, wing: [60, 84] } },
 };
 
 const TABLE: Record<Level, Omit<Quality, "level" | keyof Screen>> = {
