@@ -3,6 +3,8 @@ import type { Chunk } from "./cliff";
 import { number, Reader, WIDTH, Writer } from "./coder";
 import type { Coder } from "./coder";
 import { STRIP } from "./terrain";
+import type { Crag } from "../scene/crags";
+import type { Vec3 } from "../math/vec";
 
 // The carved walls as a file: what `mesh` in cliff.ts works out in seven seconds, to the last bit, in a twentieth of its size.
 // Told are only which lattice points are rock and what cannot be worked out from that. Which corners of a cell are rock fixes most of
@@ -207,7 +209,6 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
 
   // the fine vertices, as carved
   if (fine) {
-    const seen = new Float64Array(3);
     for (let v = 0, was = 0; v < n; v++) {
       if (!used[v]) continue;
       const k = lat[v]!, b = blk[v]!, m = CROSS[pat[v]!]!;
@@ -231,7 +232,6 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
       how = io.bit(kc, how ? 1 : 0) ? 1 + io.bit(kc + 1, how - 1) : 0;
       kind[v] = was = how;
       if (how) continue;
-      let s = 0;
       for (let d = 0; d < 3; d++) {
         const low = m.far[d]! / m.all, span = m.along[d]! / m.all;
         let x: number;
@@ -257,7 +257,6 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
           x = near(POS + ctx * WIDTH, pred, src ? read(at, d) - base[d]! : 0);
         }
         pos[v * 3 + d] = x;
-        s = x;
         sum[b * 7 + d]! += x + base[d]!;
       }
       for (let i = 0; i < 4; i++) {
@@ -276,7 +275,6 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
         byt[v * 4 + i] = x;
         sum[b * 7 + 3 + i]! += x;
       }
-      seen[0] = s;
       told[b]!++;
     }
   }
@@ -293,7 +291,7 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
   for (let i = 0, was = 0; i < quads.length; i += 5) {
     const [a, p, c, q, how] = [quads[i]!, quads[i + 1]!, quads[i + 2]!, quads[i + 3]!, quads[i + 4]!];
     const sure = !kind[a] && !kind[p] && !kind[c] && !kind[q];
-    const d = sure || true ? far2(a, c) - far2(p, q) : 0;
+    const d = far2(a, c) - far2(p, q);
     was = io.bit(SPLIT + (sure ? 0 : 8) + (d < 0 ? 0 : d > 0 ? 1 : 2 + was), how === 1 ? 1 : 0);
     if (was) tri.push(a, p, c, a, c, q);
     else tri.push(a, p, q, p, c, q);
@@ -420,14 +418,40 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
 cellAt.fill(-1);
 fourAt.fill(-1);
 
-export const packWalls = (list: { k: Chunk; raw: Raw }[]): Uint8Array => {
-  const io = new Writer(CONTEXTS);
-  for (const one of list) chunk(io, one);
-  return io.end();
+/** Walls and the crags on them, in parts that can be read side by side. First its numbers: how many parts and crags, then how many
+ *  chunks and bytes each part has; then the crags as they are, then the parts. */
+export const packWalls = (list: { k: Chunk; raw: Raw }[], crags: Crag[], parts: number): Uint8Array => {
+  const made = Array.from({ length: parts }, (_, p) => {
+    const some = list.slice(Math.round((p * list.length) / parts), Math.round(((p + 1) * list.length) / parts));
+    const io = new Writer(CONTEXTS);
+    for (const one of some) chunk(io, one);
+    return { n: some.length, bytes: io.end() };
+  });
+  const head = Uint32Array.of(parts, crags.length, ...made.flatMap((m) => [m.n, m.bytes.length]));
+  const rocks = Float64Array.from(crags.flatMap((c) => [c.shape, ...c.c, ...c.t, ...c.b, ...c.n, c.size, c.mirror, c.wide, c.deep, ...c.bend]));
+  const all = [new Uint8Array(head.buffer), new Uint8Array(rocks.buffer), ...made.map((m) => m.bytes)];
+  const out = new Uint8Array(all.reduce((n, b) => n + b.length, 0));
+  let at = 0;
+  for (const b of all) out.set(b, at), (at += b.length);
+  return out;
 };
-export const walkWalls = (io: Coder, list: { k: Chunk; raw: Raw }[]) => list.map((one) => chunk(io, one));
-export const readWalls = (from: Uint8Array, count: number): Chunk[] => {
-  const io = new Reader(from, CONTEXTS);
-  return Array.from({ length: count }, () => chunk(io, null));
+const CRAG = 20;
+export interface Part { n: number; bytes: Uint8Array }
+export const openWalls = (file: ArrayBuffer): { parts: Part[]; crags: Crag[] } => {
+  const [count, rocks] = new Uint32Array(file, 0, 2) as unknown as [number, number];
+  const sizes = new Uint32Array(file, 8, count * 2);
+  let at = 8 + count * 8;
+  const d = new Float64Array(file.slice(at, (at += rocks * CRAG * 8)));
+  const crags = Array.from({ length: rocks }, (_, i): Crag => {
+    const v = d.subarray(i * CRAG, (i + 1) * CRAG);
+    const three = (o: number): Vec3 => [v[o]!, v[o + 1]!, v[o + 2]!];
+    return { shape: v[0]!, c: three(1), t: three(4), b: three(7), n: three(10), size: v[13]!, mirror: v[14] as 1 | -1, wide: v[15]!, deep: v[16]!, bend: three(17) };
+  });
+  const parts = Array.from({ length: count }, (_, i) => ({ n: sizes[i * 2]!, bytes: new Uint8Array(file, at, sizes[i * 2 + 1]!).slice() , end: (at += sizes[i * 2 + 1]!) })).map(({ n, bytes }) => ({ n, bytes }));
+  if (at !== file.byteLength) throw new Error("the walls' file has the wrong size");
+  return { parts, crags };
 };
-export const WALLCTX = { CONTEXTS, names: { RAWBITS, GAP, MORE, OUT, SIGN, GONE, SPLIT, KIND, POS, TURN, LIGHT, MEAN, MTURN, MLIGHT, BLEND, BTURN, BLIGHT } };
+export const readPart = ({ n, bytes }: Part): Chunk[] => {
+  const io = new Reader(bytes, CONTEXTS);
+  return Array.from({ length: n }, () => chunk(io, null));
+};

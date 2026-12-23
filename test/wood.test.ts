@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { world } from "./world";
 import { join } from "../src/scene/runs";
-import { FADE, KIND, plant, Stand, TREE } from "../src/scene/wood";
+import { byPhoto, FADE, KIND, plant, Stand, TREE } from "../src/scene/wood";
 import { simulate } from "../src/physics/flight";
 import { fbm, noise2 } from "../src/math/noise";
 import { lookAt, mul4, perspective } from "../src/math/vec";
@@ -15,7 +15,7 @@ const colour = (x: number, z: number): [number, number, number] => {
   const r = 0.03 * noise2(x / 40, z / 40);
   return [k + r, k, k * 0.8];
 };
-const trees = plant(terrain, colour, simulate(terrain).samples.at(-1)!.p);
+const trees = plant(terrain, byPhoto(colour), simulate(terrain).samples.at(-1)!.p);
 const reach = { near: 60, mid: 200, lone: 1500, gone: 7000 };
 const stand = new Stand(trees, reach);
 

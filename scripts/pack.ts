@@ -13,7 +13,10 @@ const lines = await p.evaluate(async () => {
   const [G, L, H, W, T] = await Promise.all(["gfx/gl", "scene/land", "gfx/glsl", "world/load", "world/terrain"].map(from));
   const gl: WebGL2RenderingContext = G.createContext(document.createElement("canvas"));
   // twice: the ground closes its pictures once they are on the card
-  const [world, again] = [await W.loadWorld(() => {}, () => {}), await W.loadWorld(() => {}, () => {})];
+  const [world, second] = [W.loadWorld(() => {}, 16, [0, 1, 0]), W.loadWorld(() => {}, 16, [0, 1, 0])];
+  const again = { photo: { base: await second.photo.base, strip: await second.photo.strip, far: await second.photo.far } };
+  const { terrain } = await world.ground;
+  await Promise.all([world.noise, world.scans, ...Object.values(world.photo)]);
   const say: string[] = [];
   const lay = { mask: new Uint8Array(T.STRIP.w * T.STRIP.d) };
 
@@ -26,6 +29,7 @@ const lines = await p.evaluate(async () => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     wait();
     if (s.done) { maps = s.value; break; }
+    if (typeof s.value !== "string") { await s.value; continue; }
     say.push(`${(s.value as string).padEnd(18)} ${(t1 - t0).toFixed(0).padStart(5)} ms on the thread, ${(performance.now() - t0).toFixed(0).padStart(5)} ms until the card is done`);
   }
 
@@ -75,7 +79,7 @@ void main(){ vec4 t = texelFetch(uT, ${array ? "ivec3(gl_FragCoord.xy,uK)" : "iv
   }
 
   // heights: the card's against the simulation's, at places in between samples
-  const n = 512, at = new Float32Array(n * n * 2), exit = world.terrain.exit;
+  const n = 512, at = new Float32Array(n * n * 2), exit = terrain.exit;
   let seed = 1;
   const rand = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
   for (let k = 0; k < n * n; k++) {
@@ -93,7 +97,7 @@ void main(){ vec4 t = texelFetch(uT, ${array ? "ivec3(gl_FragCoord.xy,uK)" : "iv
   gl.readPixels(0, 0, n, n, gl.RGBA, gl.FLOAT, got);
   for (const [kind, name] of ["the strip", "round the jump", "the base"].entries()) {
     const e: number[] = [];
-    for (let k = kind; k < n * n; k += 3) e.push(Math.abs(got[k * 4]! - T.heightAt(world.terrain, at[k * 2]!, at[k * 2 + 1]!)));
+    for (let k = kind; k < n * n; k += 3) e.push(Math.abs(got[k * 4]! - T.heightAt(terrain, at[k * 2]!, at[k * 2 + 1]!)));
     e.sort((x, y) => x - y);
     say.push(`heights on ${name}: median ${(e[e.length >> 1]! * 1000).toFixed(2)} mm, 99.9% within ${(e[Math.floor(e.length * 0.999)]! * 1000).toFixed(2)} mm, worst ${(e[e.length - 1]! * 1000).toFixed(1)} mm`);
   }

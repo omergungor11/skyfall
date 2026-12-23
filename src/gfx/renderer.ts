@@ -7,10 +7,11 @@ import { CLOUDS } from "./clouds";
 import { SKY_FS, SKY_VS } from "./sky";
 import { SMOOTH } from "./aa";
 import { JITTER, RESOLVE } from "./taa";
-import { Land } from "../scene/land";
-import type { BodyMesh } from "../scene/body";
+import { take } from "../steps";
+import type { Steps } from "../steps";
+import { Land, prepare } from "../scene/land";
 import { Chalets } from "../scene/chalets";
-import { Crags, parseShapes } from "../scene/crags";
+import { Crags } from "../scene/crags";
 import { Solids } from "../play/hit";
 import type { Walls } from "../play/walls";
 import { Water } from "../scene/water";
@@ -20,7 +21,6 @@ import { Spray } from "../scene/spray";
 import type { Touch } from "../play/near";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
 import type { World } from "../world/load";
-import type { Lay } from "../world/cliff";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
@@ -71,21 +71,21 @@ export const viewProj = (c: Camera, aspect: number): { vp: Mat4; fwd: Vec3 } => 
 };
 
 export class Renderer {
-  readonly land: Land;
-  private hero: Hero;
-  private trees: Trees;
-  private rocks: Rocks;
-  readonly crags: Crags;
-  private chalets: Chalets;
-  private water: Water;
-  private grass: Grass;
-  private smoke: Smoke;
-  private flecks: Flecks;
-  private puff: Puff;
-  private spray: Spray;
-  private volume: Tex;
-  private shadow: Target;
-  private p: Record<string, Program>;
+  land!: Land;
+  private hero!: Hero;
+  private trees!: Trees;
+  private rocks!: Rocks;
+  crags!: Crags;
+  private chalets!: Chalets;
+  private water!: Water;
+  private grass!: Grass;
+  private smoke!: Smoke;
+  private flecks!: Flecks;
+  private puff!: Puff;
+  private spray!: Spray;
+  private volume!: Tex;
+  private shadow!: Target;
+  private p!: Record<string, Program>;
   private msaa!: Target;
   private scene!: Target;
   private cloud!: Target;
@@ -110,7 +110,7 @@ export class Renderer {
   readonly taa = new URLSearchParams(location.search).get("taa") !== "0";
   private frames = 0;
   private last: { vp: Mat4; eye: Vec3; time: number; cut: string } | null = null;
-  readonly treeCount: number;
+  treeCount!: number;
   /** what a player can fly into: everything drawn here that looks solid */
   solids(walls?: Walls): Solids {
     const crags = this.crags.boxes.map(({ k }) => ({ k, s: this.crags.shapes[k.shape]! }));
@@ -120,27 +120,18 @@ export class Renderer {
     return this.hero.eye;
   }
 
-  private terrain: Terrain;
+  private terrain!: Terrain;
   /** the flight on screen: the film's, or the player's */
-  flight: Flight;
-  constructor(private gl: GL, world: World, flight: Flight, body: BodyMesh, lay: Lay) {
-    const terrain = (this.terrain = world.terrain);
-    this.flight = flight;
-    this.land = new Land(gl, world, lay);
-    this.hero = new Hero(gl, body);
-    this.trees = new Trees(gl, world, flight);
-    this.treeCount = this.trees.total;
-    this.land.maps.uShade = this.trees.shade;
-    this.rocks = new Rocks(gl, terrain, flight);
-    this.crags = new Crags(gl, parseShapes(world.crags.mesh), world.crags.pics);
-    this.chalets = new Chalets(gl, terrain);
-    this.water = new Water(gl, terrain);
+  flight!: Flight;
+  constructor(private gl: GL) {}
+  /** Everything it draws with, piece by piece: what needs nothing from the network first, so that the driver is at work meanwhile. */
+  *build(world: World): Steps {
+    const gl = this.gl;
     this.grass = new Grass(gl);
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
     this.puff = new Puff(gl);
     this.spray = new Spray(gl);
-    this.volume = cloudVolume(gl);
     this.shadow = createTarget(gl, 2048, 2048, null, "shadow");
     const mk = (n: string, fs: string) => createProgram(gl, n, FULLSCREEN, fs);
     this.p = {
@@ -160,6 +151,32 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       copy: mk("copy", `out vec4 o; uniform sampler2D uSrc; void main(){ o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0); }`),
       smooth: mk("smooth", SMOOTH),
     };
+    yield "passes";
+    const { terrain, flight, lay } = yield* take(world.ground);
+    this.terrain = terrain;
+    this.flight = flight;
+    this.rocks = new Rocks(gl, terrain, flight);
+    yield "rocks";
+    this.chalets = new Chalets(gl, terrain);
+    this.water = new Water(gl, terrain);
+    yield "farm and water";
+    this.volume = cloudVolume(gl, (yield* take(world.noise)).cloud);
+    yield "clouds";
+    this.land = new Land(gl, terrain, yield* prepare(gl, world, lay));
+    yield "land";
+    this.hero = new Hero(gl, yield* take(world.body));
+    yield "pilot";
+    this.trees = new Trees(gl, yield* take(world.wood));
+    this.treeCount = this.trees.total;
+    this.land.maps.uShade = this.trees.shade;
+    yield "trees";
+    this.crags = new Crags(gl, yield* take(world.shapes), yield* take(world.pics));
+    yield "crags";
+    const { chunks, crags } = yield* take(world.walls);
+    this.land.addCliffs(chunks);
+    yield "cliffs";
+    this.crags.stand(crags);
+    yield "crags stand";
   }
 
   resize(w: number, h: number) {

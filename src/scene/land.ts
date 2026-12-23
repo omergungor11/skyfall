@@ -8,7 +8,10 @@ import { Q } from "../gfx/quality";
 import { pairs, squeeze } from "../gfx/squeeze";
 import { BASE_N, FAR_N, SIZE, STRIP } from "../world/terrain";
 import type { World } from "../world/load";
-import { rng } from "../math/noise";
+import type { Terrain } from "../world/terrain";
+import { take } from "../steps";
+import type { Steps } from "../steps";
+import { DETAIL, detailNoise } from "./noises";
 import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
 import { MEADOW } from "./meadow";
@@ -49,57 +52,8 @@ const GRID = 128;
 const LEVELS = 11;
 const PATCH = 16;
 
-/** Tileable detail noise: rg = gradient, b = fbm, a = cellular cracks. */
-const detailTexture = (gl: GL): Tex => {
-  const n = 512;
-  const rand = rng(9);
-  const f = new Float32Array(n * n);
-  for (let o = 0, per = 6, amp = 1; o < 6; o++, per *= 2, amp *= 0.55) {
-    const g = Array.from({ length: per * per }, () => rand() * 2 - 1);
-    for (let y = 0; y < n; y++)
-      for (let x = 0; x < n; x++) {
-        const u = (x / n) * per;
-        const v = (y / n) * per;
-        const i = u | 0;
-        const j = v | 0;
-        let a = u - i;
-        let b = v - j;
-        a = a * a * (3 - 2 * a);
-        b = b * b * (3 - 2 * b);
-        const G = (p: number, q: number) => g[(q % per) * per + (p % per)]!;
-        f[y * n + x]! +=
-          amp * ((G(i, j) * (1 - a) + G(i + 1, j) * a) * (1 - b) + (G(i, j + 1) * (1 - a) + G(i + 1, j + 1) * a) * b);
-      }
-  }
-  const cells = 14;
-  const px = Array.from({ length: cells * cells * 2 }, () => rand());
-  const out = new Uint8Array(n * n * 4);
-  const c8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const k = y * n + x;
-      const gx = f[y * n + ((x + 1) % n)]! - f[y * n + ((x + n - 1) % n)]!;
-      const gy = f[((y + 1) % n) * n + x]! - f[((y + n - 1) % n) * n + x]!;
-      const u = (x / n) * cells;
-      const v = (y / n) * cells;
-      let d1 = 9;
-      let d2 = 9;
-      for (let j = -1; j <= 1; j++)
-        for (let i = -1; i <= 1; i++) {
-          const ci = Math.floor(u) + i;
-          const cj = Math.floor(v) + j;
-          const q = (((cj + cells) % cells) * cells + ((ci + cells) % cells)) * 2;
-          const d = Math.hypot(ci + px[q]! - u, cj + px[q + 1]! - v);
-          if (d < d1) (d2 = d1), (d1 = d);
-          else if (d < d2) d2 = d;
-        }
-      out[k * 4] = c8(127.5 + gx * 700);
-      out[k * 4 + 1] = c8(127.5 + gy * 700);
-      out[k * 4 + 2] = c8(127.5 + f[k]! * 95);
-      out[k * 4 + 3] = c8(Math.min(1, (d2 - d1) * 1.8) * 255);
-    }
-  return texture2D(gl, n, n, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, wrap: gl.REPEAT, mips: true }, out);
-};
+const detailTexture = (gl: GL, noise = detailNoise()): Tex =>
+  texture2D(gl, DETAIL, DETAIL, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, wrap: gl.REPEAT, mips: true }, noise);
 
 /** Fractured rock, tileable, drawn once on the GPU: rg = slope, b = height, a = cracks. */
 const rockTexture = (gl: GL): Tex => {
@@ -229,17 +183,10 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
   return t.color!;
 };
 
-const whole = <T>(steps: Generator<string, T>): T => {
-  for (;;) {
-    const s = steps.next();
-    if (s.done) return s.value;
-  }
-};
-
-/** Every map of the ground, one after the other: each step says what it has just made. Run it at once, or a step a frame while a picture is up.
+/** Every map of the ground, one after the other: each step says what it has just made. See steps.ts.
  *  The photographs and scans are closed on the way: unpacked they hold more than 100 MB that nothing reads again. */
-export function* prepare(gl: GL, world: World, lay: Lay): Generator<string, Record<string, UniformValue>> {
-  const t = world.terrain;
+export function* prepare(gl: GL, world: World, lay: Lay): Steps<Record<string, UniformValue>> {
+  const t = (yield* take(world.ground)).terrain;
   const height = (w: number, d: number, h: Float32Array) =>
     texture2D(gl, w, d, { internal: gl.R16UI, format: gl.RED_INTEGER, type: gl.UNSIGNED_SHORT, filter: gl.NEAREST }, packHeights(h));
   const uH = height(t.n, t.n, t.h), uFar = height(FAR_N, FAR_N, t.far), uStrip = height(STRIP.w, STRIP.d, t.strip);
@@ -247,7 +194,7 @@ export function* prepare(gl: GL, world: World, lay: Lay): Generator<string, Reco
   const src = { uH, uFar, uStrip };
   const maps: Record<string, UniformValue> = { ...src };
   maps.uCarved = texture2D(gl, STRIP.w, STRIP.d, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, lay.mask);
-  maps.uDetail = detailTexture(gl);
+  maps.uDetail = detailTexture(gl, (yield* take(world.noise)).detail);
   yield "detail";
   maps.uRock = rockTexture(gl);
   maps.uWall = wallTexture(gl);
@@ -261,15 +208,17 @@ export function* prepare(gl: GL, world: World, lay: Lay): Generator<string, Reco
   maps.uSunH = sunHeight(gl, src);
   yield "sun";
   const { photo } = world;
-  for (const [k, b, drop] of [["uPhoto", photo.base, Q.coarse.photo], ["uPhotoS", photo.strip, 0], ["uPhotoF", photo.far, 0]] as const) {
+  for (const [k, pic, drop] of [["uPhoto", photo.base, Q.coarse.photo], ["uPhotoS", photo.strip, 0], ["uPhotoF", photo.far, 0]] as const) {
+    const b = yield* take(pic);
     const plain = photoTexture(gl, b);
     b.close();
     yield k + " plain";
     maps[k] = squeeze(gl, plain, drop, k === "uPhotoS" && Q.coarse.strip === 0);
     yield k;
   }
-  maps.uScan = layers(gl, world.scans);
-  for (const b of world.scans) b.close();
+  const scans = yield* take(world.scans);
+  maps.uScan = layers(gl, scans);
+  for (const b of scans) b.close();
   yield "scans";
   return maps;
 }
@@ -282,9 +231,9 @@ export class Land {
   private cliffs: Cliffs | null = null;
   private strip: Float32Array;
 
-  /** `maps`: what prepare() made, if it was already run piece by piece */
-  constructor(private gl: GL, world: World, lay: Lay, maps = whole(prepare(gl, world, lay))) {
-    this.strip = world.terrain.strip;
+  /** `maps`: what prepare() made */
+  constructor(private gl: GL, t: Terrain, maps: Record<string, UniformValue>) {
+    this.strip = t.strip;
     this.maps = maps;
 
     const v: number[] = [];

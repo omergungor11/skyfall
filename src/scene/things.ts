@@ -2,15 +2,16 @@ import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { bind, createMesh, createProgram, createTarget, drawMesh, frustum, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
 import { Q } from "../gfx/quality";
 import { squeezeOne } from "../gfx/squeeze";
-import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
-import { BROADLEAF, FADE, FIR, KIND, LARCH, plant, shadeOf, SNAG, Stand, SWAP, TREE } from "./wood";
+import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
+import { VOLUME } from "./noises";
+import { BROADLEAF, FADE, FIR, KIND, LARCH, SNAG, Stand, SWAP, TREE } from "./wood";
 import type { Reach } from "./wood";
 import { MEADOW } from "./meadow";
 import { Scree } from "./scree";
 import { boulder, placeStones, SHAPES, SOLID } from "./stones";
 import type { Stone } from "./stones";
 import { CLOUDSHADE, SHADOW } from "./land";
-import type { World } from "../world/load";
+import type { Wood } from "../world/ground";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { noise2, rng } from "../math/noise";
@@ -82,7 +83,7 @@ const weld = (v: Float32Array, floats: number): { data: Float32Array; index: Uin
 const TREES: Reach = Q.trees;
 const num = (v: number) => v.toFixed(1);
 /** Side of the picture of the shade under the trees. */
-const SHADE = 4096 >> Q.coarse.shade;
+export const SHADE = 4096 >> Q.coarse.shade;
 /** The baked light of a tree sits in a picture this wide, one dot a tree. */
 const LIT = 512;
 
@@ -101,10 +102,9 @@ export class Trees {
   /** what `near` and `mid` read their trees from, filled anew for each picture */
   private picked: { near: WebGLBuffer; mid: WebGLBuffer };
   private lit: Tex | null = null;
-  constructor(private gl: GL, world: World, f: Flight) {
-    const trees = plant(world.terrain, world.colour, f.samples.at(-1)!.p);
+  constructor(private gl: GL, { trees, shade }: Wood) {
     for (let i = 0; i < trees.length; i += TREE) this.trunks.push({ x: trees[i]!, y: trees[i + 1]!, z: trees[i + 2]!, size: trees[i + 3]! });
-    this.shade = squeezeOne(gl, texture2D(gl, SHADE, SHADE, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, shadeOf(trees, SUN, SHADE)));
+    this.shade = squeezeOne(gl, texture2D(gl, SHADE, SHADE, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, shade));
     this.stand = new Stand(trees, TREES);
     this.total = this.stand.total;
     this.all = createMesh(gl, [4, 2], this.stand.data);
@@ -543,65 +543,4 @@ void main(){
 
 // -------------------------------------------------------------- clouds ---
 /** Tileable volume: r = billows (inverted Worley fbm joined by value noise), g = fine erosion. */
-export const cloudVolume = (gl: GL): Tex => {
-  const n = 64;
-  const r = rng(21);
-  const layer = (cells: number) => {
-    const p = Array.from({ length: cells ** 3 * 3 }, () => r());
-    const out = new Float32Array(n ** 3);
-    const w = (v: number) => ((v % cells) + cells) % cells;
-    for (let z = 0, k = 0; z < n; z++)
-      for (let y = 0; y < n; y++)
-        for (let x = 0; x < n; x++, k++) {
-          const u = [(x / n) * cells, (y / n) * cells, (z / n) * cells];
-          const c = u.map(Math.floor);
-          let m = 9;
-          for (let a = -1; a <= 1; a++)
-            for (let b = -1; b <= 1; b++)
-              for (let e = -1; e <= 1; e++) {
-                const i = ((w(c[2]! + a) * cells + w(c[1]! + b)) * cells + w(c[0]! + e)) * 3;
-                const dx = c[0]! + e + p[i]! - u[0]!;
-                const dy = c[1]! + b + p[i + 1]! - u[1]!;
-                const dz = c[2]! + a + p[i + 2]! - u[2]!;
-                m = Math.min(m, dx * dx + dy * dy + dz * dz);
-              }
-          out[k] = 1 - Math.min(1, Math.sqrt(m));
-        }
-    return out;
-  };
-  const [a, b, c] = [layer(4), layer(8), layer(16)];
-  // smooth value noise joins the billows together, so big clouds are bodies rather than a heap of balls
-  const value = (cells: number) => {
-    const g = Array.from({ length: cells ** 3 }, () => r());
-    const out = new Float32Array(n ** 3);
-    const at = (x: number, y: number, z: number) => g[((z % cells) * cells + (y % cells)) * cells + (x % cells)]!;
-    const s = (t: number) => t * t * (3 - 2 * t);
-    const mix = (p: number, q: number, t: number) => p + (q - p) * t;
-    for (let z = 0, k = 0; z < n; z++)
-      for (let y = 0; y < n; y++)
-        for (let x = 0; x < n; x++, k++) {
-          const u = (x / n) * cells, v = (y / n) * cells, w = (z / n) * cells;
-          const i = u | 0, j = v | 0, l = w | 0;
-          const fx = s(u - i), fy = s(v - j), fz = s(w - l);
-          const low = mix(mix(at(i, j, l), at(i + 1, j, l), fx), mix(at(i, j + 1, l), at(i + 1, j + 1, l), fx), fy);
-          const high = mix(mix(at(i, j, l + 1), at(i + 1, j, l + 1), fx), mix(at(i, j + 1, l + 1), at(i + 1, j + 1, l + 1), fx), fy);
-          out[k] = mix(low, high, fz);
-        }
-    return out;
-  };
-  const [v4, v8] = [value(4), value(8)];
-  const shape = new Float32Array(n ** 3);
-  const erosion = new Float32Array(n ** 3);
-  for (let i = 0; i < n ** 3; i++) {
-    shape[i] = (a![i]! * 0.55 + b![i]! * 0.3 + c![i]! * 0.15) * 0.7 + (v4[i]! * 0.65 + v8[i]! * 0.35) * 0.5;
-    erosion[i] = b![i]! * 0.45 + c![i]! * 0.55;
-  }
-  // stretch both to the full range, so the thresholds in the shader mean the same whatever the noise
-  const d = new Uint8Array(n ** 3 * 2);
-  [shape, erosion].forEach((f, ch) => {
-    const sorted = Float32Array.from(f).sort();
-    const lo = sorted[(f.length * 0.01) | 0]!, hi = sorted[(f.length * 0.99) | 0]!;
-    for (let i = 0; i < f.length; i++) d[i * 2 + ch] = 255 * Math.max(0, Math.min(1, (f[i]! - lo) / (hi - lo)));
-  });
-  return texture3D(gl, n, d);
-};
+export const cloudVolume = (gl: GL, noise: Uint8Array): Tex => texture3D(gl, VOLUME, noise);

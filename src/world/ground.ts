@@ -1,0 +1,36 @@
+import type { Vec3 } from "../math/vec";
+import { simulate } from "../physics/flight";
+import type { Flight } from "../physics/flight";
+import { LATTICE, plant, shadeOf } from "../scene/wood";
+import { survey } from "./cliff";
+import type { Lay } from "./cliff";
+import { assemble } from "./terrain";
+import type { Terrain } from "./terrain";
+import { readWood } from "./woodfile";
+
+// What is worked out from the heights before anything can be built. Workers do it; the page itself only if they fail.
+
+export const open = async (b: Blob): Promise<Uint8Array> => {
+  // some servers already undo gzip on the way
+  const head = new Uint8Array(await b.slice(0, 2).arrayBuffer());
+  const s = head[0] === 0x1f && head[1] === 0x8b ? b.stream().pipeThrough(new DecompressionStream("gzip")) : b.stream();
+  return new Uint8Array(await new Response(s).arrayBuffer());
+};
+export interface Heights { base: Blob; strip: Blob; far: Blob }
+const heights = async (f: Heights): Promise<Terrain> => assemble(...(await Promise.all([open(f.base), open(f.strip), open(f.far)])));
+
+export interface Ground { terrain: Terrain; flight: Flight; lay: Lay }
+export const layGround = async (f: Heights): Promise<Ground> => {
+  const terrain = await heights(f);
+  const flight = simulate(terrain);
+  return { terrain, flight, lay: survey(terrain, flight.samples.map((s) => s.p)) };
+};
+
+/** `side`: of the picture of the shade; `sun`: which way it stands */
+export interface Seeds { heights: Heights; wood: Blob; side: number; sun: Vec3 }
+export interface Wood { trees: Float64Array<ArrayBuffer>; shade: Uint8Array<ArrayBuffer> }
+export const plantWood = async (f: Seeds): Promise<Wood> => {
+  const t = await heights(f.heights);
+  const trees = plant(t, readWood(new Uint8Array(await f.wood.arrayBuffer()), LATTICE), simulate(t).samples.at(-1)!.p) as Float64Array<ArrayBuffer>;
+  return { trees, shade: shadeOf(trees, f.sun, f.side) as Uint8Array<ArrayBuffer> };
+};

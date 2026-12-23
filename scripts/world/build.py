@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "scipy", "pillow", "tifffile", "imagecodecs"]
+# dependencies = ["numpy", "scipy", "pillow>=11.3", "tifffile", "imagecodecs"]
 # ///
 """Turns open geodata into the files in public/world.
 
@@ -15,6 +15,7 @@ import numpy as np, tifffile
 from PIL import Image
 from scipy import ndimage as nd
 from heights import pack
+from pictures import save
 
 CACHE = os.path.abspath(sys.argv[1]); OUT = os.path.join(os.path.dirname(__file__), "../../public/world")
 EC, NC, BASE = 2636340, 1154520, 780         # engine origin in LV95
@@ -104,9 +105,9 @@ write("far", nd.map_coordinates(nd.gaussian_filter(cop, .6), [(47-lat)*3600, (lo
 
 E, N = grid(-SIZE/2, -SIZE/2, SIZE, SIZE, 2); H2 = sample(wide, E, N)
 img = photo(EC-SIZE/2, NC-SIZE/2, EC+SIZE/2, NC+SIZE/2, 4096, 4096, "photo-base")
-Image.fromarray(albedo(img, shade(H2, 2, H, 4, (0, 0)))).save(f"{OUT}/base.jpg", quality=84, optimize=True, subsampling=0)
+save(Image.fromarray(albedo(img, shade(H2, 2, H, 4, (0, 0)))), f"{OUT}/base.avif", 65)
 E, N = grid(HX, HZ, HW, HD, .5); h5 = sample(fine, E, N)
 img = photo(EC-HX-HW, NC+HZ, EC-HX, NC+HZ+HD, HW*2, HD*2, "photo-strip")
-Image.fromarray(albedo(img, shade(h5, .5, H, 4, (HX+SIZE/2, HZ+SIZE/2)))).save(f"{OUT}/strip.jpg", quality=86, optimize=True, subsampling=0)
+save(Image.fromarray(albedo(img, shade(h5, .5, H, 4, (HX+SIZE/2, HZ+SIZE/2)))), f"{OUT}/strip.avif", 65)
 img = photo(EC-FAR/2, NC-FAR/2, EC+FAR/2, NC+FAR/2, 2048, 2048, "photo-far")
-Image.fromarray(img).save(f"{OUT}/far.jpg", quality=82, optimize=True)
+save(Image.fromarray(img), f"{OUT}/far.avif", 65)

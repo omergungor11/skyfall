@@ -17,8 +17,24 @@ export const SPRUCE = 0, FIR = 1, LARCH = 2, BROADLEAF = 3, SNAG = 4;
 export const TREE = 6;
 const HALF = SIZE / 2 - 100;
 
+/** What a spot of the wood's lattice bears: nothing, a tree, or young growth at the edge of the wood. `keep` is its draw. */
+export type Grows = (x: number, z: number, keep: number) => 0 | 1 | 2;
+/** Told by the photograph, wherever that shows dark green. */
+export const byPhoto = (colour: (x: number, z: number) => readonly [number, number, number]): Grows => (x, z, keep) => {
+  const c = colour(x, z);
+  const r = c[0], g = c[1], b = c[2];
+  const lum = 0.3 * r + 0.55 * g + 0.15 * b;
+  const dense = smoothstep(0.1, 0.045, lum);
+  // at the edge of the wood, where the photograph is only half dark, young growth and bushes
+  const edge = keep > dense;
+  if (g < Math.max(r, b) * 1.02 || (edge && (lum > 0.13 || keep > dense + 0.08))) return 0;
+  return edge ? 2 : 1;
+};
+/** Spots along one side of the lattice, 7.5 m apart. */
+export const LATTICE = Math.ceil((2 * HALF) / 7.5);
+
 /** Every tree on the mountain, in the order they are planted: the same for every level, because they are solid. */
-export const plant = (t: Terrain, colour: (x: number, z: number) => readonly [number, number, number], land: Vec3): Float64Array => {
+export const plant = (t: Terrain, grows: Grows, land: Vec3): Float64Array => {
   const rand = rng(4);
   const out: number[] = [];
   const step = 7.5;
@@ -29,14 +45,10 @@ export const plant = (t: Terrain, colour: (x: number, z: number) => readonly [nu
       const keep = rand();
       const size = rand();
       const pick = rand();
-      // a tree stands wherever the photograph shows dark green; asked first, for it is the cheapest question and turns most away
-      const c = colour(px, pz);
-      const r = c[0], g = c[1], b = c[2];
-      const lum = 0.3 * r + 0.55 * g + 0.15 * b;
-      const dense = smoothstep(0.1, 0.045, lum);
-      // at the edge of the wood, where the photograph is only half dark, young growth and bushes
-      const edge = keep > dense;
-      if (g < Math.max(r, b) * 1.02 || (edge && (lum > 0.13 || keep > dense + 0.08))) continue;
+      // asked first, for it is the cheapest question and turns most away
+      const grown = grows(px, pz, keep);
+      if (!grown) continue;
+      const edge = grown === 2;
       const h = heightAt(t, px, pz);
       if (h > 1350) continue;
       // small clearings: thinned to nothing in the middle, young trees round it

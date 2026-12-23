@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "scipy", "pillow"]
+# dependencies = ["numpy", "scipy", "pillow>=11.3"]
 # ///
 """Finds the streams in public/world and writes src/world/river.ts.
 
@@ -56,7 +56,7 @@ for head in sorted(np.flatnonzero(wet & (fed == 0)).tolist(), key=lambda k: area
     lines.append(line)
 lines.sort(key=len, reverse=True)
 
-img = np.asarray(Image.open(f"{ROOT}/public/world/base.jpg").convert("RGB"), np.float32) / 255
+img = np.asarray(Image.open(f"{ROOT}/public/world/base.avif").convert("RGB"), np.float32) / 255
 r, g, b = img[..., 0], img[..., 1], img[..., 2]
 lum = .3*r + .55*g + .15*b
 # bed: pale and without the green of the meadows
@@ -121,7 +121,7 @@ with open(f"{ROOT}/src/world/river.ts", "w") as f:
 print(len(out), "streams,", sum(map(len, out)), "points")
 
 if len(sys.argv) > 1:
-    im = Image.open(f"{ROOT}/public/world/base.jpg").convert("RGB"); d = ImageDraw.Draw(im)
+    im = Image.open(f"{ROOT}/public/world/base.avif").convert("RGB"); d = ImageDraw.Draw(im)
     for c in out:
         for side in (-1, 1):
             T = np.gradient(c[:, :2], axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9

@@ -1,55 +1,22 @@
-import { createContext } from "./gfx/gl";
-import { Renderer } from "./gfx/renderer";
+import { boot } from "./boot";
+import type { Sample } from "./physics/flight";
+import { sampleFlight } from "./film/director";
+import { VIEWS } from "./play/player";
 import type { Camera } from "./gfx/renderer";
-import { simulate } from "./physics/flight";
-import type { Flight, Sample } from "./physics/flight";
-import { Director, sampleFlight } from "./film/director";
-import { Player, VIEWS } from "./play/player";
 import type { View } from "./play/player";
 import { shutter } from "./play/dive";
 import { Sound } from "./audio/sound";
-import type { BodyMesh } from "./scene/body";
 import { LIFE } from "./scene/spray";
-import { loadWorld } from "./world/load";
-import { survey } from "./world/cliff";
-import type { Chunk, Lay } from "./world/cliff";
-import { carveCliffs } from "./scene/cliffs";
-import { parseShapes, placeApart, placeCrags } from "./scene/crags";
-import type { Crag } from "./scene/crags";
 import { heightAt, SEA } from "./world/terrain";
-import type { Terrain } from "./world/terrain";
-import { ask } from "./world/work";
-import { Walls } from "./play/walls";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
 const MODES = ["Film", "Chase", "Helmet", "Orbit"] as const;
 
-const loadBody = () =>
-  ask<BodyMesh>("Shaping the pilot", () => new Worker(new URL("./scene/body.worker.ts", import.meta.url), { type: "module" }), undefined, async () => (await import("./scene/body")).buildBody());
-
 const start = async () => {
   const canvas = $<HTMLCanvasElement>("view");
-  const gl = createContext(canvas);
-  let flight!: Flight;
-  let lay!: Lay;
-  let walls!: Promise<[Chunk[] | null, Crag[]]>;
-  // the walls are carved and hung with rocks while the pictures are still coming in
-  const ground = (t: Terrain, rocks: Uint8Array) => {
-    flight = simulate(t);
-    lay = survey(t, flight.samples.map((s) => s.p));
-    walls = Promise.all([carveCliffs(lay), placeApart(t, flight, parseShapes(rocks), lay)]);
-  };
-  const [world, body] = await Promise.all([loadWorld((p) => ($("sub").textContent = `Loading the mountain, ${Math.round(p * 100)}%`), ground), loadBody()]);
-  const { terrain } = world;
-  const director = new Director(flight, terrain);
-  const r = new Renderer(gl, world, flight, body, lay);
-  const [cliffs, crags] = await walls;
-  r.land.addCliffs(cliffs);
-  // without carved walls the crags sit on the grid's, and those are what a player hits
-  r.crags.stand(cliffs ? crags : placeCrags(terrain, flight, r.crags.shapes, { ...lay, mask: new Uint8Array(lay.mask.length) }));
-  const player = new Player(terrain, r.crags.boxes, r.solids(cliffs ? new Walls(lay, cliffs) : undefined));
+  const { gl, r, terrain, flight, director, player, reveal } = await boot(canvas, (words) => ($("sub").textContent = words));
   player.near.off = q.has("plain"); // for before-and-after pictures by script
   const floor = heightAt(terrain, 450, -308);
 
@@ -212,6 +179,7 @@ const start = async () => {
   $("menu").hidden = false;
   film = 1.7;
   draw();
+  reveal();
 
   const setPlaying = (p: boolean) => {
     playing = p;
