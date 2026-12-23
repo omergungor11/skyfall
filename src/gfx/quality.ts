@@ -29,8 +29,8 @@ export interface Quality {
 }
 
 const TABLE: Record<Level, Omit<Quality, "level">> = {
-  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 60, gone: 3500 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, rocks: { coarse: 2.5, share: 0.5, reach: 0.4 }, cliffs: 1 },
-  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 12, mid: 110, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, rocks: { coarse: 1.5, share: 0.8, reach: 0.7 }, cliffs: 0 },
+  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 60, gone: 3500 }, blades: 0, scree: { share: 0.5, reach: 0.7 }, rocks: { coarse: 1.6, share: 0.5, reach: 0.4 }, cliffs: 1 },
+  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 12, mid: 110, gone: 7000 }, blades: 180, scree: { share: 0.75, reach: 0.85 }, rocks: { coarse: 1.25, share: 0.8, reach: 0.7 }, cliffs: 0 },
   high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 22, mid: 170, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, rocks: { coarse: 1, share: 1, reach: 1 }, cliffs: 0 },
 };
 
