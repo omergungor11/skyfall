@@ -288,8 +288,8 @@ void main(){
   }
   /* the ground over a few metres, and over ten */
   float strip = inStrip(at.xz);
-  vec2 f = textureLod(uBake, at.xz/SZ+.5, .6).xy, g = textureLod(uBake, at.xz/SZ+.5, 1.5).xy;
-  if (strip > 0.) { f = mix(f, textureLod(uStripBake, (at.xz-ST.xy)/ST.zw, 1.8).xy, strip); g = mix(g, textureLod(uStripBake, (at.xz-ST.xy)/ST.zw, 3.4).xy, strip); }
+  vec2 f = slopeAt(uBake, at.xz/SZ+.5, .6), g = slopeAt(uBake, at.xz/SZ+.5, 1.5);
+  if (strip > 0.) { f = mix(f, slopeAt(uStripBake, (at.xz-ST.xy)/ST.zw, 1.8), strip); g = mix(g, slopeAt(uStripBake, (at.xz-ST.xy)/ST.zw, 3.4), strip); }
   float Fy = sqrt(max(.01,1.-dot(f,f))), smooth_ = sqrt(max(.01,1.-dot(g,g)));
   vec3 flat_ = pic(at.xz, 1.), soft = pic(at.xz, 5.), field = dist < 900. ? pic(at.xz, 3.2*smoothstep(900.,250.,dist)) : flat_;
   float lum = dot(flat_,LUM), gray = dot(soft,LUM), fl = dot(field,LUM), steep = smoothstep(.80,.60,Fy);

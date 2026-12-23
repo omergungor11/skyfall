@@ -16,8 +16,8 @@ await p.addInitScript(() => {
   const live = new Map<object, { bytes: number; what: string }>();
   const bound: Record<number, object | null> = {};
   const count = { draws: 0, tris: 0 };
-  const px: Record<number, number> = { 0x8c43: 4, 0x8058: 4, 0x881a: 8, 0x822e: 4, 0x8229: 1, 0x822b: 2, 0x822f: 4, 0x8cac: 4, 0x88f0: 4, 0x81a6: 4, 0x8c3a: 4, 0x822d: 2, 0x822a: 2, 0x81a5: 2, 0x8d62: 2, 0x8814: 16, 0x8230: 8 };
-  const name: Record<number, string> = { 0x8c43: "SRGB8_A8", 0x8058: "RGBA8", 0x881a: "RGBA16F", 0x822e: "R32F", 0x8229: "R8", 0x822b: "RG8", 0x822f: "RG16F", 0x8cac: "DEPTH32F", 0x822d: "R16F" };
+  const px: Record<number, number> = { 0x8c43: 4, 0x8058: 4, 0x881a: 8, 0x822e: 4, 0x8229: 1, 0x822b: 2, 0x822f: 4, 0x8cac: 4, 0x88f0: 4, 0x81a6: 4, 0x8c3a: 4, 0x822d: 2, 0x822a: 2, 0x81a5: 2, 0x8d62: 2, 0x8814: 16, 0x8230: 8, 0x8234: 2, 0x8d76: 8, 0x8d70: 16, 0x8c4c: 0.5, 0x8dbe: 1, 0x8dbb: 0.5, 0x8e8c: 1, 0x8e8d: 1, 0x9275: 0.5, 0x9273: 1 }; // the last seven are packed in blocks
+  const name: Record<number, string> = { 0x8c43: "SRGB8_A8", 0x8058: "RGBA8", 0x881a: "RGBA16F", 0x822e: "R32F", 0x8229: "R8", 0x822b: "RG8", 0x822f: "RG16F", 0x8cac: "DEPTH32F", 0x822d: "R16F", 0x8234: "R16UI", 0x8c4c: "BC1", 0x8dbe: "BC5", 0x8dbb: "BC4", 0x8e8c: "BC7", 0x8e8d: "BC7", 0x9275: "ETC2", 0x9273: "EAC" };
   const wrap = (f: string, before: (self: any, x: any[]) => void) => { const o = G[f]; G[f] = function (...x: any[]) { before(this, x); return o.apply(this, x); }; };
   const set = (k: object | null | undefined, bytes: number, what: string) => k && live.set(k, { bytes, what });
   const size = (f: number) => px[f] ?? (console.log("unknown format", f.toString(16)), 4);

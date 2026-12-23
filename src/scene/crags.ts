@@ -579,7 +579,7 @@ void main(){
   vec3 W = iC.xyz + t*X + b*Y + n*bend, P = W + n*Z;
   // light and shade of the wall behind this point, read as the terrain reads them on a cliff
   vec3 wn; float sun, ao; surface(W.xz, wn, sun, ao);
-  { vec4 c = textureLod(uBake, W.xz/SZ+.5, 2.6); float cliff = smoothstep(.72,.45,wn.y)*(1.-inStrip(W.xz)*.6); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); wn = normalize(mix(wn, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); }
+  { vec4 c = bakeAt(uBake, W.xz/SZ+.5, 2.6); float cliff = smoothstep(.72,.45,wn.y)*(1.-inStrip(W.xz)*.6); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); wn = normalize(mix(wn, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); }
   vec3 soft = mix(textureLod(uPhoto, W.xz/SZ+.5, 5.).rgb, textureLod(uPhotoS, (W.xz-ST.xy)/ST.zw, 6.).rgb, inStrip(W.xz));
   soft = vec3(min(soft.r,soft.g*1.07), soft.g, min(soft.b,soft.g*.93)); float gray = dot(soft,vec3(.3,.55,.15));
   vPale = clamp(gray/.12, .8, 1.2); // how light the photograph has this side of the valley
