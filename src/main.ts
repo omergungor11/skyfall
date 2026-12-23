@@ -89,7 +89,7 @@ const start = async () => {
     if (nudge) cam = prevCam = nudge(cam);
     let fade = 1;
     if (mode === 0) fade = smoothstep(0, 1.6, film) * smoothstep(director.length, director.length - 1.8, film);
-    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 && (started || q.has("bare") || innerWidth > innerHeight) ? 2.39 : 0, grainSeed: nudge ? 0 : Math.floor((mode === 0 ? film : sim) * 60), cut: `${mode} ${mode === 0 ? at.index : ""}` }, live, samples);
+    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 && !q.has("full") && (started || q.has("bare") || innerWidth > innerHeight) ? 2.39 : 0, grainSeed: nudge ? 0 : Math.floor((mode === 0 ? film : sim) * 60), cut: `${mode} ${mode === 0 ? at.index : ""}` }, live, samples);
     frameNo++;
     telemetry(s);
     return { near: len(sub(cam.eye, s.p)), shot: at.index, rate };
@@ -127,8 +127,9 @@ const start = async () => {
       mode = m;
       if (m) sim = t;
       else film = t;
-      draw(undefined, false, samples);
+      const d = draw(undefined, false, samples);
       gl.finish();
+      return { ...d, s: sampleFlight(flight, sim), events: flight.events };
     },
     /** Frames 1/60 s apart ending at `t`, drawn as live play draws them. */
     live: (t: number, frames = 1, m = 0) => {

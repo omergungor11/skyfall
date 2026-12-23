@@ -22,9 +22,11 @@ pnpm install
 pnpm dev
 ```
 
-Open the printed address in a desktop browser with WebGL2 and AVIF pictures, and choose **Fly it yourself** or **Watch the film**. The first visit loads about 21 MB (18 MB on the low picture). It has been tried in Chrome only so far.
+Open the printed address in a desktop browser with WebGL2 and AVIF pictures, and choose **Fly it yourself** or **Watch the film**. The first visit loads about 21 MB (18 MB on the low picture). It has been tried in Chrome, Firefox and WebKit, the engine of Safari, on one Mac; not yet on a real phone.
 
-**Picture** on the title screen has three levels. Auto picks one with a test of about 0.2 seconds on the first visit. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can; if that is not enough, the next visit starts one level lower. Phones and tablets play the film; flying needs a keyboard.
+**Picture** on the title screen has three levels. Auto picks one with a test of about 0.2 seconds on the first visit. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can; if that is not enough, the next visit starts one level lower. Phones and tablets start on low.
+
+**On a phone** drag anywhere to steer: up dives, down pulls up, sideways turns. The round button jumps, then opens the parachute.
 
 | Key | Flying | Film |
 |---|---|---|
@@ -99,7 +101,7 @@ pnpm test        # physics limits, a simple bot flying with four keys, and every
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, `pnpm menu` goes through the title screen, the picture levels and phones, `pnpm exec tsx scripts/weight.ts --query "level=high"` measures download, time to the menu, graphics memory and draw calls, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, `pnpm menu` goes through the title screen, the picture levels and phones, `pnpm exec tsx scripts/weight.ts --query "level=high"` measures download, time to the menu, graphics memory and draw calls, `pnpm exec tsx scripts/browsers.ts firefox` (or `webkit`) walks through the game in another engine, `pnpm exec tsx scripts/clip.ts` cuts the short video with sound, `pnpm exec tsx scripts/card.ts` takes the picture for links, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
 ## Rebuilding the terrain
 
@@ -121,6 +123,14 @@ The last four make the half-size photograph for the low level, the carved walls 
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
 ## Versions
+
+**v1.0** (not released yet)
+
+- W and A or D together make a diving turn; before, the dive took away the lift that the turn needs, and the cameras first swung the wrong way
+- flying on phones and tablets, with a thumb
+- Firefox draws the ground as it should, and reads the cliffs three times faster; the menu and the film bar stand right in Safari
+- rock seen from above looks broken, not molten
+- the sources of the ground are named on the title screen
 
 **v0.9** (23 December 2026)
 - three picture levels, chosen by a short test or by hand; high looks as v0.8 did
