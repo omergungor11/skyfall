@@ -31,14 +31,14 @@ const server = (how: (name: Name, time: number) => "fine" | "cut" | "gone" = () 
 };
 
 describe("the download", () => {
-  it("goes in the order asked, six at a time, and tells the share of bytes that is here", async () => {
+  it("goes in the order asked, three at a time, and tells the share of bytes that is here", async () => {
     const s = server();
     const told: number[] = [];
     const get = fetcher((p) => told.push(p), s.get, 1);
     const all = await Promise.all(names.map((n) => get(n)));
     expect(await all[3]!.text()).toBe(names[3]);
     expect(s.log).toEqual(names);
-    expect(s.most()).toBe(6);
+    expect(s.most()).toBe(3);
     expect(told).toEqual([...told].sort((a, b) => a - b));
     expect(told.at(-1)).toBe(1);
   });

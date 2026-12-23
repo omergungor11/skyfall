@@ -30,8 +30,8 @@ export interface World {
 
 export type Name = keyof typeof FILES;
 export class Missing extends Error {}
-/** Files asked for at the same time. */
-const ABREAST = 6;
+/** Files asked for at the same time: few, or the first would come hardly sooner than the last. */
+const ABREAST = 3;
 /** Seconds without a byte before a file is asked for again, and how often it is asked for in all. */
 const STALLED = 20;
 const TRIES = 3;
@@ -112,14 +112,16 @@ const carveWalls = async ({ terrain, flight, lay }: Ground, shapes: Shape[]) => 
   return { chunks, crags: chunks ? crags : placeCrags(terrain, flight, shapes, { ...lay, mask: new Uint8Array(lay.mask.length) }) };
 };
 
-/** Sends for everything at once; what takes longest to make something of comes first. `side` and `sun` are for the shade of the wood. */
+/** Sends for everything at once. `side` and `sun` are for the shade of the wood. */
 export const loadWorld = (progress: (share: number) => void, side: number, sun: Vec3): World => {
   const get = fetcher(progress);
   const picture = async (name: Name) => createImageBitmap(await get(name), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  // in the order they stand in line: first whatever still takes long once it is here
   const files = Promise.all([get("base.bin"), get("strip.bin"), get("far.bin")]).then(([base, strip, far]): Heights => ({ base, strip, far }));
   const seeds = Promise.all([files, get("wood.bin")]).then(([heights, wood]): Seeds => ({ heights, wood, side, sun }));
-  const file = get("walls.bin");
   const shapes = get("crags.bin").then(open).then(parseShapes);
+  const file = get("walls.bin");
+  const photo = { base: picture("base.avif"), strip: picture("strip.avif"), far: picture("far.avif") };
   const ground = files.then((f) => ask<Ground>("Laying the ground", helper.ground, f, () => layGround(f)));
   return {
     ground,
@@ -131,7 +133,7 @@ export const loadWorld = (progress: (share: number) => void, side: number, sun: 
       console.warn(`${e.message} The cliffs are carved here instead.`);
       return carveWalls(...(await Promise.all([ground, shapes])));
     }),
-    photo: { base: picture("base.avif"), strip: picture("strip.avif"), far: picture("far.avif") },
+    photo,
     scans: Promise.all([picture("scan0.avif"), picture("scan1.avif"), picture("scan2.avif"), picture("scan3.avif"), picture("scan4.avif")]),
     pics: Promise.all([picture("crag0.avif"), picture("crag1.avif"), picture("crag2.avif"), picture("crag3.avif")]),
   };

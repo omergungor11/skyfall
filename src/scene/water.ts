@@ -38,63 +38,71 @@ export const inStream = (x: number, z: number, margin = 1.5): boolean => {
   return false;
 };
 
-/** Streams as ribbons draped on the ground: a gravel bed with glacial water running in it. */
+type Stretch = Run & { lo: Vec3; hi: Vec3 };
+/** Streams as ribbons draped on the ground, and the stretches of their one index list. */
+export interface Ribbons { v: Float32Array<ArrayBuffer>; i: Uint32Array<ArrayBuffer>; runs: Stretch[] }
+export const drape = (t: Terrain): Ribbons => {
+  const runs: Stretch[] = [];
+  const v: number[] = [];
+  const idx: number[] = [];
+  for (const s of STREAMS) {
+    // twice as fine as stored, so the ribbon follows the ground
+    const p: [number, number, number][] = [];
+    for (let i = 0; i < s.length; i += 3) {
+      p.push([s[i]!, s[i + 1]!, s[i + 2]!]);
+      if (i + 3 < s.length) p.push([(s[i]! + s[i + 3]!) / 2, (s[i + 1]! + s[i + 4]!) / 2, (s[i + 2]! + s[i + 5]!) / 2]);
+    }
+    const n = p.length;
+    const at = (i: number) => p[clamp(i, 0, n - 1)]!;
+    let along = 0;
+    const rows: number[][] = [];
+    for (let i = 0; i < n; i++) {
+      const [x, z, w] = p[i]!;
+      if (i) along += Math.hypot(x - at(i - 1)[0], z - at(i - 1)[1]);
+      const dx = at(i + 2)[0] - at(i - 2)[0], dz = at(i + 2)[1] - at(i - 2)[1];
+      const l = Math.hypot(dx, dz) || 1;
+      const [a, b] = [at(i - 6), at(i + 6)];
+      const fall = Math.abs(heightAt(t, a[0], a[1]) - heightAt(t, b[0], b[1])) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1);
+      const rapid = smoothstep(0.03, 0.3, fall);
+      const row: number[] = [];
+      const bed = heightAt(t, x, z);
+      for (let k = 0; k < ACROSS; k++) {
+        const q = ((k / (ACROSS - 1)) * 2 - 1) * BANK;
+        const px = x + (-dz / l) * q * w, pz = z + (dx / l) * q * w;
+        // the middle lies a little proud, so water wins over another stream's gravel where they meet
+        const py = heightAt(t, px, pz);
+        row.push(px, py + 0.1 + 0.08 * Math.max(0, 1 - Math.abs(q)), pz, q, w, along, rapid, py - bed);
+      }
+      rows.push(row);
+    }
+    const base = v.length / STRIDE;
+    for (const row of rows) v.push(...row);
+    for (let i0 = 0; i0 < n - 1; i0 += RUN) {
+      const lo: Vec3 = [1e9, 1e9, 1e9], hi: Vec3 = [-1e9, -1e9, -1e9];
+      const i1 = Math.min(n - 1, i0 + RUN);
+      const first = idx.length;
+      for (let i = i0; i <= i1; i++)
+        for (let k = 0; k < ACROSS; k++)
+          for (let a = 0; a < 3; a++) (lo[a] = Math.min(lo[a]!, rows[i]![k * STRIDE + a]!)), (hi[a] = Math.max(hi[a]!, rows[i]![k * STRIDE + a]!));
+      for (let i = i0; i < i1; i++)
+        for (let k = 0; k < ACROSS - 1; k++) {
+          const a = base + i * ACROSS + k, b = a + ACROSS;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      runs.push({ first, n: idx.length - first, d: 0, lo, hi });
+    }
+  }
+  return { v: new Float32Array(v), i: new Uint32Array(idx), runs };
+};
+
+/** A gravel bed with glacial water running in it. */
 export class Water {
   private mesh: Mesh;
-  /** stretches of the one index list */
-  private runs: (Run & { lo: Vec3; hi: Vec3 })[] = [];
+  private runs: Stretch[];
   private prog: Program;
-  constructor(private gl: GL, t: Terrain) {
-    const v: number[] = [];
-    const idx: number[] = [];
-    for (const s of STREAMS) {
-      // twice as fine as stored, so the ribbon follows the ground
-      const p: [number, number, number][] = [];
-      for (let i = 0; i < s.length; i += 3) {
-        p.push([s[i]!, s[i + 1]!, s[i + 2]!]);
-        if (i + 3 < s.length) p.push([(s[i]! + s[i + 3]!) / 2, (s[i + 1]! + s[i + 4]!) / 2, (s[i + 2]! + s[i + 5]!) / 2]);
-      }
-      const n = p.length;
-      const at = (i: number) => p[clamp(i, 0, n - 1)]!;
-      let along = 0;
-      const rows: number[][] = [];
-      for (let i = 0; i < n; i++) {
-        const [x, z, w] = p[i]!;
-        if (i) along += Math.hypot(x - at(i - 1)[0], z - at(i - 1)[1]);
-        const dx = at(i + 2)[0] - at(i - 2)[0], dz = at(i + 2)[1] - at(i - 2)[1];
-        const l = Math.hypot(dx, dz) || 1;
-        const [a, b] = [at(i - 6), at(i + 6)];
-        const fall = Math.abs(heightAt(t, a[0], a[1]) - heightAt(t, b[0], b[1])) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1);
-        const rapid = smoothstep(0.03, 0.3, fall);
-        const row: number[] = [];
-        const bed = heightAt(t, x, z);
-        for (let k = 0; k < ACROSS; k++) {
-          const q = ((k / (ACROSS - 1)) * 2 - 1) * BANK;
-          const px = x + (-dz / l) * q * w, pz = z + (dx / l) * q * w;
-          // the middle lies a little proud, so water wins over another stream's gravel where they meet
-          const py = heightAt(t, px, pz);
-          row.push(px, py + 0.1 + 0.08 * Math.max(0, 1 - Math.abs(q)), pz, q, w, along, rapid, py - bed);
-        }
-        rows.push(row);
-      }
-      const base = v.length / STRIDE;
-      for (const row of rows) v.push(...row);
-      for (let i0 = 0; i0 < n - 1; i0 += RUN) {
-        const lo: Vec3 = [1e9, 1e9, 1e9], hi: Vec3 = [-1e9, -1e9, -1e9];
-        const i1 = Math.min(n - 1, i0 + RUN);
-        const first = idx.length;
-        for (let i = i0; i <= i1; i++)
-          for (let k = 0; k < ACROSS; k++)
-            for (let a = 0; a < 3; a++) (lo[a] = Math.min(lo[a]!, rows[i]![k * STRIDE + a]!)), (hi[a] = Math.max(hi[a]!, rows[i]![k * STRIDE + a]!));
-        for (let i = i0; i < i1; i++)
-          for (let k = 0; k < ACROSS - 1; k++) {
-            const a = base + i * ACROSS + k, b = a + ACROSS;
-            idx.push(a, b, a + 1, a + 1, b, b + 1);
-          }
-        this.runs.push({ first, n: idx.length - first, d: 0, lo, hi });
-      }
-    }
-    this.mesh = createMesh(gl, [3, 4, 1], new Float32Array(v), new Uint32Array(idx));
+  constructor(private gl: GL, { v, i, runs }: Ribbons) {
+    this.runs = runs;
+    this.mesh = createMesh(gl, [3, 4, 1], v, i);
     this.prog = createProgram(gl, "water",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 aF; layout(location=2) in float aR; uniform vec3 uCam; uniform mat4 uVP;${DEPTH} out vec3 vRel; out vec4 vF; out float vRise;
 void main(){ vRel = aP-uCam; vF = aF; vRise = aR;

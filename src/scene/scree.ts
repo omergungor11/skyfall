@@ -507,7 +507,7 @@ export class Scree {
   private under: Under[];
   private clear: (x: number, y: number, z: number) => boolean;
   /** the boulders cast their own shadows here: where each meets the ground, its size and draws */
-  private cast: Float32Array;
+  private cast = new Float32Array(0);
   private sit: Program;
   /** a shape for every batch, and last the disc */
   private book: Book;
@@ -517,7 +517,7 @@ export class Scree {
   private out: WebGLBuffer;
   private room = 0;
   private from: WebGLVertexArrayObject;
-  constructor(private gl: GL, private terrain: Terrain, private flight: Flight, stones: readonly Stone[]) {
+  constructor(private gl: GL, private terrain: Terrain, private flight: Flight) {
     this.clear = keepOut(terrain, flight);
     const program = (name: string, vs: string, fs: string) => createProgram(gl, name, vs, fs);
     this.sit = createProgram(gl, "seat", SEAT_VS, "void main(){}", ["oP", "oN", "oC", "oM"]);
@@ -554,15 +554,18 @@ export class Scree {
       { prog: program("mats", MAT_VS(SPEC.shrub.range, 0.42, 2.3, 1.4), MAT_FS(".50,.33,.23", ".40,.33,.22")), from: shrubs0, to: first("drift") },
       { prog: program("boulderShade", SHADE_VS(CAST, 1.25, 1.1), SHADE_FS), from: end, to: end + 1 },
     ];
-    const big = stones.filter((q) => q.size >= SOLID);
-    this.cast = new Float32Array(big.length * FLOATS);
-    big.forEach((q, i) => this.cast.set([q.x, q.y + q.size * q.sunk, q.z, q.size, q.turn, q.tip], i * FLOATS));
     this.out = gl.createBuffer();
     this.from = gl.createVertexArray();
     gl.bindVertexArray(this.from);
     gl.enableVertexAttribArray(1);
     gl.enableVertexAttribArray(2);
     gl.bindVertexArray(null);
+  }
+  /** The boulders, once they have their places. */
+  boulders(stones: readonly Stone[]) {
+    const big = stones.filter((q) => q.size >= SOLID);
+    this.cast = new Float32Array(big.length * FLOATS);
+    big.forEach((q, i) => this.cast.set([q.x, q.y + q.size * q.sunk, q.z, q.size, q.turn, q.tip], i * FLOATS));
   }
 
   private id(kind: Kind, i: number, k: number) {

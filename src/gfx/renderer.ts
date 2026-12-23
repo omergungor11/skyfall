@@ -9,7 +9,9 @@ import { SMOOTH } from "./aa";
 import { JITTER, RESOLVE } from "./taa";
 import { take } from "../steps";
 import type { Steps } from "../steps";
-import { Land, prepare } from "../scene/land";
+import { Scree } from "../scene/scree";
+import { readStones } from "../scene/stones";
+import { Land, prepare, warmLand } from "../scene/land";
 import { Chalets } from "../scene/chalets";
 import { Crags } from "../scene/crags";
 import { Solids } from "../play/hit";
@@ -127,6 +129,7 @@ export class Renderer {
   /** Everything it draws with, piece by piece: what needs nothing from the network first, so that the driver is at work meanwhile. */
   *build(world: World): Steps {
     const gl = this.gl;
+    warmLand(gl);
     this.grass = new Grass(gl);
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
@@ -152,21 +155,27 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       smooth: mk("smooth", SMOOTH),
     };
     yield "passes";
-    const { terrain, flight, lay } = yield* take(world.ground);
+    const { terrain, flight } = yield* take(world.ground);
     this.terrain = terrain;
     this.flight = flight;
-    this.rocks = new Rocks(gl, terrain, flight);
-    yield "rocks";
+    const scree = new Scree(gl, terrain, flight);
+    yield "scree";
     this.chalets = new Chalets(gl, terrain);
-    this.water = new Water(gl, terrain);
-    yield "farm and water";
+    yield "farm";
     this.volume = cloudVolume(gl, (yield* take(world.noise)).cloud);
     yield "clouds";
-    this.land = new Land(gl, terrain, yield* prepare(gl, world, lay));
+    this.land = new Land(gl, terrain, yield* prepare(gl, world));
     yield "land";
     this.hero = new Hero(gl, yield* take(world.body));
     yield "pilot";
-    this.trees = new Trees(gl, yield* take(world.wood));
+    const wood = yield* take(world.wood);
+    const stones = readStones(wood.stones);
+    scree.boulders(stones);
+    this.rocks = new Rocks(gl, stones, scree);
+    yield "rocks";
+    this.water = new Water(gl, wood.water);
+    yield "water";
+    this.trees = new Trees(gl, wood);
     this.treeCount = this.trees.total;
     this.land.maps.uShade = this.trees.shade;
     yield "trees";

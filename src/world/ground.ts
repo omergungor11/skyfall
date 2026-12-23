@@ -2,6 +2,9 @@ import type { Vec3 } from "../math/vec";
 import { simulate } from "../physics/flight";
 import type { Flight } from "../physics/flight";
 import { LATTICE, plant, shadeOf } from "../scene/wood";
+import { packStones, placeStones } from "../scene/stones";
+import { drape } from "../scene/water";
+import type { Ribbons } from "../scene/water";
 import { survey } from "./cliff";
 import type { Lay } from "./cliff";
 import { assemble } from "./terrain";
@@ -28,9 +31,11 @@ export const layGround = async (f: Heights): Promise<Ground> => {
 
 /** `side`: of the picture of the shade; `sun`: which way it stands */
 export interface Seeds { heights: Heights; wood: Blob; side: number; sun: Vec3 }
-export interface Wood { trees: Float64Array<ArrayBuffer>; shade: Uint8Array<ArrayBuffer> }
+/** What stands, lies and runs on the ground: the boulders as packStones() has them, the streams as drape() does. */
+export interface Wood { trees: Float64Array<ArrayBuffer>; shade: Uint8Array<ArrayBuffer>; stones: Float32Array<ArrayBuffer>; water: Ribbons }
 export const plantWood = async (f: Seeds): Promise<Wood> => {
   const t = await heights(f.heights);
-  const trees = plant(t, readWood(new Uint8Array(await f.wood.arrayBuffer()), LATTICE), simulate(t).samples.at(-1)!.p) as Float64Array<ArrayBuffer>;
-  return { trees, shade: shadeOf(trees, f.sun, f.side) as Uint8Array<ArrayBuffer> };
+  const flight = simulate(t);
+  const trees = plant(t, readWood(new Uint8Array(await f.wood.arrayBuffer()), LATTICE), flight.samples.at(-1)!.p) as Float64Array<ArrayBuffer>;
+  return { trees, shade: shadeOf(trees, f.sun, f.side) as Uint8Array<ArrayBuffer>, stones: packStones(placeStones(t, flight)), water: drape(t) };
 };

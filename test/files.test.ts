@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { world } from "./world";
 import { simulate } from "../src/physics/flight";
 import { parseShapes, placeCrags } from "../src/scene/crags";
+import { packStones, placeStones, readStones } from "../src/scene/stones";
 import { LATTICE, plant, TREE } from "../src/scene/wood";
 import { columns, mesh, survey } from "../src/world/cliff";
 import type { Chunk } from "../src/world/cliff";
@@ -41,5 +42,9 @@ describe("what is downloaded", () => {
     const trees = plant(terrain, readWood(file("wood.bin"), LATTICE), flight.samples.at(-1)!.p);
     expect(trees.length / TREE).toBe(183365);
     expect(sha(trees)).toBe("9746f23394a7b4a1bf2d9ac2673695419f26d126");
+  });
+  it("hands boulders over as they are", () => {
+    const stones = placeStones(terrain, flight);
+    expect(readStones(packStones(stones))).toEqual(stones);
   });
 });

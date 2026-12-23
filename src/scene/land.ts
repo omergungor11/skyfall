@@ -1,11 +1,11 @@
 import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import {
-  bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, layers, photoTexture, texture2D, use,
+  bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, keptProgram, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
 import { packHeights } from "../gfx/heights";
 import { Q } from "../gfx/quality";
-import { pairs, squeeze } from "../gfx/squeeze";
+import { pairs, squeeze, warmPackers } from "../gfx/squeeze";
 import { BASE_N, FAR_N, SIZE, STRIP } from "../world/terrain";
 import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
@@ -15,7 +15,7 @@ import { DETAIL, detailNoise } from "./noises";
 import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
 import { MEADOW } from "./meadow";
-import type { Chunk, Lay } from "../world/cliff";
+import type { Chunk } from "../world/cliff";
 import { Cliffs, ridges } from "./cliffs";
 
 /** What a wall is made of, shared with the rocks that stand out of it. Needs uDetail and the position's screen derivatives gX, gY. */
@@ -132,9 +132,8 @@ void main(){ const float e = 1./${n}.; vec2 c = wall(uv); float m = 2.*e*T;
   return t.color!;
 };
 
-/** Normals, sun shadow and sky visibility, marched once over the heightfield: 0 the base, 1 the far country, 2 the strip. */
-export const bake = (gl: GL, src: Record<string, Tex>, which: number): Tex => {
-  const p = createProgram(gl, "bake", FULLSCREEN, `in vec2 uv; out vec4 o; uniform float uMode;
+const bakePass = (gl: GL) =>
+  keptProgram(gl, "bake", FULLSCREEN, `in vec2 uv; out vec4 o; uniform float uMode;
 ${ATMOS}${HEIGHT}
 void main(){
   vec2 p = uMode > 1.5 ? ST.xy+uv*ST.zw : (uv-.5)*(uMode > .5 ? FS : SZ);
@@ -158,6 +157,9 @@ void main(){
   }
   o = vec4(N.x, N.z, sh, ao/12.);
 }`);
+/** Normals, sun shadow and sky visibility, marched once over the heightfield: 0 the base, 1 the far country, 2 the strip. */
+export const bake = (gl: GL, src: Record<string, Tex>, which: number): Tex => {
+  const p = bakePass(gl);
   gl.disable(gl.DEPTH_TEST);
   const [w, d] = [[BASE_N, BASE_N], [FAR_N, FAR_N], [STRIP.w, STRIP.d]][which]!.map((n) => n >> Q.coarse.bake);
   const t = createTarget(gl, w!, d!, { ...hdr(gl), mips: true });
@@ -167,15 +169,16 @@ void main(){
   gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.deleteFramebuffer(t.fbo);
-  gl.deleteProgram(p.prog);
   return t.color!;
 };
 
-/** Lowest sunlit altitude above every point: what light shafts are marched against. */
-const sunHeight = (gl: GL, src: Record<string, Tex>): Tex => {
-  const p = createProgram(gl, "sunHeight", FULLSCREEN, `in vec2 uv; out vec4 o; ${ATMOS}${HEIGHT}
+const sunPass = (gl: GL) =>
+  keptProgram(gl, "sunHeight", FULLSCREEN, `in vec2 uv; out vec4 o; ${ATMOS}${HEIGHT}
 void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/length(SUN.xz), m = heightAt(p,false), t = 12.;
   for(int i=0;i<90;i++){ m = max(m, heightAt(p+sd*t,false)-t*tn); t += max(12., t*.045); } o = vec4(m,0.,0.,1.); }`);
+/** Lowest sunlit altitude above every point: what light shafts are marched against. */
+const sunHeight = (gl: GL, src: Record<string, Tex>): Tex => {
+  const p = sunPass(gl);
   const t = createTarget(gl, 1024, 1024, { internal: gl.R16F, format: gl.RED, type: gl.HALF_FLOAT });
   bind(gl, t);
   use(gl, p, src);
@@ -183,22 +186,30 @@ void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/
   return t.color!;
 };
 
+/** Has the driver begin on the programs that prepare() will want. */
+export const warmLand = (gl: GL) => {
+  bakePass(gl);
+  sunPass(gl);
+  warmPackers(gl);
+};
+
 /** Every map of the ground, one after the other: each step says what it has just made. See steps.ts.
  *  The photographs and scans are closed on the way: unpacked they hold more than 100 MB that nothing reads again. */
-export function* prepare(gl: GL, world: World, lay: Lay): Steps<Record<string, UniformValue>> {
-  const t = (yield* take(world.ground)).terrain;
-  const height = (w: number, d: number, h: Float32Array) =>
-    texture2D(gl, w, d, { internal: gl.R16UI, format: gl.RED_INTEGER, type: gl.UNSIGNED_SHORT, filter: gl.NEAREST }, packHeights(h));
-  const uH = height(t.n, t.n, t.h), uFar = height(FAR_N, FAR_N, t.far), uStrip = height(STRIP.w, STRIP.d, t.strip);
-  yield "heights";
-  const src = { uH, uFar, uStrip };
-  const maps: Record<string, UniformValue> = { ...src };
-  maps.uCarved = texture2D(gl, STRIP.w, STRIP.d, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, lay.mask);
+export function* prepare(gl: GL, world: World): Steps<Record<string, UniformValue>> {
+  const maps: Record<string, UniformValue> = {};
   maps.uDetail = detailTexture(gl, (yield* take(world.noise)).detail);
   yield "detail";
   maps.uRock = rockTexture(gl);
   maps.uWall = wallTexture(gl);
   yield "rock";
+  const { terrain: t, lay } = yield* take(world.ground);
+  const height = (w: number, d: number, h: Float32Array) =>
+    texture2D(gl, w, d, { internal: gl.R16UI, format: gl.RED_INTEGER, type: gl.UNSIGNED_SHORT, filter: gl.NEAREST }, packHeights(h));
+  const uH = height(t.n, t.n, t.h), uFar = height(FAR_N, FAR_N, t.far), uStrip = height(STRIP.w, STRIP.d, t.strip);
+  yield "heights";
+  const src = { uH, uFar, uStrip };
+  Object.assign(maps, src);
+  maps.uCarved = texture2D(gl, STRIP.w, STRIP.d, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, lay.mask);
   for (const [i, k] of ["uBake", "uFarBake", "uStripBake"].entries()) {
     const plain = bake(gl, src, i);
     yield k + " plain";

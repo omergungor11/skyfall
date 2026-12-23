@@ -9,11 +9,10 @@ import type { Reach } from "./wood";
 import { MEADOW } from "./meadow";
 import { Bins, Book, point, weld } from "./bins";
 import { Scree } from "./scree";
-import { boulder, placeStones, SHAPES, SOLID } from "./stones";
+import { boulder, SHAPES, SOLID } from "./stones";
 import type { Stone } from "./stones";
 import { CLOUDSHADE, SHADOW } from "./land";
 import type { Wood } from "../world/ground";
-import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
 import { noise2, rng } from "../math/noise";
 import { add, cross, norm, scale, smoothstep, sub } from "../math/vec";
@@ -259,9 +258,9 @@ export class Rocks {
   private kind: Uint8Array;
   private book: Book;
   private bins: Bins;
-  constructor(private gl: GL, t: Terrain, f: Flight) {
-    this.stones = placeStones(t, f);
-    this.scree = new Scree(gl, t, f, this.stones);
+  constructor(private gl: GL, stones: Stone[], scree: Scree) {
+    this.stones = stones;
+    this.scree = scree;
     // fewer of the small ones on a weak computer: some of these, never others
     const shown = this.stones.filter((q) => q.size >= SOLID || (q.turn * 173) % 1 < Q.rocks.share);
     const cells = new Map<string, Stone[]>();

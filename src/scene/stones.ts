@@ -116,3 +116,11 @@ export const placeStones = (t: Terrain, f: Flight): Stone[] => {
   }
   return out;
 };
+
+/** Boulders as plain numbers and back: tens of thousands of objects would take the page long to receive. */
+export const packStones = (all: Stone[]) => Float32Array.from(all.flatMap((q) => [q.x, q.y, q.z, q.size, q.turn, q.tip, q.sunk, q.shape]));
+export const readStones = (d: Float32Array): Stone[] =>
+  Array.from({ length: d.length / 8 }, (_, k) => {
+    const o = k * 8;
+    return { x: d[o]!, y: d[o + 1]!, z: d[o + 2]!, size: d[o + 3]!, turn: d[o + 4]!, tip: d[o + 5]!, sunk: d[o + 6]!, shape: d[o + 7]! };
+  });

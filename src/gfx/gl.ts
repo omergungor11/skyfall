@@ -105,6 +105,16 @@ export const createProgram = (gl: GL, name: string, vs: string, fs: string, keep
   return { prog, get uniforms() { return unasked.has(me) && me.ask(), uniforms; } };
 };
 
+const kept = new WeakMap<GL, Map<string, Program>>();
+/** One program for all who ask with the same words: for passes that come up again and again while the maps are made. */
+export const keptProgram = (gl: GL, name: string, vs: string, fs: string): Program => {
+  let all = kept.get(gl);
+  if (!all) kept.set(gl, (all = new Map()));
+  let p = all.get(vs + fs);
+  if (!p) all.set(vs + fs, (p = createProgram(gl, name, vs, fs)));
+  return p;
+};
+
 /** Bind a program and set uniforms by name; names the shader dropped are ignored. */
 export const use = (gl: GL, p: Program, ...sets: Record<string, UniformValue>[]) => {
   gl.useProgram(p.prog);
