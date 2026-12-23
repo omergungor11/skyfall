@@ -419,7 +419,9 @@ const start = async () => {
         const d = draw(undefined, started || STILL > 0);
         still--;
         sound?.update(sampleFlight(flight, sim), film, d.shot, d.rate, d.near, playing);
-        $<HTMLInputElement>("seek").value = String(mode === 0 ? film / director.length : sim / flight.events.end);
+        const seek = $<HTMLInputElement>("seek"), at = String(mode === 0 ? film / director.length : sim / flight.events.end);
+        seek.value = at;
+        seek.style.setProperty("--at", at);
       }
       // hold the frame rate by giving up pixels, never frames
       const late = watch.isLate(raw);

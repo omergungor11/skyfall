@@ -15,7 +15,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #menu #play:hover, #end #home:hover { background: #10151ce6; }
 .pick { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 1px 3px #000c; }
 .pick + .pick { margin-top: 0; }
-.pick legend { float: left; padding: 0 12px 0 0; }
+.pick b { font-weight: inherit; padding: 0 12px 0 0; }
 .pick input { position: absolute; opacity: 0; }
 .pick span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
 .pick input:checked + span { background: #10151ce6; border-color: #f0480f; }
@@ -48,5 +48,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; align-items: center; padding: 6px 20px; font-size: 15px; background: linear-gradient(#0000, #000b); transition: opacity 0.4s; }
 #bar.idle { opacity: 0; }
 #bar:focus-within { opacity: 1; }
-#seek { flex: 1; accent-color: #f0480f; min-width: 60px; }
+/* drawn here: Safari shows no line of its own on black */
+#seek { flex: 1; min-width: 60px; height: 24px; margin: 0; appearance: none; background: linear-gradient(90deg, #f0480f calc(var(--at, 0) * 100%), #f4f1ea59 0) center / 100% 4px no-repeat; cursor: pointer; }
+#seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #f0480f; }
+#seek::-moz-range-thumb { border: 0; width: 14px; height: 14px; border-radius: 50%; background: #f0480f; }
 @media (max-width: 640px) { .tele { gap: 14px; } .tele b { font-size: 24px; } #hud { left: 16px; bottom: 60px; } .pick { flex-wrap: wrap; justify-content: center; } #snd, #data { display: none; } }

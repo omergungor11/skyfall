@@ -22,18 +22,18 @@
         <button id="fly">Fly it yourself</button>
         <button id="play">Watch the film</button>
         <p id="nokeys">Flying takes a computer with a keyboard. The film plays here too.</p>
-        <fieldset id="views" class="pick"><legend>Camera while flying</legend>
+        <div id="views" class="pick" role="radiogroup" aria-labelledby="views-name"><b id="views-name">Camera while flying</b>
           <label><input type="radio" name="view" value="Helmet" /><span>Helmet</span></label>
           <label><input type="radio" name="view" value="Chase" /><span>Chase</span></label>
           <label><input type="radio" name="view" value="Free" /><span>Free, drag to look</span></label>
-        </fieldset>
-        <fieldset id="levels" class="pick" aria-describedby="reload"><legend>Picture</legend>
+        </div>
+        <div id="levels" class="pick" role="radiogroup" aria-labelledby="levels-name" aria-describedby="reload"><b id="levels-name">Picture</b>
           <label><input type="radio" name="level" value="auto" /><span>Auto<i id="now"></i></span></label>
           <label><input type="radio" name="level" value="low" /><span>Low</span></label>
           <label><input type="radio" name="level" value="medium" /><span>Medium</span></label>
           <label><input type="radio" name="level" value="high" /><span>High</span></label>
           <small id="reload">Changing it opens the page again</small>
-        </fieldset>
+        </div>
         <p id="note" role="status"></p>
         <p id="keys"><b>Space</b> jump, then open the parachute <b>W A S D</b> fly <b>C</b> camera <b>R</b> again</p>
       </div></div>

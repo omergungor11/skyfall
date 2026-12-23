@@ -1,4 +1,5 @@
 // The picture choice as a person meets it: first visit, keyboard, reload, frames that stay late, phones. Ends with 1 when something is off.
+// All of it takes minutes; `menu.ts choice`, `late`, `hand` and `phones` are its four parts, which may run at the same time.
 import { chromium, devices } from "playwright";
 import type { BrowserContextOptions, Page } from "playwright";
 const url = `http://localhost:${process.env.PORT ?? 4181}/`;
@@ -30,9 +31,10 @@ const state = (p: Page) =>
     auto: JSON.parse(localStorage.getItem("level.auto") ?? "null") as { level: string; late?: boolean } | null,
     search: location.search,
   }));
+const part = (name: string) => !process.argv[2] || process.argv[2] === name;
 const small = { viewport: { width: 800, height: 450 } };
 
-{
+if (part("choice")) {
   const p = await open(small);
   let s = await state(p);
   check("first visit is tested and on Auto", s.chosen === "auto" && !!s.auto && !s.hand, s);
@@ -71,30 +73,30 @@ const crawl = async (p: Page) => {
   await p.waitForTimeout(800);
   return state(p);
 };
-{
-  // a computer that the test put on high
+if (part("late")) {
+  // a computer that the test put on high, whatever else this one is busy with
   const p = await open(small);
-  const was = (await state(p)).auto!.level;
+  await p.evaluate(() => localStorage.setItem("level.auto", JSON.stringify({ ...JSON.parse(localStorage.getItem("level.auto")!), level: "high", late: undefined })));
+  await p.reload();
+  await ready(p);
+  check("a level found earlier is kept", (await state(p)).auto?.level === "high", await state(p));
   const s = await crawl(p);
-  if (was === "low") console.log("     already on low: nothing to take down");
-  else {
-    check("late frames take the level down one step", s.auto?.late === true && s.auto.level === (was === "high" ? "medium" : "low"), s);
-    check("and the menu offers it", s.note.includes(s.auto!.level), s.note);
-    await p.reload();
-    await ready(p);
-    const next = await state(p);
-    check("the next visit starts there, untested, without a word", next.auto?.level === s.auto!.level && next.note === "", next);
-  }
+  check("late frames take the level down one step", s.auto?.late === true && s.auto.level === "medium", s);
+  check("and the menu offers it", s.note.includes(s.auto!.level), s.note);
+  await p.reload();
+  await ready(p);
+  const next = await state(p);
+  check("the next visit starts there, untested, without a word", next.auto?.level === s.auto!.level && next.note === "", next);
   await p.context().close();
 }
-{
+if (part("hand")) {
   const p = await open(small, "?level=high");
   const s = await crawl(p);
   check("a level chosen by hand is left alone", s.chosen === "high" && !s.auto && s.note === "", s);
   await p.context().close();
 }
 
-for (const name of ["iPhone 13", "iPhone 13 landscape", "iPad Pro 11"]) {
+if (part("phones")) for (const name of ["iPhone 13", "iPhone 13 landscape", "iPad Pro 11"]) {
   const { defaultBrowserType: _, ...o } = devices[name]!;
   const p = await open(o);
   const s = await state(p);

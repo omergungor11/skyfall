@@ -41,7 +41,7 @@ const helper = {
 const readWalls = async (file: Blob) => {
   const { parts, crags } = openWalls(await file.arrayBuffer());
   const read = await share<Part, Chunk[]>("Reading the cliffs", parts.length, helper.walls, null, parts);
-  return { chunks: (read ?? parts.map(readPart)).flat(), crags };
+  return { chunks: (read ?? parts.map((p) => readPart(p))).flat(), crags };
 };
 /** The same worked out here, which takes several times as long. */
 const carveWalls = async ({ terrain, flight, lay }: Ground, shapes: Shape[]) => {

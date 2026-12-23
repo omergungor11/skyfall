@@ -23,7 +23,7 @@ const watch = (give: (why: string) => void, stuck = () => {}) => {
     else if (++all * BEAT > most * 1000) stop(), give(`not done after ${most} s`);
   }, BEAT);
   const stop = () => clearInterval(id);
-  return { heard: () => void (quiet = 0), wait: () => void (silent = most = LONG), stop };
+  return { heard: () => void (quiet = 0), wait: () => void (silent = most = LONG), going: () => void (most = LONG), stop };
 };
 
 /** One question to one worker; if that comes to nothing, `here` works it out on this thread. */
@@ -106,7 +106,7 @@ export const share = <J, T>(what: string, n: number, make: () => Hand, first: un
         crew.add(w);
         w.onmessage = (e: MessageEvent<T>) => {
           clock.heard();
-          if ((e.data as unknown) === AT_WORK) return;
+          if ((e.data as unknown) === AT_WORK) return clock.going();
           if (!ready[k]) (out[k] = e.data), (ready[k] = true), missing--;
           if (!missing) end(out);
           else more();
