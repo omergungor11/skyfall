@@ -1,3 +1,5 @@
+import { Q } from "./quality";
+
 /** The whole engine core: programs, textures, targets, meshes. Nothing clever. */
 export type GL = WebGL2RenderingContext;
 export type UniformValue = number | readonly number[] | Float32Array | Tex;
@@ -41,7 +43,7 @@ const compile = (gl: GL, type: number, src: string, name: string) => {
   return s;
 };
 
-const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D; precision highp sampler2DArray; precision highp sampler2D; precision highp sampler2DShadow;\n";
+const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D; precision highp sampler2DArray; precision highp sampler2D; precision highp sampler2DShadow; precision highp usampler2D;\n";
 
 /**
  * A mip bias for every picture a fragment shader reads, so a scene drawn small keeps the detail of the output.
@@ -76,7 +78,7 @@ export const createProgram = (gl: GL, name: string, vs: string, fs: string, keep
   for (let i = 0; i < n; i++) {
     const u = gl.getActiveUniform(prog, i)!;
     const loc = gl.getUniformLocation(prog, u.name)!;
-    const sampler = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_3D || u.type === gl.SAMPLER_2D_SHADOW || u.type === gl.SAMPLER_2D_ARRAY;
+    const sampler = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_3D || u.type === gl.SAMPLER_2D_SHADOW || u.type === gl.SAMPLER_2D_ARRAY || u.type === gl.UNSIGNED_INT_SAMPLER_2D;
     uniforms.set(u.name.replace("[0]", ""), { loc, type: u.type, unit: sampler ? unit : -1 });
     if (sampler) gl.uniform1i(loc, unit++);
   }
@@ -113,21 +115,27 @@ export interface TexOpts {
   mips?: boolean;
 }
 
+/** How the texture bound last is read: blended between pixels and levels, with up to `taps` along a grazing view. */
+export const filtered = (gl: GL, target: number, wrap: number, taps = 8) => {
+  gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(target, p, wrap);
+  const a = gl.getExtension("EXT_texture_filter_anisotropic");
+  if (a) gl.texParameterf(target, a.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(taps, Q.aniso));
+};
+
 export const texture2D = (gl: GL, w: number, h: number, o: TexOpts, data: ArrayBufferView | ImageBitmap | null = null): Tex => {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
   if (data instanceof ImageBitmap) gl.texImage2D(gl.TEXTURE_2D, 0, o.internal, w, h, 0, o.format, o.type, data);
   else gl.texImage2D(gl.TEXTURE_2D, 0, o.internal, w, h, 0, o.format, o.type, data);
-  const f = o.filter ?? gl.LINEAR;
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, o.mips ? gl.LINEAR_MIPMAP_LINEAR : f);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, o.wrap ?? gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, o.wrap ?? gl.CLAMP_TO_EDGE);
   if (o.mips) {
     gl.generateMipmap(gl.TEXTURE_2D);
-    const a = gl.getExtension("EXT_texture_filter_anisotropic");
-    if (a) gl.texParameterf(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+    filtered(gl, gl.TEXTURE_2D, o.wrap ?? gl.CLAMP_TO_EDGE);
+  } else {
+    for (const p of [gl.TEXTURE_MAG_FILTER, gl.TEXTURE_MIN_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, o.filter ?? gl.LINEAR);
+    for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, o.wrap ?? gl.CLAMP_TO_EDGE);
   }
   return { tex, target: gl.TEXTURE_2D, w, h };
 };
@@ -145,10 +153,7 @@ export const layers = (gl: GL, pics: ImageBitmap[]): Tex => {
   gl.texStorage3D(T, Math.floor(Math.log2(w)) + 1, gl.RGBA8, w, h, pics.length);
   pics.forEach((b, i) => gl.texSubImage3D(T, 0, 0, 0, i, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, b));
   gl.generateMipmap(T);
-  gl.texParameteri(T, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(T, p, gl.REPEAT);
-  const a = gl.getExtension("EXT_texture_filter_anisotropic");
-  if (a) gl.texParameterf(T, a.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+  filtered(gl, T, gl.REPEAT);
   return { tex, target: T, w, h };
 };
 

@@ -1,9 +1,12 @@
 import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import {
-  bind, createMesh, createProgram, createTarget, fullscreen, FULLSCREEN, hdr, layers, photoTexture, texture2D, use,
+  bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
-import { FAR_N, SIZE, STRIP } from "../world/terrain";
+import { packHeights } from "../gfx/heights";
+import { Q } from "../gfx/quality";
+import { pairs, squeeze } from "../gfx/squeeze";
+import { BASE_N, FAR_N, SIZE, STRIP } from "../world/terrain";
 import type { World } from "../world/load";
 import { rng } from "../math/noise";
 import type { Vec3 } from "../math/vec";
@@ -125,9 +128,7 @@ void main(){ const float e = 1./${n}.; vec2 c = rock(uv); float x = rock(uv+vec2
   fullscreen(gl);
   gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
   gl.generateMipmap(gl.TEXTURE_2D);
-  // cliffs are seen at a graze: eight taps of anisotropy cost more here than they show
-  const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 2);
+  filtered(gl, gl.TEXTURE_2D, gl.REPEAT, 2); // cliffs are seen at a graze: eight taps cost more here than they show
   return t.color!;
 };
 
@@ -173,10 +174,102 @@ void main(){ const float e = 1./${n}.; vec2 c = wall(uv); float m = 2.*e*T;
   fullscreen(gl);
   gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
   gl.generateMipmap(gl.TEXTURE_2D);
-  const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
-  if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  filtered(gl, gl.TEXTURE_2D, gl.REPEAT, 4);
   return t.color!;
 };
+
+/** Normals, sun shadow and sky visibility, marched once over the heightfield: 0 the base, 1 the far country, 2 the strip. */
+export const bake = (gl: GL, src: Record<string, Tex>, which: number): Tex => {
+  const p = createProgram(gl, "bake", FULLSCREEN, `in vec2 uv; out vec4 o; uniform float uMode;
+${ATMOS}${HEIGHT}
+void main(){
+  vec2 p = uMode > 1.5 ? ST.xy+uv*ST.zw : (uv-.5)*(uMode > .5 ? FS : SZ);
+  float e = uMode > 1.5 ? 1. : uMode > .5 ? 32. : ${(SIZE / 2048).toFixed(2)};
+  float h = heightAt(p,false);
+  float dx = heightAt(p+vec2(e,0),false)-heightAt(p-vec2(e,0),false), dz = heightAt(p+vec2(0,e),false)-heightAt(p-vec2(0,e),false);
+  vec3 N = normalize(vec3(-dx, 2.*e, -dz));
+  float sh = 1., t = e*1.5; vec2 sd = normalize(SUN.xz); float tn = SUN.y/length(SUN.xz);
+  for(int i=0;i<150;i++){
+    float d = h + 1. + t*tn - heightAt(p+sd*t,false);
+    sh = min(sh, .5 + d/(t*.022+1.5));
+    if (sh <= 0. || h + t*tn > 4400.) break;
+    t += max(e*.8, t*.045);
+  }
+  sh = clamp(sh,0.,1.); sh = sh*sh*(3.-2.*sh);
+  float ao = 0.;
+  for(int a=0;a<12;a++){
+    float th = (float(a)+.5)*PI/6.; vec2 d = vec2(cos(th), sin(th)); float m = 0.;
+    for(int s=1;s<=(uMode > 1.5 ? 12 : 9);s++){ float r = e*pow(1.75,float(s))*.8; m = max(m, (heightAt(p+d*r,false)-h)/r); }
+    ao += 1. - m/sqrt(1.+m*m);
+  }
+  o = vec4(N.x, N.z, sh, ao/12.);
+}`);
+  gl.disable(gl.DEPTH_TEST);
+  const [w, d] = [[BASE_N, BASE_N], [FAR_N, FAR_N], [STRIP.w, STRIP.d]][which]!.map((n) => n >> Q.coarse.bake);
+  const t = createTarget(gl, w!, d!, { ...hdr(gl), mips: true });
+  bind(gl, t);
+  use(gl, p, { ...src, uMode: which });
+  fullscreen(gl);
+  gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.deleteFramebuffer(t.fbo);
+  gl.deleteProgram(p.prog);
+  return t.color!;
+};
+
+/** Lowest sunlit altitude above every point: what light shafts are marched against. */
+const sunHeight = (gl: GL, src: Record<string, Tex>): Tex => {
+  const p = createProgram(gl, "sunHeight", FULLSCREEN, `in vec2 uv; out vec4 o; ${ATMOS}${HEIGHT}
+void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/length(SUN.xz), m = heightAt(p,false), t = 12.;
+  for(int i=0;i<90;i++){ m = max(m, heightAt(p+sd*t,false)-t*tn); t += max(12., t*.045); } o = vec4(m,0.,0.,1.); }`);
+  const t = createTarget(gl, 1024, 1024, { internal: gl.R16F, format: gl.RED, type: gl.HALF_FLOAT });
+  bind(gl, t);
+  use(gl, p, src);
+  fullscreen(gl);
+  return t.color!;
+};
+
+const whole = <T>(steps: Generator<string, T>): T => {
+  for (;;) {
+    const s = steps.next();
+    if (s.done) return s.value;
+  }
+};
+
+/** Every map of the ground, one after the other: each step says what it has just made. Run it at once, or a step a frame while a picture is up. */
+export function* prepare(gl: GL, world: World, lay: Lay): Generator<string, Record<string, UniformValue>> {
+  const t = world.terrain;
+  const height = (w: number, d: number, h: Float32Array) =>
+    texture2D(gl, w, d, { internal: gl.R16UI, format: gl.RED_INTEGER, type: gl.UNSIGNED_SHORT, filter: gl.NEAREST }, packHeights(h));
+  const uH = height(t.n, t.n, t.h), uFar = height(FAR_N, FAR_N, t.far), uStrip = height(STRIP.w, STRIP.d, t.strip);
+  yield "heights";
+  const src = { uH, uFar, uStrip };
+  const maps: Record<string, UniformValue> = { ...src };
+  maps.uCarved = texture2D(gl, STRIP.w, STRIP.d, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, lay.mask);
+  maps.uDetail = detailTexture(gl);
+  yield "detail";
+  maps.uRock = rockTexture(gl);
+  maps.uWall = wallTexture(gl);
+  yield "rock";
+  for (const [i, k] of ["uBake", "uFarBake", "uStripBake"].entries()) {
+    const plain = bake(gl, src, i);
+    yield k + " plain";
+    maps[k] = pairs(gl, plain);
+    yield k;
+  }
+  maps.uSunH = sunHeight(gl, src);
+  yield "sun";
+  const { photo } = world;
+  for (const [k, b, drop] of [["uPhoto", photo.base, Q.coarse.photo], ["uPhotoS", photo.strip, 0], ["uPhotoF", photo.far, 0]] as const) {
+    const plain = photoTexture(gl, b);
+    yield k + " plain";
+    maps[k] = squeeze(gl, plain, drop);
+    yield k;
+  }
+  maps.uScan = layers(gl, world.scans);
+  yield "scans";
+  return maps;
+}
 
 export class Land {
   readonly maps: Record<string, UniformValue>;
@@ -186,21 +279,10 @@ export class Land {
   private cliffs: Cliffs | null = null;
   private strip: Float32Array;
 
-  constructor(private gl: GL, world: World, lay: Lay) {
-    const t = world.terrain;
-    this.strip = t.strip;
-    const r32 = { internal: gl.R32F, format: gl.RED, type: gl.FLOAT, filter: gl.NEAREST };
-    const uH = texture2D(gl, t.n, t.n, r32, t.h);
-    const uFar = texture2D(gl, FAR_N, FAR_N, r32, t.far);
-    const uStrip = texture2D(gl, STRIP.w, STRIP.d, r32, t.strip);
-    const uDetail = detailTexture(gl);
-    const bake = this.bake({ uH, uFar, uStrip }, t.n);
-    const { photo, scans } = world;
-    const uCarved = texture2D(gl, STRIP.w, STRIP.d, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, lay.mask);
-    this.maps = {
-      uH, uFar, uStrip, uBake: bake[0]!, uFarBake: bake[1]!, uStripBake: bake[2]!, uDetail, uRock: rockTexture(gl), uWall: wallTexture(gl), uSunH: this.sunHeight({ uH, uFar, uStrip }),
-      uCarved, uPhoto: photoTexture(gl, photo.base), uPhotoS: photoTexture(gl, photo.strip), uPhotoF: photoTexture(gl, photo.far), uScan: layers(gl, scans),
-    };
+  /** `maps`: what prepare() made, if it was already run piece by piece */
+  constructor(private gl: GL, world: World, lay: Lay, maps = whole(prepare(gl, world, lay))) {
+    this.strip = world.terrain.strip;
+    this.maps = maps;
 
     const v: number[] = [];
     const idx: number[] = [];
@@ -227,61 +309,6 @@ export class Land {
       return;
     }
     this.cliffs = new Cliffs(gl, chunks, TERRAIN_FS, ridges(this.strip));
-  }
-
-  /** Normals, sun shadow and sky visibility, marched once over the heightfield. */
-  private bake(src: Record<string, Tex>, n: number): Tex[] {
-    const gl = this.gl;
-    const dummy = texture2D(gl, 1, 1, hdr(gl));
-    const p = createProgram(gl, "bake", FULLSCREEN, `in vec2 uv; out vec4 o; uniform float uMode;
-${ATMOS}${HEIGHT}
-void main(){
-  vec2 p = uMode > 1.5 ? ST.xy+uv*ST.zw : (uv-.5)*(uMode > .5 ? FS : SZ);
-  float e = uMode > 1.5 ? 1. : uMode > .5 ? 32. : ${(SIZE / 2048).toFixed(2)};
-  float h = heightAt(p,false);
-  float dx = heightAt(p+vec2(e,0),false)-heightAt(p-vec2(e,0),false), dz = heightAt(p+vec2(0,e),false)-heightAt(p-vec2(0,e),false);
-  vec3 N = normalize(vec3(-dx, 2.*e, -dz));
-  float sh = 1., t = e*1.5; vec2 sd = normalize(SUN.xz); float tn = SUN.y/length(SUN.xz);
-  for(int i=0;i<150;i++){
-    float d = h + 1. + t*tn - heightAt(p+sd*t,false);
-    sh = min(sh, .5 + d/(t*.022+1.5));
-    if (sh <= 0. || h + t*tn > 4400.) break;
-    t += max(e*.8, t*.045);
-  }
-  sh = clamp(sh,0.,1.); sh = sh*sh*(3.-2.*sh);
-  float ao = 0.;
-  for(int a=0;a<12;a++){
-    float th = (float(a)+.5)*PI/6.; vec2 d = vec2(cos(th), sin(th)); float m = 0.;
-    for(int s=1;s<=(uMode > 1.5 ? 12 : 9);s++){ float r = e*pow(1.75,float(s))*.8; m = max(m, (heightAt(p+d*r,false)-h)/r); }
-    ao += 1. - m/sqrt(1.+m*m);
-  }
-  o = vec4(N.x, N.z, sh, ao/12.);
-}`);
-    gl.disable(gl.DEPTH_TEST);
-    const out = [[n, n], [FAR_N, FAR_N], [STRIP.w, STRIP.d]].map(([w, d], i) => {
-      const t = createTarget(gl, w!, d!, { ...hdr(gl), mips: true });
-      bind(gl, t);
-      use(gl, p, { ...src, uBake: dummy, uFarBake: dummy, uStripBake: dummy, uMode: i });
-      fullscreen(gl);
-      gl.bindTexture(gl.TEXTURE_2D, t.color!.tex);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      return t.color!;
-    });
-    return out;
-  }
-
-  /** Lowest sunlit altitude above every point: what light shafts are marched against. */
-  private sunHeight(src: Record<string, Tex>): Tex {
-    const gl = this.gl;
-    const dummy = texture2D(gl, 1, 1, hdr(gl));
-    const p = createProgram(gl, "sunHeight", FULLSCREEN, `in vec2 uv; out vec4 o; ${ATMOS}${HEIGHT}
-void main(){ vec2 p = (uv-.5)*SZ; vec2 sd = normalize(SUN.xz); float tn = SUN.y/length(SUN.xz), m = heightAt(p,false), t = 12.;
-  for(int i=0;i<90;i++){ m = max(m, heightAt(p+sd*t,false)-t*tn); t += max(12., t*.045); } o = vec4(m,0.,0.,1.); }`);
-    const t = createTarget(gl, 1024, 1024, hdr(gl));
-    bind(gl, t);
-    use(gl, p, { ...src, uBake: dummy, uFarBake: dummy, uStripBake: dummy });
-    fullscreen(gl);
-    return t.color!;
   }
 
   draw(frame: Record<string, UniformValue>, cam: Vec3, see: Frustum) {
@@ -408,18 +435,18 @@ void main(){
 #ifndef CARVED
   // a wall is only a few samples wide from above: read it coarser, or their columns show as stripes
   float cliff = smoothstep(.72,.45,N.y)*(1.-strip*.6);
-  if (cliff > 0. && farMix(P.xz) <= 0.) { vec4 c = textureLod(uBake, P.xz/SZ+.5, 2.6); N = normalize(mix(N, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); }
+  if (cliff > 0. && farMix(P.xz) <= 0.) { vec4 c = bakeAt(uBake, P.xz/SZ+.5, 2.6); N = normalize(mix(N, vec3(c.x, sqrt(max(.01,1.-dot(c.xy,c.xy))), c.y), cliff)); sun = mix(sun, c.z, cliff); ao = mix(ao, c.w, cliff); }
 #endif
   // which way the ground lies, over a few metres: single samples of the map would turn the pattern at every step and melt the rock
   vec3 F = N; float smooth_ = N.y; // smooth_: over ten metres or so, which is what snow levels out to
   if (dist < 1500.) {
 #ifdef CARVED
-    vec2 f = textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8).xy; vec4 g = textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4);
+    vec2 f = slopeAt(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8); vec4 g = bakeAt(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4);
 #else
-    vec2 f = textureLod(uBake, P.xz/SZ+.5, .6).xy;
-    if (strip > 0.) f = mix(f, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8).xy, strip);
-    vec4 g = textureLod(uBake, P.xz/SZ+.5, 1.5);
-    if (strip > 0.) g = mix(g, textureLod(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4), strip);
+    vec2 f = slopeAt(uBake, P.xz/SZ+.5, .6);
+    if (strip > 0.) f = mix(f, slopeAt(uStripBake, (P.xz-ST.xy)/ST.zw, 1.8), strip);
+    vec4 g = bakeAt(uBake, P.xz/SZ+.5, 1.5);
+    if (strip > 0.) g = mix(g, bakeAt(uStripBake, (P.xz-ST.xy)/ST.zw, 3.4), strip);
 #endif
     float k = smoothstep(700.,1500.,dist);
     F = normalize(mix(vec3(f.x, sqrt(max(.01,1.-dot(f,f))), f.y), N, k)); smooth_ = mix(sqrt(max(.01,1.-dot(g.xy,g.xy))), N.y, k);
