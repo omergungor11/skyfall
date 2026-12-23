@@ -31,8 +31,8 @@ b{font-size:${h * 0.24}px;line-height:.95;letter-spacing:-.035em}span{font-size:
 await card.screenshot({ path: "out/clip/name.png", omitBackground: true });
 
 const ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-r", String(fps), "-i", "-", "-loop", "1", "-r", String(fps), "-i", "out/clip/name.png",
-  "-filter_complex", `[1]format=rgba,fade=in:st=${total - END}:d=0.5:alpha=1[n];[0][n]overlay=shortest=1:enable='gte(t,${total - END})',fade=out:st=${total - 0.35}:d=0.35`,
-  "-c:v", "libx264", "-crf", "18", "-preset", "slow", "-pix_fmt", "yuv420p", "out/clip/mute.mp4"], { stdio: ["pipe", "inherit", "inherit"] });
+  "-filter_complex", `[1]format=rgba,fade=in:st=${total - END}:d=0.5:alpha=1[n];[0][n]overlay=shortest=1:enable='gte(t,${total - END})',fade=out:st=${total - 0.35}:d=0.35,scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p`, // the pictures use all 256 steps, players of posts expect fewer
+  "-c:v", "libx264", "-crf", "19", "-maxrate", "20M", "-bufsize", "40M", "-preset", "slow", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "out/clip/mute.mp4"], { stdio: ["pipe", "inherit", "inherit"] });
 const steps: { s: unknown; near: number; rate: number; cut: number; t: number }[] = [];
 let events: unknown, n = 0, t0 = 0;
 for (const [cut, [mode, from, dur]] of CUTS.entries()) {
