@@ -38,13 +38,14 @@ const smoothPath = (f: Flight, t: number, w: number): Vec3 => {
 };
 
 /** From the helmet: along the flight once flying, out over the edge while standing. */
-export const povAt = (f: Flight, t: number, head: Vec3): Camera => {
+/** `level`: the head stays level with the turn instead of looking where the belly points, which is out of it. */
+export const povAt = (f: Flight, t: number, head: Vec3, level = false): Camera => {
   const s = sampleFlight(f, t);
   const hung = s.phase >= Phase.Deploy;
   const ev = f.events;
   const off = smoothstep(ev.exit - 0.3, ev.exit + 1, t);
   const ahead = norm(add(quatRotate(s.q, [0, -1, 0]), [0, hung ? -0.35 : -0.5, 0]));
-  const flying = norm(add(quatRotate(s.q, [0, -0.28, 1]), scale(norm(s.v), 0.55)));
+  const flying = norm(add(quatRotate(s.q, level ? [-0.28 * Math.sin(s.bank), -0.28 * Math.cos(s.bank), 1] : [0, -0.28, 1]), scale(norm(s.v), 0.55)));
   const dir = hung ? ahead : norm(mix3(ahead, flying, off));
   const up: Vec3 = hung ? [0, 1, 0] : norm(mix3([0, 1, 0], quatRotate(s.q, [0, 1, 0.3]), off));
   const eye = add(s.p, head);

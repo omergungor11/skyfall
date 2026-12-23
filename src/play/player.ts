@@ -69,7 +69,9 @@ export class Player {
     if (view === "Helmet") return helmetDive(f, t, head);
     const s = sampleFlight(f, t);
     // only the past is known here, so the camera hangs on where the pilot has been heading
-    const face = quatRotate(s.q, [0, -1, 1]); // belly first when upright, head first when flat: forward either way
+    // belly first when upright, head first when flat: forward either way. The bank is taken out, or the belly points out of the turn
+    const b = s.phase < Phase.Deploy ? s.bank : 0;
+    const face = quatRotate(s.q, [-Math.sin(b), -Math.cos(b), 1]);
     let way = scale(norm([face[0], -0.1, face[2]]), 7);
     for (let k = 0; k < 8; k++) way = addScaled(way, sampleFlight(f, t - k * 0.07).v, 1 / 8);
     const e = f.events;
