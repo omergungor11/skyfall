@@ -45,16 +45,20 @@ function* steps(gl: GL, world: World): Steps<Game> {
 }
 
 const ASKED = new URLSearchParams(location.search);
-/** `?steps` prints what each step took on this thread. */
+/** `?steps` prints when each piece came and what each step took on this thread. */
 const LOUD = ASKED.has("steps");
 
 export const boot = async (canvas: HTMLCanvasElement, say: (words: string) => void): Promise<Game & { reveal: () => void }> => {
   const reveal = ASKED.has("bare") ? () => {} : curtain(canvas);
   const gl = createContext(canvas);
   const world = loadWorld((p) => say(p < 1 ? `Loading the mountain, ${Math.round(p * 100)}%` : "Building the mountain"), SHADE, SUN);
+  const { photo, ...rest } = world;
+  const pieces = Object.entries({ ...rest, ...photo }) as [string, Promise<unknown>][];
+  const tell = (words: string) => LOUD && console.log(`[step] ${performance.now().toFixed(0)} ms: ${words}`);
+  for (const [name, p] of pieces) void p.then(() => tell(`${name} is here`), () => {});
   // one piece that fails ends the start at once, whatever step it is at
-  const all = Promise.all([world.ground, world.noise, world.body, world.wood, world.shapes, world.pics, world.scans, world.walls, ...Object.values(world.photo)]);
-  const game = run(steps(gl, world), LOUD ? (name, ms) => console.log(`[step] ${performance.now().toFixed(0)} ms: ${name} took ${ms.toFixed(0)}`) : undefined);
+  const all = Promise.all(pieces.map(([, p]) => p));
+  const game = run(steps(gl, world), (name, ms) => tell(`${name} took ${ms.toFixed(0)}`));
   await Promise.race([all, game]);
   return { ...(await game), reveal };
 };
