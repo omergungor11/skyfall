@@ -1,6 +1,7 @@
 import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { bind, createMesh, createProgram, createTarget, drawMesh, frustum, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
 import { Q } from "../gfx/quality";
+import { squeezeOne } from "../gfx/squeeze";
 import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
 import { BROADLEAF, FADE, FIR, KIND, LARCH, plant, shadeOf, SNAG, Stand, SWAP, TREE } from "./wood";
 import type { Reach } from "./wood";
@@ -81,7 +82,7 @@ const weld = (v: Float32Array, floats: number): { data: Float32Array; index: Uin
 const TREES: Reach = Q.trees;
 const num = (v: number) => v.toFixed(1);
 /** Side of the picture of the shade under the trees. */
-const SHADE = 4096;
+const SHADE = 4096 >> Q.coarse.shade;
 /** The baked light of a tree sits in a picture this wide, one dot a tree. */
 const LIT = 512;
 
@@ -103,7 +104,7 @@ export class Trees {
   constructor(private gl: GL, world: World, f: Flight) {
     const trees = plant(world.terrain, world.colour, f.samples.at(-1)!.p);
     for (let i = 0; i < trees.length; i += TREE) this.trunks.push({ x: trees[i]!, y: trees[i + 1]!, z: trees[i + 2]!, size: trees[i + 3]! });
-    this.shade = texture2D(gl, SHADE, SHADE, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, shadeOf(trees, SUN, SHADE));
+    this.shade = squeezeOne(gl, texture2D(gl, SHADE, SHADE, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, shadeOf(trees, SUN, SHADE)));
     this.stand = new Stand(trees, TREES);
     this.total = this.stand.total;
     this.all = createMesh(gl, [4, 2], this.stand.data);

@@ -4,8 +4,8 @@
 import type { GL, Tex } from "./gl";
 import { createProgram, filtered, FULLSCREEN, fullscreen, use } from "./gl";
 
-/** colour: a photograph. fine: one that is seen from close by and may cost twice as much. pair: two numbers from -1 to 1 that have nothing to do with each other. */
-type Kind = "colour" | "fine" | "pair";
+/** colour: a photograph. fine: one that is seen from close by and may cost twice as much. pair: two numbers from -1 to 1 that have nothing to do with each other. one: a single number from 0 to 1. */
+type Kind = "colour" | "fine" | "pair" | "one";
 interface Way {
   internal: number;
   /** bytes in a block */
@@ -20,7 +20,10 @@ const asked = typeof location === "undefined" ? null : new URLSearchParams(locat
 const wayFor = (gl: GL, kind: Kind): Way | null => {
   if (asked === "none") return null;
   if (asked !== "etc") {
-    if (kind === "pair") {
+    if (kind === "one") {
+      const x = gl.getExtension("EXT_texture_compression_rgtc");
+      return x && { internal: x.COMPRESSED_RED_RGTC1_EXT, bytes: 8, code: BC4 };
+    } else if (kind === "pair") {
       const x = gl.getExtension("EXT_texture_compression_rgtc");
       if (x) return { internal: x.COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT, bytes: 16, code: BC5 };
     } else {
@@ -31,7 +34,7 @@ const wayFor = (gl: GL, kind: Kind): Way | null => {
     }
   }
   const x = gl.getExtension("WEBGL_compressed_texture_etc");
-  if (!x) return null;
+  if (!x || kind === "one") return null; // a single number is small enough as it is
   return kind === "pair" ? { internal: x.COMPRESSED_SIGNED_RG11_EAC, bytes: 16, code: EAC } : { internal: x.COMPRESSED_SRGB8_ETC2, bytes: 8, code: ETC2 };
 };
 
@@ -125,19 +128,25 @@ void main(){
   for(int i=0;i<8;i++){ o.z |= uint(at[i])<<uint(i == 0 ? 1 : 4*i); o.w |= uint(at[i+8])<<uint(4*i); }
 }`;
 
-/** Two numbers a pixel, each with its own ends and six steps between them. On smooth ground the ends are one step of 127 apart: finer than eight bits. */
-const BC5 = `${READ_PAIR}
-uvec2 half_(int c){
-  load(c); float lo = 1., hi = -1.; for(int i=0;i<16;i++){ lo = min(lo,px[i]); hi = max(hi,px[i]); }
-  float a = min(127.,ceil(hi*127.-.02)), b = max(-127.,floor(lo*127.+.02)); if (a <= b) { if (a < 127.) a = b+1.; else b = a-1.; }
+/** Six steps between two ends for the sixteen numbers in px, which count from `low` to `top` in whole steps. */
+const STEPS = (low: string, top: string) => `
+uvec2 steps(){
+  float lo = 1., hi = -1.; for(int i=0;i<16;i++){ lo = min(lo,px[i]); hi = max(hi,px[i]); }
+  float a = min(${top},ceil(hi*${top}-.02)), b = max(${low},floor(lo*${top}+.02)); if (a <= b) { if (a < ${top}) a = b+1.; else b = a-1.; }
   uvec2 w = uvec2(uint(int(a)&255) | uint(int(b)&255)<<8, 0u);
   for(int i=0;i<16;i++){
-    int s = int(floor((a-px[i]*127.)/(a-b)*7.+.5)); uint k = s <= 0 ? 0u : s >= 7 ? 1u : uint(s+1); int at = 16+3*i;
+    int s = int(floor((a-px[i]*${top})/(a-b)*7.+.5)); uint k = s <= 0 ? 0u : s >= 7 ? 1u : uint(s+1); int at = 16+3*i;
     if (at < 32) w.x |= k<<uint(at); if (at > 29) w.y |= at < 32 ? k>>uint(32-at) : k<<uint(at-32);
   }
   return w;
-}
-void main(){ o = uvec4(half_(0), half_(1)); }`;
+}`;
+/** Two numbers a pixel, each with its own ends. On smooth ground the ends are one step of 127 apart: finer than eight bits. */
+const BC5 = `${READ_PAIR}${STEPS("-127.", "127.")}
+void main(){ load(0); uvec2 a = steps(); load(1); o = uvec4(a, steps()); }`;
+/** One number a pixel, in half a byte. */
+const BC4 = `${READ}
+float px[16];${STEPS("0.", "255.")}
+void main(){ for(int i=0;i<16;i++) px[i] = texel(i).r; uvec2 w = steps(); o = uvec4(w.x&0xffffu, w.x>>16, w.y&0xffffu, w.y>>16); }`;
 
 /** For cards without the two above (many phones, small ARM laptops). Two halves, each one colour made lighter or darker in four steps. */
 const ETC2 = `${READ_COLOUR}
@@ -257,8 +266,11 @@ const packer = (gl: GL, way: Way, w: number, h: number) => {
 const levelsOf = (w: number, h: number) => Math.floor(Math.log2(Math.max(w, h))) + 1;
 
 /** The same photograph in blocks, without its `drop` finest levels; the plain one is deleted. Comes back as it is where it cannot be packed. */
-export const squeeze = (gl: GL, t: Tex, drop = 0, fine = false): Tex => {
-  const way = wayFor(gl, fine ? "fine" : "colour");
+export const squeeze = (gl: GL, t: Tex, drop = 0, fine = false): Tex => packed(gl, t, drop, fine ? "fine" : "colour");
+/** The same for a picture of one number a pixel. */
+export const squeezeOne = (gl: GL, t: Tex): Tex => packed(gl, t, 0, "one");
+const packed = (gl: GL, t: Tex, drop: number, kind: Kind): Tex => {
+  const way = wayFor(gl, kind);
   if (!way) return t;
   const w = t.w >> drop, h = t.h >> drop, n = levelsOf(w, h);
   const out: Tex = { tex: gl.createTexture(), target: gl.TEXTURE_2D, w, h };
