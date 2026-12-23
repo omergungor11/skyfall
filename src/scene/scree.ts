@@ -2,8 +2,10 @@
 // Laid out tile by tile as the camera comes near, from the place alone, so an instant always looks the same.
 // Nothing here stands higher than the ground check's own reach, so none of it is solid (boulders are: stones.ts).
 
-import type { Frustum, GL, Mesh, Program, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
+import type { Frustum, GL, Program, UniformValue } from "../gfx/gl";
+import { createProgram, use } from "../gfx/gl";
+import { Q } from "../gfx/quality";
+import { Bins, Book, point, weld } from "./bins";
 import { ATMOS, DEPTH, HEIGHT } from "../gfx/glsl";
 import { CLOUDSHADE } from "./land";
 import { Chalets } from "./chalets";
@@ -22,14 +24,17 @@ type U = Record<string, UniformValue>;
 
 export const KINDS = ["pebble", "stone", "tuft", "shrub", "drift"] as const;
 export type Kind = (typeof KINDS)[number];
+const far = (range: number) => range * Q.scree.reach;
 /** Metres apart the places tried are, and metres from the camera the last of a kind is gone. */
 const SPEC: Record<Kind, { step: number; range: number }> = {
-  pebble: { step: 0.8, range: 42 },
-  stone: { step: 1.6, range: 130 },
-  tuft: { step: 0.7, range: 48 },
-  shrub: { step: 1.9, range: 135 },
-  drift: { step: 6.5, range: 200 },
+  pebble: { step: 0.8, range: far(42) },
+  stone: { step: 1.6, range: far(130) },
+  tuft: { step: 0.7, range: far(48) },
+  shrub: { step: 1.9, range: far(135) },
+  drift: { step: 6.5, range: far(200) },
 };
+/** and from the boulders to the last of the shadows under them */
+const CAST = 190;
 export const TILE = 24;
 /** x, y, z, size, two draws */
 export const FLOATS = 6;
@@ -75,6 +80,14 @@ const lie = (t: Terrain, i: number, k: number) => {
     for (let b = 0; b < N; b++) for (let a = 0; a < N; a++) h[b * N + a] = heightAt(t, i * TILE + (a - 3) * G, k * TILE + (b - 3) * G);
   }
   return h;
+};
+
+/** Those of a tile's instances that are drawn when only a share is: a lower level leaves some out and adds nothing. */
+export const thin = (data: Float32Array, share: number): Float32Array => {
+  if (share >= 1) return data;
+  const kept: number[] = [];
+  for (let o = 0; o < data.length; o += FLOATS) if ((data[o + 4]! * 173) % 1 < share) kept.push(...data.subarray(o, o + FLOATS));
+  return new Float32Array(kept);
 };
 
 /** The instances of one kind in one tile. */
@@ -185,8 +198,8 @@ const tuftShape = (blades: number): Float32Array => {
   }
   return new Float32Array(v);
 };
-/** A low, ragged cushion: hundreds of small leaves over a dark heart. */
-const shrubShape = (leaves: number): Float32Array => {
+/** A low, ragged cushion: hundreds of small leaves over a dark heart. Close by they are `pointed`, further off single triangles. */
+const shrubShape = (leaves: number, pointed = false): Float32Array => {
   const v: number[] = [];
   const r = rng(31);
   const dome = (a: number, e: number, k: number): Vec3 => [Math.cos(a) * Math.cos(e) * k, Math.sin(e) * 0.75 * k, Math.sin(a) * Math.cos(e) * k];
@@ -203,7 +216,9 @@ const shrubShape = (leaves: number): Float32Array => {
     const tint = 0.25 + 0.75 * clamp((c[1] + 0.05) / 0.3, 0, 1) * (0.6 + 0.4 * r());
     const u = norm([r() - 0.5, r() - 0.2, r() - 0.5]);
     const w = norm([r() - 0.5, r() - 0.5, r() - 0.5]);
-    for (const [s, q] of [[1, 0], [-0.6, 0.55], [-0.6, -0.55]] as const) v.push(...add(c, addScaled([u[0] * s * size, u[1] * s * size, u[2] * s * size], w, q * size)), tint);
+    // twice as long as wide, broadest before the middle; for the same cover as half as many triangles
+    const outline = pointed ? ([[-0.95, 0], [-0.15, 0.45], [0.95, 0], [-0.95, 0], [0.95, 0], [-0.15, -0.45]] as const) : ([[1, 0], [-0.6, 0.55], [-0.6, -0.55]] as const);
+    for (const [s, q] of outline) v.push(...add(c, addScaled([u[0] * s * size, u[1] * s * size, u[2] * s * size], w, q * size)), tint);
   }
   return new Float32Array(v);
 };
@@ -247,8 +262,8 @@ const discShape = (): Float32Array => {
  * The same for every corner of it, so it is worked out once an instance, by transform feedback, and only when it shows.
  * The push inwards repeats TERRAIN_VS in land.ts, and the snow rule follows TERRAIN_FS: change them together.
  */
-const SEAT_VS = `layout(location=1) in vec4 iP; layout(location=2) in vec2 iR; uniform float uRange;
-uniform vec3 uCam, uExit; uniform mat4 uVP; uniform float uTime; uniform sampler2D uDetail, uRock, uPhoto, uPhotoS, uPhotoF;
+const SEAT_VS = `layout(location=1) in vec4 iP; layout(location=2) in vec2 iR; 
+uniform vec3 uCam, uExit; uniform float uTime; uniform sampler2D uDetail, uRock, uPhoto, uPhotoS, uPhotoF;
 ${DEPTH}${HEIGHT}
 out vec4 oP, oN, oC; out vec2 oM;
 vec3 pic(vec2 p, float blur){
@@ -260,10 +275,7 @@ vec3 pic(vec2 p, float blur){
 const vec3 LUM = vec3(.3,.55,.15);
 void main(){
   vec3 at = iP.xyz; float dist = distance(at,uCam);
-  vec4 clip = uVP*vec4(at-uCam,1.);
   gl_Position = vec4(2.);
-  /* most of what is laid out lies outside the picture or past its range */
-  if (dist*(1.+.4*fract(iR.y*7.)) >= uRange || clip.w < -3. || abs(clip.x) > clip.w*1.1+6. || abs(clip.y) > clip.w*1.1+6.) { oP = oN = oC = vec4(0.); oM = vec2(0.); return; }
   vec3 N; float sun, ao; surface(at.xz, N, sun, ao);
   vec3 P = at;
   float far = max(abs(at.x-uCam.x), abs(at.z-uCam.z));
@@ -298,8 +310,8 @@ void main(){
   oP = vec4(P, 1.); oN = vec4(N, snow); oC = vec4(flat_, sun);
   oM = vec2(ao, smoothstep(-.02,.12, (flat_.g-max(flat_.r,flat_.b)*.96)/max(.03,lum)));
 }`;
-/** floats a seat takes: oP, oN, oC, oM */
-const SEATED = 14;
+/** what a seat takes: oP, oN, oC, oM */
+const SEATED = [4, 4, 4, 2];
 /** what the drawing shaders read it back with */
 const SEAT = `layout(location=3) in vec4 sP; layout(location=4) in vec4 sN; layout(location=5) in vec4 sC; layout(location=6) in vec2 sM;
 uniform vec3 uCam; uniform mat4 uVP; uniform float uTime; uniform sampler2D uDetail;
@@ -329,7 +341,6 @@ void shade(vec3 alb, vec3 n, float ao, float soft, float back){
 
 const STONE_VS = (range: number) => `${HEAD}${SEAT}
 void main(){
-  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
   Seat s = seated(); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.)) ;
   vec3 p = aP.xyz; p.xy = spin((iR.y-.5)*.7)*p.xy; p.xz = spin(iR.x*6.28)*p.xz;
   p.y *= .85 + .7*fract(iR.x*13.);
@@ -365,7 +376,6 @@ void main(){
 
 const TUFT_VS = `${HEAD}${SEAT}
 void main(){
-  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
   Seat s = seated();
   /* under deep snow only a few stalks get through */
   float thick = smoothstep(.65,1.,s.snow);
@@ -394,7 +404,6 @@ void main(){
 
 const SHRUB_VS = `${HEAD}${SEAT}
 void main(){
-  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
   Seat s = seated();
   float k = grown(iP.xyz, ${SPEC.shrub.range.toFixed(1)}, fract(iR.y*7.))*(1.-.2*smoothstep(.6,.95,s.snow))*smoothstep(.68,.8,s.n.y);
   if (k <= 0.) { gl_Position = vec4(2.); return; }
@@ -419,7 +428,6 @@ void main(){
 
 const DRIFT_VS = `${HEAD}${SEAT}
 void main(){
-  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
   Seat s = seated();
   float k = grown(iP.xyz, ${SPEC.drift.range.toFixed(1)}, fract(iR.y*7.))*smoothstep(.55,.85,s.snow);
   if (k <= 0.) { gl_Position = vec4(2.); return; }
@@ -454,7 +462,6 @@ out float vK;
 ${SEAT}
 const vec3 SUN_ = vec3(.317,.375,-.871);
 void main(){
-  if (sP.w == 0.) { gl_Position = vec4(2.); return; }
   Seat s = seated(); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.));
   float r = iP.w*${wide.toFixed(2)}*k;
   /* stretched away from the sun, as long as the thing is tall */
@@ -470,7 +477,7 @@ const MAT_VS = (range: number, share: number, wide: number, long: number) => `la
 out float vK; out vec2 vW;
 ${SEAT}
 void main(){
-  if (sP.w == 0. || fract(iR.x*7.) > ${share.toFixed(2)}) { gl_Position = vec4(2.); return; }
+  if (fract(iR.x*7.) > ${share.toFixed(2)}) { gl_Position = vec4(2.); return; }
   Seat s = seated(); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.))*smoothstep(.68,.8,s.n.y);
   vec2 q = spin((iR.y-.5)*.8)*(aP.xz*vec2(${long.toFixed(1)},1.))*iP.w*${wide.toFixed(1)};
   vec3 P = s.p + vec3(q.x, .12 - dot(q, s.n.xz)/s.n.y, q.y);
@@ -489,82 +496,73 @@ const SHADE_FS = `in float vK; out vec4 o; void main(){ float k = min(1., vK*1.7
 
 // ----------------------------------------------------------- drawing ---
 interface Tile { data: Float32Array; lo: number; hi: number }
-/** A list of instances and what the seat pass makes of it. */
-interface Seats { buffer: WebGLBuffer; out: WebGLBuffer; from: WebGLVertexArrayObject; range: number; list: Float32Array; n: number }
-interface Batch extends Seats { kind: Kind; prog: Program; mesh: Mesh; near: number; to: number; under: { prog: Program; mesh: Mesh }[] }
+/** What is drawn of a kind up to `to` metres from the camera, beyond the one before it. */
+interface Batch { kind: Kind; prog: Program; to: number }
+/** Discs laid under some batches, `from` up to `to`: shadows, and the bare ground between shrubs and stones. */
+interface Under { prog: Program; from: number; to: number }
 
 export class Scree {
   private tiles = new Map<number, Tile>();
   private batches: Batch[];
+  private under: Under[];
   private clear: (x: number, y: number, z: number) => boolean;
-  /** the boulders' own shadows are cast here: where each meets the ground, its size and draws */
-  private cast: Seats & { x: Float32Array; prog: Program; mesh: Mesh };
+  /** the boulders cast their own shadows here: where each meets the ground, its size and draws */
+  private cast: Float32Array;
   private sit: Program;
+  /** a shape for every batch, and last the disc */
+  private book: Book;
+  /** a bin for every batch, and last the boulders */
+  private bins: Bins;
+  /** what the seat pass makes of each instance, in the same order */
+  private out: WebGLBuffer;
+  private room = 0;
+  private from: WebGLVertexArrayObject;
   constructor(private gl: GL, private terrain: Terrain, private flight: Flight, stones: readonly Stone[]) {
     this.clear = keepOut(terrain, flight);
     const program = (name: string, vs: string, fs: string) => createProgram(gl, name, vs, fs);
-    const disc = discShape();
     this.sit = createProgram(gl, "seat", SEAT_VS, "void main(){}", ["oP", "oN", "oC", "oM"]);
-    const seats = (room: number, range: number): Seats => {
-      const list = new Float32Array(room * FLOATS);
-      const buffer = gl.createBuffer();
-      const out = gl.createBuffer();
-      const from = gl.createVertexArray();
-      gl.bindVertexArray(from);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, list.byteLength, gl.DYNAMIC_DRAW);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, FLOATS * 4, 0);
-      gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, FLOATS * 4, 16);
-      gl.bindVertexArray(null);
-      gl.bindBuffer(gl.ARRAY_BUFFER, out);
-      gl.bufferData(gl.ARRAY_BUFFER, room * SEATED * 4, gl.DYNAMIC_COPY);
-      return { buffer, out, from, range, list, n: 0 };
-    };
-    const mesh = (to: Seats, shape: Float32Array): Mesh => {
-      const m = createMesh(gl, [4], shape, undefined, { buffer: to.buffer, layout: [4, 2] });
-      gl.bindVertexArray(m.vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, to.out);
-      [4, 4, 4, 2].forEach((size, i) => {
-        gl.enableVertexAttribArray(3 + i);
-        gl.vertexAttribPointer(3 + i, size, gl.FLOAT, false, SEATED * 4, i * 16);
-        gl.vertexAttribDivisor(3 + i, 1);
-      });
-      gl.bindVertexArray(null);
-      return m;
-    };
-    const batch = (kind: Kind, shape: Float32Array, prog: Program, room: number, near = 0, to = Infinity, ...under: Program[]): Batch => {
-      const on = seats(room, SPEC[kind].range);
-      return { ...on, kind, prog, mesh: mesh(on, shape), near, to, under: under.map((prog) => ({ prog, mesh: mesh(on, disc) })) };
-    };
-    const stoneNear = program("scree", STONE_VS(SPEC.stone.range), STONE_FS);
-    const stoneShade = program("screeShade", SHADE_VS(SPEC.stone.range, 1.3, 0.75), SHADE_FS);
-    const shrub = program("shrubs", SHRUB_VS, SHRUB_FS);
-    const mats = program("mats", MAT_VS(SPEC.shrub.range, 0.42, 2.3, 1.4), MAT_FS(".50,.33,.23", ".40,.33,.22"));
-    /* the rubble a fan of stones lies in: a grey streak down the slope */
-    const spill = program("spill", MAT_VS(SPEC.stone.range, 0.3, 3, 2.6), MAT_FS(".44,.43,.43", ".55,.50,.44"));
-    const big = stones.filter((q) => q.size >= SOLID);
-    const x = new Float32Array(big.length * FLOATS);
-    big.forEach((q, i) => x.set([q.x, q.y + q.size * q.sunk, q.z, q.size, q.turn, q.tip], i * FLOATS));
-    const on = seats(big.length, 190);
-    this.cast = { ...on, x, prog: program("boulderShade", SHADE_VS(190, 1.25, 1.1), SHADE_FS), mesh: mesh(on, disc) };
     const pebble = program("pebbles", STONE_VS(SPEC.pebble.range), STONE_FS);
+    const stone = program("scree", STONE_VS(SPEC.stone.range), STONE_FS);
     const tuft = program("tufts", TUFT_VS, TUFT_FS);
-    this.batches = [
-      batch("pebble", stoneShape(5, 1), pebble, 4000, 0, 16),
-      batch("pebble", stoneShape(5, 0), pebble, 12000, 16),
-      batch("stone", stoneShape(23, 2), stoneNear, 2000, 0, 24, stoneShade, spill),
-      batch("stone", stoneShape(23, 1), stoneNear, 6000, 24, 60, stoneShade, spill),
-      batch("stone", stoneShape(23, 0), stoneNear, 24000, 60, Infinity, spill),
-      batch("tuft", tuftShape(18), tuft, 8000, 0, 20),
-      batch("tuft", tuftShape(7), tuft, 20000, 20),
-      batch("shrub", shrubShape(2000), shrub, 600, 0, 9, mats),
-      batch("shrub", shrubShape(380), shrub, 1500, 9, 24, mats),
-      batch("shrub", shrubShape(56), shrub, 5000, 24, 75, mats),
-      batch("shrub", shrubShape(20), shrub, 14000, 75, Infinity, mats),
-      batch("drift", driftShape(), program("drifts", DRIFT_VS, DRIFT_FS), 4000),
+    const shrub = program("shrubs", SHRUB_VS, SHRUB_FS);
+    // the finer shapes give way sooner on a weak computer
+    const near = (d: number) => d / Q.rocks.coarse;
+    const all: [Batch, Float32Array][] = [
+      [{ kind: "pebble", prog: pebble, to: near(16) }, stoneShape(5, 1)],
+      [{ kind: "pebble", prog: pebble, to: Infinity }, stoneShape(5, 0)],
+      [{ kind: "stone", prog: stone, to: near(26) }, stoneShape(23, 2)],
+      [{ kind: "stone", prog: stone, to: near(64) }, stoneShape(23, 1)],
+      [{ kind: "stone", prog: stone, to: Infinity }, stoneShape(23, 0)],
+      [{ kind: "tuft", prog: tuft, to: near(22) }, tuftShape(18)],
+      [{ kind: "tuft", prog: tuft, to: Infinity }, tuftShape(7)],
+      [{ kind: "shrub", prog: shrub, to: near(5) }, shrubShape(4000, true)],
+      [{ kind: "shrub", prog: shrub, to: near(14) }, shrubShape(2000)],
+      [{ kind: "shrub", prog: shrub, to: near(34) }, shrubShape(380)],
+      [{ kind: "shrub", prog: shrub, to: near(85) }, shrubShape(56)],
+      [{ kind: "shrub", prog: shrub, to: Infinity }, shrubShape(20)],
+      [{ kind: "drift", prog: program("drifts", DRIFT_VS, DRIFT_FS), to: Infinity }, driftShape()],
     ];
+    this.batches = all.map(([b]) => b);
+    this.book = new Book(gl, 4, [...all.map(([, s]) => s), discShape()].map((s) => weld(s, 4)), 6);
+    this.bins = new Bins(gl, FLOATS, all.length + 1);
+    const first = (kind: Kind) => all.findIndex(([b]) => b.kind === kind);
+    const [stones0, shrubs0, end] = [first("stone"), first("shrub"), all.length];
+    this.under = [
+      { prog: program("screeShade", SHADE_VS(SPEC.stone.range, 1.3, 0.75), SHADE_FS), from: stones0, to: stones0 + 2 },
+      /* the rubble a fan of stones lies in: a grey streak down the slope */
+      { prog: program("spill", MAT_VS(SPEC.stone.range, 0.3, 3, 2.6), MAT_FS(".44,.43,.43", ".55,.50,.44")), from: stones0, to: first("tuft") },
+      { prog: program("mats", MAT_VS(SPEC.shrub.range, 0.42, 2.3, 1.4), MAT_FS(".50,.33,.23", ".40,.33,.22")), from: shrubs0, to: first("drift") },
+      { prog: program("boulderShade", SHADE_VS(CAST, 1.25, 1.1), SHADE_FS), from: end, to: end + 1 },
+    ];
+    const big = stones.filter((q) => q.size >= SOLID);
+    this.cast = new Float32Array(big.length * FLOATS);
+    big.forEach((q, i) => this.cast.set([q.x, q.y + q.size * q.sunk, q.z, q.size, q.turn, q.tip], i * FLOATS));
+    this.out = gl.createBuffer();
+    this.from = gl.createVertexArray();
+    gl.bindVertexArray(this.from);
+    gl.enableVertexAttribArray(1);
+    gl.enableVertexAttribArray(2);
+    gl.bindVertexArray(null);
   }
 
   private id(kind: Kind, i: number, k: number) {
@@ -573,19 +571,37 @@ export class Scree {
   private tile(kind: Kind, i: number, k: number): Tile {
     const id = this.id(kind, i, k);
     let t = this.tiles.get(id);
-    if (!t) this.tiles.set(id, (t = layTile(this.terrain, this.flight, kind, i, k, this.clear)));
+    if (!t) {
+      t = layTile(this.terrain, this.flight, kind, i, k, this.clear);
+      this.tiles.set(id, (t = { ...t, data: thin(t.data, Q.scree.share) }));
+    }
     return t;
   }
 
-  /** What is in reach of the camera and in the picture, nearest tiles by distance into the finer of two shapes. */
-  private gather(cam: Vec3, see: Frustum) {
-    for (const b of this.batches) b.n = 0;
+  /** What is in reach of the camera and in the picture, each by its distance into the finer shapes or the coarser. */
+  private gather(cam: Vec3, see: Frustum, m: Float32Array) {
+    const { bins, batches } = this;
+    bins.clear();
+    const list = (data: Float32Array, range: number, first: number, last: number) => {
+      for (let o = 0; o < data.length; o += FLOATS) {
+        const x = data[o]! - cam[0], y = data[o + 1]! - cam[1], z = data[o + 2]! - cam[2];
+        const d = Math.sqrt(x * x + y * y + z * z);
+        if (d * (1 + 0.4 * ((data[o + 5]! * 7) % 1)) >= range) continue;
+        const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+        if (w < -3 || Math.abs(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) > w * 1.1 + 6 || Math.abs(m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) > w * 1.1 + 6) continue;
+        let b = first;
+        while (b < last && d >= batches[b]!.to) b++;
+        bins.add(b, data, o);
+      }
+    };
     // tiles just out of reach are laid ahead, a little each frame, so that crossing a border never costs a whole row at once.
     // Nothing of them shows until they are in reach, so the picture does not depend on it
     let ahead = 1.2;
+    let first = 0;
     for (const kind of KINDS) {
+      let last = first;
+      while (batches[last + 1]?.kind === kind) last++;
       const range = SPEC[kind].range;
-      const into = this.batches.filter((b) => b.kind === kind);
       const reach = range + TILE;
       for (let k = Math.floor((cam[2] - reach) / TILE); k <= Math.floor((cam[2] + reach) / TILE); k++)
         for (let i = Math.floor((cam[0] - reach) / TILE); i <= Math.floor((cam[0] + reach) / TILE); i++) {
@@ -604,50 +620,49 @@ export class Scree {
           if (!t.data.length) continue;
           const [lo, hi] = [t.lo - cam[1] - 4, t.hi - cam[1] + 3];
           if (Math.hypot(flat, Math.max(0, lo, -hi)) > range || !see([x - 5, lo, z - 5], [x + TILE + 5, hi, z + TILE + 5])) continue;
-          const d = Math.hypot(flat, Math.max(0, lo, -hi));
-          const b = into.find((b) => d >= b.near && d < b.to)!;
-          const room = b.list.length - b.n * FLOATS;
-          const part = t.data.length <= room ? t.data : t.data.subarray(0, room);
-          b.list.set(part, b.n * FLOATS);
-          b.n += part.length / FLOATS;
+          list(t.data, range, first, last);
         }
+      first = last + 1;
     }
+    list(this.cast, CAST, batches.length, batches.length);
   }
 
   /** Sit every listed instance on the ground: one point each, nothing drawn. */
-  private seat(frame: U, maps: U) {
+  private seat(frame: U, maps: U, n: number) {
     const gl = this.gl;
-    gl.enable(gl.RASTERIZER_DISCARD);
+    const bytes = SEATED.reduce((a, b) => a + b, 0) * 4;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.out);
+    if (n > this.room) gl.bufferData(gl.ARRAY_BUFFER, (this.room = Math.ceil(n * 1.5)) * bytes, gl.DYNAMIC_COPY);
+    use(gl, this.sit, frame, maps);
+    gl.bindVertexArray(this.from);
+    point(gl, this.bins.buffer, 1, [4, 2], 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    for (const b of [...this.batches, this.cast]) {
-      if (!b.n) continue;
-      use(gl, this.sit, frame, maps, { uRange: b.range });
-      gl.bindVertexArray(b.from);
-      gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, b.out);
-      gl.beginTransformFeedback(gl.POINTS);
-      gl.drawArrays(gl.POINTS, 0, b.n);
-      gl.endTransformFeedback();
-    }
+    gl.enable(gl.RASTERIZER_DISCARD);
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, this.out);
+    gl.beginTransformFeedback(gl.POINTS);
+    gl.drawArrays(gl.POINTS, 0, n);
+    gl.endTransformFeedback();
     gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
-    gl.bindVertexArray(null);
     gl.disable(gl.RASTERIZER_DISCARD);
   }
 
   draw(frame: U, maps: U, cam: Vec3, see: Frustum) {
-    const gl = this.gl;
-    this.gather(cam, see);
-    for (const b of this.batches) {
-      if (!b.n) continue;
-      gl.bindBuffer(gl.ARRAY_BUFFER, b.buffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.list, 0, b.n * FLOATS);
-    }
-    const c = this.cast;
-    c.n = 0;
-    for (let o = 0; o < c.x.length; o += FLOATS)
-      if (Math.abs(c.x[o]! - cam[0]) < 190 && Math.abs(c.x[o + 2]! - cam[2]) < 190) c.list.set(c.x.subarray(o, o + FLOATS), c.n++ * FLOATS);
-    gl.bindBuffer(gl.ARRAY_BUFFER, c.buffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, c.list, 0, c.n * FLOATS);
-    this.seat(frame, maps);
+    const { gl, bins, book } = this;
+    this.gather(cam, see, frame.uVP as Float32Array);
+    const n = bins.upload();
+    if (!n) return;
+    this.seat(frame, maps, n);
+    gl.bindVertexArray(book.vao);
+    /** one shape for all that lies in the bins `from` up to `to` */
+    const lay = (prog: Program, shape: number, from: number, to: number) => {
+      let count = 0;
+      for (let b = from; b < to; b++) count += bins.n[b]!;
+      if (!count) return;
+      use(gl, prog, frame, maps);
+      point(gl, bins.buffer, 1, [4, 2], bins.first[from]!);
+      point(gl, this.out, 3, SEATED, bins.first[from]!);
+      book.draw(shape, count);
+    };
     gl.disable(gl.CULL_FACE);
     // shadows first, on the bare ground: darkened, not painted over, and only where the sun reached
     gl.enable(gl.BLEND);
@@ -655,24 +670,10 @@ export class Scree {
     gl.depthMask(false);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(-2, -4);
-    for (const b of this.batches) {
-      if (b.n)
-        for (const d of b.under) {
-          use(gl, d.prog, frame, maps);
-          drawMesh(gl, d.mesh, b.n);
-        }
-    }
-    if (c.n) {
-      use(gl, c.prog, frame, maps);
-      drawMesh(gl, c.mesh, c.n);
-    }
+    for (const u of this.under) lay(u.prog, this.batches.length, u.from, u.to);
     gl.disable(gl.POLYGON_OFFSET_FILL);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
-    for (const b of this.batches) {
-      if (!b.n) continue;
-      use(gl, b.prog, frame, maps);
-      drawMesh(gl, b.mesh, b.n);
-    }
+    this.batches.forEach((b, i) => lay(b.prog, i, i, i + 1));
   }
 }

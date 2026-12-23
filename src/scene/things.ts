@@ -7,6 +7,7 @@ import { VOLUME } from "./noises";
 import { BROADLEAF, FADE, FIR, KIND, LARCH, SNAG, Stand, SWAP, TREE } from "./wood";
 import type { Reach } from "./wood";
 import { MEADOW } from "./meadow";
+import { Bins, Book, point, weld } from "./bins";
 import { Scree } from "./scree";
 import { boulder, placeStones, SHAPES, SOLID } from "./stones";
 import type { Stone } from "./stones";
@@ -66,20 +67,6 @@ const conifer = (whorls: number, arms: number): Float32Array => {
   return new Float32Array(v);
 };
 
-/** Triangles with every corner once: a branch's two halves share an edge, a card's its diagonal. */
-const weld = (v: Float32Array, floats: number): { data: Float32Array; index: Uint32Array } => {
-  const seen = new Map<string, number>();
-  const data: number[] = [];
-  const index = new Uint32Array(v.length / floats);
-  for (let i = 0; i < index.length; i++) {
-    const c = v.subarray(i * floats, (i + 1) * floats);
-    const key = c.join();
-    let k = seen.get(key);
-    if (k === undefined) (seen.set(key, (k = seen.size)), data.push(...c));
-    index[i] = k;
-  }
-  return { data: new Float32Array(data), index };
-};
 const TREES: Reach = Q.trees;
 const num = (v: number) => v.toFixed(1);
 /** Side of the picture of the shade under the trees. */
@@ -110,8 +97,8 @@ export class Trees {
     this.all = createMesh(gl, [4, 2], this.stand.data);
     this.picked = { near: gl.createBuffer(), mid: gl.createBuffer() };
     const shape = (v: Float32Array, buffer: WebGLBuffer) => {
-      const { data, index } = weld(v, 6);
-      return createMesh(gl, [3, 3], data, index, { buffer, layout: [4, 2] });
+      const { v: data, i } = weld(v, 6); // a branch's two halves share an edge, a card's its diagonal
+      return createMesh(gl, [3, 3], data, new Uint32Array(i), { buffer, layout: [4, 2] });
     };
     this.near = shape(conifer(15, 9), this.picked.near);
     this.mid = shape(conifer(9, 5), this.picked.mid);
@@ -248,8 +235,15 @@ void main(){ vec3 n; surface(iP.xz, n, v.x, v.y); gl_Position = vec4((vec2(gl_Ve
 }
 
 // --------------------------------------------------------------- rocks ---
-const RC = 96;
-interface Pile { x: number; z: number; y: number; k: number; n: number; near: Mesh; far: Mesh }
+const RC = 48;
+/** Drawn pixels its size comes to at which a boulder takes its next finer shape: 8, 32, 128, then 512 triangles. */
+const FINER = [3, 10, 30].map((px) => px * Q.rocks.coarse);
+/** x, y, z, size; heading, lean, how deep it sits */
+const ROCK = [4, 3];
+/** Metres at which one of this size has shrunk to nothing; the shader's own rule. The solid ones keep it at every level. */
+const gone = (size: number) => (420 / (1 - 0.6 * smoothstep(0.5, 2.5, size))) * (size < SOLID ? Q.rocks.reach : 1);
+/** Boulders `from` up to `to` of the list, and the box round them. */
+interface Pile { lo: Vec3; hi: Vec3; from: number; to: number; d: number }
 /** Fallen blocks along the flown line: the thing that gives the ground its scale. */
 export class Rocks {
   private piles: Pile[] = [];
@@ -258,35 +252,47 @@ export class Rocks {
   readonly stones: Stone[];
   /** the small stuff that only counts close by */
   private scree: Scree;
+  /** the drawn ones as the shader takes them, pile by pile, and where each is gone */
+  private data: Float32Array;
+  private gone: Float32Array;
+  private kind: Uint8Array;
+  private book: Book;
+  private bins: Bins;
   constructor(private gl: GL, t: Terrain, f: Flight) {
-
-    const shapes = SHAPES.map((s) => ({ near: boulder(s, 3), far: boulder(s, 1) }));
     this.stones = placeStones(t, f);
     this.scree = new Scree(gl, t, f, this.stones);
-    const cells = new Map<string, number[]>();
-    for (const q of this.stones) {
-      const key = `${Math.floor(q.x / RC)},${Math.floor(q.z / RC)},${q.shape}`;
-      let c = cells.get(key);
-      if (!c) cells.set(key, (c = []));
-      c.push(q.x, q.y, q.z, q.size, q.turn, q.tip, q.sunk);
+    // fewer of the small ones on a weak computer: some of these, never others
+    const shown = this.stones.filter((q) => q.size >= SOLID || (q.turn * 173) % 1 < Q.rocks.share);
+    const cells = new Map<string, Stone[]>();
+    for (const q of shown) {
+      const key = `${Math.floor(q.x / RC)},${Math.floor(q.z / RC)}`;
+      const c = cells.get(key);
+      if (c) c.push(q);
+      else cells.set(key, [q]);
     }
-    for (const [key, list] of cells) {
-      const [cx, cz, k] = key.split(",").map(Number) as [number, number, number];
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
-      const inst = { buffer, layout: [4, 3] };
-      this.piles.push({
-        x: (cx + 0.5) * RC, z: (cz + 0.5) * RC, y: list[1]!, k, n: list.length / 7,
-        near: createMesh(gl, [3], shapes[k]!.near, undefined, inst), far: createMesh(gl, [3], shapes[k]!.far, undefined, inst),
-      });
+    const F = ROCK[0]! + ROCK[1]!;
+    this.data = new Float32Array(shown.length * F);
+    this.gone = new Float32Array(shown.length);
+    this.kind = new Uint8Array(shown.length);
+    let n = 0;
+    for (const list of cells.values()) {
+      const pile: Pile = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9], from: n, to: n + list.length, d: 0 };
+      for (const q of list) {
+        this.data.set([q.x, q.y, q.z, q.size, q.turn, q.tip, q.sunk], n * F);
+        this.gone[n] = gone(q.size);
+        this.kind[n++] = q.shape;
+        [q.x, q.y, q.z].forEach((v, a) => ((pile.lo[a] = Math.min(pile.lo[a]!, v - 1.7 * q.size)), (pile.hi[a] = Math.max(pile.hi[a]!, v + 1.7 * q.size))));
+      }
+      this.piles.push(pile);
     }
+    this.book = new Book(gl, 3, SHAPES.flatMap((s) => [0, 1, 2, 3].map((fine) => weld(boulder(s, fine), 3))), ROCK.length);
+    this.bins = new Bins(gl, F, SHAPES.length * 4);
     this.prog = createProgram(gl, "rocks",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec3 iR;
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint, vGround; out float vSun, vAo, vH, vUp, vSize;
 void main(){
   float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; b *= .5; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
-  float d = distance(iP.xyz,uCam); float s = iP.w*max(step(${SOLID}, iP.w), smoothstep(.3,1.2,d-iP.w))*smoothstep(420.,300.,d*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
+  float d = distance(iP.xyz,uCam); float s = iP.w*max(step(${SOLID}, iP.w), smoothstep(.3,1.2,d-iP.w))*smoothstep(420.,300.,d*(iP.w < ${SOLID} ? ${(1 / Q.rocks.reach).toFixed(3)} : 1.)*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
   vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vSize = iP.w; vec3 n; surface(iP.xz, n, vSun, vAo); vGround = n;
   if (s < .02) { gl_Position = vec4(2.); return; }
   vRel = iP.xyz + p*s - uCam; vUp = dot(p*s - vec3(0., iR.z*iP.w, 0.), n); gl_Position = logz(uVP*vec4(vRel,1.));
@@ -314,15 +320,45 @@ void main(){
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*max(0.,dot(n,SUN))*sun, col));
 }`);
   }
+  /** Every boulder in the picture by shape and by how large it shows, near piles first: they hide the rest. */
+  private gather(cam: Vec3, see: Frustum, m: Float32Array, pix: number) {
+    const { data, bins, gone, kind } = this;
+    const F = ROCK[0]! + ROCK[1]!;
+    const [wide, tall] = [1 + Math.hypot(m[0]!, m[4]!, m[8]!), 1 + Math.hypot(m[1]!, m[5]!, m[9]!)];
+    const seen: Pile[] = [];
+    for (const p of this.piles) {
+      const x = Math.max(0, p.lo[0] - cam[0], cam[0] - p.hi[0]), y = Math.max(0, p.lo[1] - cam[1], cam[1] - p.hi[1]), z = Math.max(0, p.lo[2] - cam[2], cam[2] - p.hi[2]);
+      p.d = Math.hypot(x, y, z);
+      if (p.d < 1050 && see(sub(p.lo, cam), sub(p.hi, cam))) seen.push(p);
+    }
+    seen.sort((a, b) => a.d - b.d);
+    bins.clear();
+    for (const p of seen)
+      for (let i = p.from, o = i * F; i < p.to; i++, o += F) {
+        const x = data[o]! - cam[0], y = data[o + 1]! - cam[1], z = data[o + 2]! - cam[2], size = data[o + 3]!;
+        const d = Math.sqrt(x * x + y * y + z * z);
+        if (d >= gone[i]!) continue;
+        // outside the picture? no shape reaches 1.7 of its size from the middle
+        const r = size * 1.7;
+        const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+        if (w < -r || Math.abs(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) > w + r * wide || Math.abs(m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) > w + r * tall) continue;
+        const px = size / Math.max(0.1, d - size) / pix;
+        bins.add(kind[i]! * 4 + (px < FINER[0]! ? 0 : px < FINER[1]! ? 1 : px < FINER[2]! ? 2 : 3), data, o);
+      }
+  }
+
   draw(frame: U, maps: U, cam: Vec3, see: Frustum) {
-    const gl = this.gl;
-    gl.disable(gl.CULL_FACE);
-    use(gl, this.prog, frame, maps);
-    for (const c of this.piles) {
-      const x = c.x - cam[0], z = c.z - cam[2], r = RC / 2 + 4;
-      const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, Math.abs(z) - r));
-      if (l > 1000 || !see([x - r, c.y - cam[1] - 90, z - r], [x + r, c.y - cam[1] + 90, z + r])) continue;
-      drawMesh(gl, l < 45 ? c.near : c.far, c.n);
+    const { gl, bins, book } = this;
+    this.gather(cam, see, frame.uVP as Float32Array, frame.uPix as number);
+    if (bins.upload()) {
+      use(gl, this.prog, frame, maps);
+      gl.bindVertexArray(book.vao);
+      for (let fine = 3; fine >= 0; fine--)
+        for (let k = fine; k < bins.n.length; k += 4) {
+          if (!bins.n[k]) continue;
+          point(gl, bins.buffer, 1, ROCK, bins.first[k]!);
+          book.draw(k, bins.n[k]!);
+        }
     }
     this.scree.draw(frame, maps, cam, see);
   }

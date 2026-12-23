@@ -15,6 +15,8 @@ const KEEP = 60;
 /** Metres in rock, by the volume, where nothing can be right any more. */
 const LOST = 0.9;
 
+/** What is kept of a chunk: its finest triangles and their corners. The rest was only for drawing, five times as much. */
+interface Kept { at: Vec3; p: Int16Array; i: Uint16Array }
 interface Laid {
   /** triangles, a box at a time, as in hit.ts: corners, middle, radius */
   t: Float32Array;
@@ -33,7 +35,7 @@ export class Walls {
   /** is this spot on the map drawn as carved rock? */
   readonly carved: (x: number, z: number) => boolean;
   private volume: ReturnType<typeof carve>;
-  private chunks = new Map<number, Chunk>();
+  private chunks = new Map<number, Kept>();
   private laid = new Map<number, Laid>();
   /** columns that hold any */
   private columns = new Set<number>();
@@ -43,7 +45,11 @@ export class Walls {
     this.volume = carve(lay);
     for (const k of chunks) {
       const [a, e, c] = [Math.round((k.at[0] - STRIP.x - 0.5) / N), Math.round(k.at[1] / N), Math.round((k.at[2] - STRIP.z - 0.5) / N)];
-      this.chunks.set(key(a, e, c), k);
+      const i = k.fine ? k.i.slice(0, k.fine) : k.i.slice(0, k.mid);
+      const v = new Int16Array(k.v);
+      const p = new Int16Array((i.reduce((m, q) => Math.max(m, q), -1) + 1) * 3);
+      for (let q = 0; q < p.length / 3; q++) for (let d = 0; d < 3; d++) p[q * 3 + d] = v[q * (STRIDE / 2) + d]!;
+      this.chunks.set(key(a, e, c), { at: k.at, p, i });
       this.columns.add(key(a, 0, c));
     }
   }
@@ -78,14 +84,13 @@ export class Walls {
     if (known) return known;
     const c = this.chunks.get(k);
     if (!c) return null;
-    const p = new Int16Array(c.v);
-    const [from, to] = c.fine ? [0, c.fine] : [c.fine, c.mid];
-    const n = (to - from) / 3;
+    const p = c.p;
+    const n = c.i.length / 3;
     const box = new Int32Array(n).fill(-1);
     const start = new Int32Array(E * E * E + 1);
     const cell = (v: number) => Math.min(E - 1, Math.max(0, Math.floor(v / UNIT / CELL) + 1));
     for (let i = 0; i < n; i++) {
-      const [a, b, d] = [c.i[from + i * 3]! * (STRIDE / 2), c.i[from + i * 3 + 1]! * (STRIDE / 2), c.i[from + i * 3 + 2]! * (STRIDE / 2)];
+      const [a, b, d] = [c.i[i * 3]! * 3, c.i[i * 3 + 1]! * 3, c.i[i * 3 + 2]! * 3];
       const e = (q: number, o: number) => p[q + o]! - p[a + o]!;
       // slivers without any area have nothing to say that their neighbours do not
       if (e(b, 1) * e(d, 2) === e(b, 2) * e(d, 1) && e(b, 2) * e(d, 0) === e(b, 0) * e(d, 2) && e(b, 0) * e(d, 1) === e(b, 1) * e(d, 0)) continue;
@@ -102,7 +107,7 @@ export class Walls {
       if (box[i]! < 0) continue;
       const o = next[box[i]!]!++ * T;
       for (let q = 0; q < 3; q++) {
-        const v = c.i[from + i * 3 + q]! * (STRIDE / 2);
+        const v = c.i[i * 3 + q]! * 3;
         for (let d = 0; d < 3; d++) {
           const x = c.at[d]! + p[v + d]! / UNIT;
           t[o + q * 3 + d] = x;
