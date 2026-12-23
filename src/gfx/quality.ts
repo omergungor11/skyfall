@@ -23,12 +23,17 @@ export interface Quality {
   scree: { share: number; reach: number };
   /** finest level the carved walls are drawn at: 0 is one metre, 1 two, 2 four. What a player hits stays the finest */
   cliffs: 0 | 1 | 2;
+  /** how many of the finest levels do without: the 8 km photograph, the baked light and slopes, the scans.
+   *  strip: 1 packs the photograph under the flight as tightly as the others, 0 more carefully at twice the size */
+  coarse: { photo: 0 | 1; bake: 0 | 1; scans: 0 | 1; strip: 0 | 1 };
+  /** most taps along a grazing view, for every picture */
+  aniso: number;
 }
 
 const TABLE: Record<Level, Omit<Quality, "level">> = {
-  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 60, gone: 3500 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, cliffs: 1 },
-  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 12, mid: 110, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, cliffs: 0 },
-  high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 22, mid: 170, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, cliffs: 0 },
+  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 60, gone: 3500 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, cliffs: 1, coarse: { photo: 1, bake: 1, scans: 1, strip: 1 }, aniso: 2 },
+  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 12, mid: 110, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, cliffs: 0, coarse: { photo: 0, bake: 0, scans: 0, strip: 1 }, aniso: 4 },
+  high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 22, mid: 170, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, cliffs: 0, coarse: { photo: 0, bake: 0, scans: 0, strip: 0 }, aniso: 8 },
 };
 
 export const isLevel = (v: unknown): v is Level => LEVELS.includes(v as Level);
