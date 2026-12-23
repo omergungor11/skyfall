@@ -21,12 +21,13 @@ export interface Hints {
   dpr: number;
 }
 
-/** What a heavy frame (film second 46) takes on an M5, in ms: the part that no resolution helps against, and that of each million output pixels.
+/** What a heavy frame (film second 38) takes on an M5, in ms: the part that no resolution helps against, and that of each million output pixels.
+ *  Measured at 960x540, 1920x1080 and 2880x1620 and rounded up;
  *  `sharp` is the level's limit on device pixels per page pixel. Generous on purpose: a level too low looks plainer, one too high stutters. */
 const COST: Record<Level, { fixed: number; pixels: number; sharp: number }> = {
-  low: { fixed: 2.5, pixels: 0.9, sharp: 1 },
-  medium: { fixed: 6, pixels: 1.8, sharp: 1.25 },
-  high: { fixed: 8, pixels: 2.4, sharp: 1.5 },
+  low: { fixed: 3.5, pixels: 1.4, sharp: 1 },
+  medium: { fixed: 5, pixels: 2, sharp: 1.25 },
+  high: { fixed: 6.5, pixels: 2.5, sharp: 1.5 },
 };
 /** A little over a frame at 60 Hz: the scene behind the picture can still shrink by a third before anything looks poor. */
 const BUDGET = 20;
