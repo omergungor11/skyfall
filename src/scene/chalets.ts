@@ -1,5 +1,5 @@
 import type { GL, Mesh, Program, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
+import { createMesh, createProgram, drawMesh, frustum, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
 import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
@@ -21,6 +21,8 @@ const TRACK: [number, number][] = [[461, -203], [478, -211], [495, -212], [500.5
 const ROOF = 0, BOARDS = 1, TRIM = 2, STONE = 3, GLASS = 4, GRAVEL = 5, YARD = 6;
 
 export class Chalets {
+  private lo: Vec3 = [1e9, 1e9, 1e9];
+  private hi: Vec3 = [-1e9, -1e9, -1e9];
   private mesh: Mesh;
   private prog: Program;
   constructor(private gl: GL, t: Terrain) {
@@ -175,6 +177,7 @@ export class Chalets {
       }
     }
 
+    for (let i = 0; i < v.length; i += 10) for (let a = 0; a < 3; a++) (this.lo[a] = Math.min(this.lo[a]!, v[i + a]!)), (this.hi[a] = Math.max(this.hi[a]!, v[i + a]!));
     this.mesh = createMesh(gl, [3, 3, 4], new Float32Array(v));
     this.prog = createProgram(gl, "chalets", `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC;
 uniform vec3 uCam; uniform mat4 uVP;${DEPTH} out vec3 vRel, vN; out vec4 vC;
@@ -223,6 +226,9 @@ void main(){
 }`);
   }
   draw(frame: U, maps: U) {
+    const cam = frame.uCam as Vec3;
+    const from = (p: Vec3): Vec3 => [p[0] - cam[0], p[1] - cam[1], p[2] - cam[2]];
+    if (!frustum(frame.uVP as Float32Array)(from(this.lo), from(this.hi))) return;
     this.gl.disable(this.gl.CULL_FACE);
     use(this.gl, this.prog, frame, maps);
     drawMesh(this.gl, this.mesh);
