@@ -17,6 +17,7 @@
     "perf": "tsx scripts/perf.ts",
     "play": "tsx scripts/play.ts",
     "pure": "tsx scripts/pure.ts",
+    "menu": "tsx scripts/menu.ts",
     "shimmer": "tsx scripts/shimmer.ts",
     "motion": "tsx scripts/motion.ts"
   },
