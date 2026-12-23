@@ -519,7 +519,11 @@ void main(){
     shade_ *= mix(.62,1.38,smoothstep(.25,.78,slab));
     rock *= mix(1., shade_, 1.-hang); open *= mix(1., shade_, k*.8); RG += rg*k;
   }
-  vec3 alb = mix(open*.62, rock, steep);
+  float stone = steep;
+#ifdef CARVED
+  stone = mix(steep, smoothstep(0.,.35,steep), 1.-green); // on ledges too: there the photograph is a pale blur
+#endif
+  vec3 alb = mix(open*.62, rock, stone);
 
   // turf: scans for the blades, and what a slope of it does over a few metres
   vec3 G = vec3(0.); float turf = (1.-steep)*(1.-.75*(1.-green));
