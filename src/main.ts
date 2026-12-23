@@ -1,4 +1,7 @@
 import { createContext } from "./gfx/gl";
+import { Q } from "./gfx/quality";
+import { isLevel, Watch } from "./gfx/level";
+import { byHand, choose, reopen, store, takeDown, touchOnly } from "./gfx/choice";
 import { Renderer } from "./gfx/renderer";
 import type { Camera } from "./gfx/renderer";
 import { simulate } from "./physics/flight";
@@ -27,7 +30,7 @@ const q = new URLSearchParams(location.search);
 const MODES = ["Film", "Chase", "Helmet", "Orbit"] as const;
 
 const loadBody = () =>
-  ask<BodyMesh>("Shaping the pilot", () => new Worker(new URL("./scene/body.worker.ts", import.meta.url), { type: "module" }), undefined, async () => (await import("./scene/body")).buildBody());
+  ask<BodyMesh>("Shaping the pilot", () => new Worker(new URL("./scene/body.worker.ts", import.meta.url), { type: "module" }), Q.pilot.cell, async () => (await import("./scene/body")).buildBody(Q.pilot.cell));
 
 const start = async () => {
   const canvas = $<HTMLCanvasElement>("view");
@@ -57,19 +60,23 @@ const start = async () => {
   let sim = 0;
   let mode = 0;
   let flying = false; // the player is in the suit, not the film
-  let view: View = VIEWS.find((v) => v === localStorage.getItem("view")) ?? "Helmet";
+  let view: View = VIEWS.find((v) => v === store.get("view")) ?? "Helmet";
   let playing = false;
   let started = false;
   let yaw = 2.6;
   let pitch = 0.25;
   let dist = 9;
   let lift = 3;
-  const sharp = Math.min(devicePixelRatio, 1.5);
+  const sharp = Math.min(devicePixelRatio, Q.sharp);
   let scaleRes = sharp;
   const fine = r.scale; // TAA draws the scene at this share of the output, and gives that up first when frames run late
   let sound: Sound | null = null;
   let muted = false;
   let frameNo = 0;
+  // The menu stands before one still picture. "high" draws it once with every pixel sampled four times; below that a few
+  // frames of the live way come together to the same, without the memory for it.
+  const STILL = Q.level === "high" ? 0 : 16;
+  let still = 0; // live frames left until the picture stands
 
   const fixed = q.get("size")?.split("x").map(Number);
   const fit = () => {
@@ -80,7 +87,7 @@ const start = async () => {
     r.resize(w, h);
   };
   fit();
-  addEventListener("resize", fit);
+  addEventListener("resize", () => (fit(), frameNo && !started && backdrop()));
 
   const text = (id: string, v: string) => $(id).textContent !== v && ($(id).textContent = v);
   const telemetry = (s: Sample) => {
@@ -116,6 +123,11 @@ const start = async () => {
     frameNo++;
     telemetry(s);
     return { near: len(sub(cam.eye, s.p)), shot: at.index, rate };
+  };
+
+  const backdrop = () => {
+    draw(undefined, STILL > 0);
+    still = STILL;
   };
 
   /** The player's flight, live. */
@@ -211,7 +223,7 @@ const start = async () => {
   $("sub").textContent = "2,300 metres to the meadow";
   $("menu").hidden = false;
   film = 1.7;
-  draw();
+  backdrop();
 
   const setPlaying = (p: boolean) => {
     playing = p;
@@ -255,15 +267,55 @@ const start = async () => {
     for (const id of ["bar", "end", "hud"]) $(id).hidden = true;
     text("hint", "");
     sound?.update(sampleFlight(flight, 0), 0, 0, 1, 9, false);
-    draw();
+    backdrop();
+    offer();
   };
   const setView = (v: View) => {
     view = v;
-    localStorage.setItem("view", v);
+    store.set("view", v);
     for (const i of document.querySelectorAll<HTMLInputElement>("#views input")) i.checked = i.value === v;
   };
   setView(view);
   $("views").onchange = (e) => setView((e.target as HTMLInputElement).value as View);
+
+  const note = (words: string, press?: string, then?: () => void) => {
+    $("note").textContent = words;
+    if (!press || !words) return;
+    const b = document.createElement("button");
+    b.textContent = press;
+    b.onclick = then!;
+    $("note").append(b);
+  };
+  const again = () => {
+    store.set("back", "1"); // the keyboard goes on where it was
+    reopen();
+  };
+  const hand = byHand();
+  for (const i of document.querySelectorAll<HTMLInputElement>("#levels input")) i.checked = i.value === (hand ?? "auto");
+  if (!hand) $("now").textContent = `, now ${Q.level}`;
+  if (store.get("back")) document.querySelector<HTMLElement>("#levels input:checked")!.focus();
+  store.set("back", null);
+  // arrow keys choose every level they pass, so with those the page waits until they rest
+  let keyed = false;
+  let turn = 0;
+  $("levels").onkeydown = () => (keyed = true);
+  $("levels").onpointerdown = () => (keyed = false);
+  $("levels").onchange = (e) => {
+    const v = (e.target as HTMLInputElement).value;
+    choose(isLevel(v) ? v : null);
+    clearTimeout(turn);
+    if (v === (hand ?? "auto")) return note("");
+    note(`Opening again with ${v === "auto" ? "the picture this computer can keep up with" : `the ${v} picture`}`);
+    turn = window.setTimeout(() => started || again(), keyed ? 1500 : 150);
+  };
+  const watch = new Watch();
+  let lower: string | null = null; // the level frames that stayed late have earned for next time
+  const offer = () => lower && note(`That ran late. Next time the picture will be ${lower}`, "Change it now", again);
+
+  // a phone or tablet has nothing to steer with; if a keyboard turns up after all, so do the controls
+  document.body.classList.toggle("touch", touchOnly());
+  addEventListener("keydown", () => document.body.classList.remove("touch"), { once: true });
+
   let paused = false;
   const held = new Set<string>();
   const steer = () => {
@@ -299,6 +351,7 @@ const start = async () => {
   $("cam").onclick = cycle;
   $("snd").onclick = toggleSound;
   $("data").onclick = toggleData;
+  $("back").onclick = home;
   $<HTMLInputElement>("seek").oninput = (e) => {
     const v = Number((e.target as HTMLInputElement).value);
     if (mode === 0) film = v * director.length;
@@ -334,6 +387,7 @@ const start = async () => {
     clearTimeout(idle);
     idle = window.setTimeout(() => $("bar").classList.add("idle"), 2200);
   };
+  addEventListener("pointerdown", wake);
   addEventListener("pointermove", (e) => {
     wake();
     if (e.buttons && e.target === canvas && flying) {
@@ -374,7 +428,7 @@ const start = async () => {
         home();
       }
     }
-    if (started || frameNo < 3) {
+    if (started || frameNo < 3 || still > 0) {
       if (flying) {
         steer();
         if (!paused) player.advance(dt);
@@ -391,12 +445,14 @@ const start = async () => {
           $("again").focus();
         }
       } else {
-        const d = draw(undefined, started);
+        const d = draw(undefined, started || STILL > 0);
+        still--;
         sound?.update(sampleFlight(flight, sim), film, d.shot, d.rate, d.near, playing);
         $<HTMLInputElement>("seek").value = String(mode === 0 ? film / director.length : sim / flight.events.end);
       }
       // hold the frame rate by giving up pixels, never frames
-      slow = raw > 24 ? slow + 1 : Math.max(0, slow - 0.5);
+      const late = watch.isLate(raw);
+      slow = late ? slow + 1 : Math.max(0, slow - 0.5);
       // under TAA the output stays sharp and the scene behind it shrinks first
       const shrink = r.taa && r.scale > 0.5;
       if (slow > 40 && (shrink || scaleRes > 0.6) && !fixed) {
@@ -407,14 +463,16 @@ const start = async () => {
         easy = 0;
         fit();
       }
-      easy = raw > 24 ? Math.min(easy, 0) : easy + dt;
+      easy = late ? Math.min(easy, 0) : easy + dt;
       if (easy > patience && (scaleRes < sharp || (r.taa && r.scale < fine)) && !fixed) {
         if (scaleRes < sharp) scaleRes = Math.min(sharp, scaleRes / 0.85);
         else r.scale = Math.min(fine, r.scale / 0.85);
         easy = -10; // on trial
         fit();
       }
-    }
+      // a ninth of the pixels makes a heavy frame only half as long again: the rest takes a lower level, and that a new page
+      if (started && !paused && watch.frame(raw, !fixed && !shrink && scaleRes <= 0.6)) lower = takeDown(Q.level) ?? lower;
+    } else watch.idle(raw);
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);

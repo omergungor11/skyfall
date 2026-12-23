@@ -19,7 +19,7 @@ export const createContext = (canvas: HTMLCanvasElement): GL => {
     antialias: false,
     alpha: false,
     powerPreference: "high-performance",
-    preserveDrawingBuffer: true,
+    preserveDrawingBuffer: new URLSearchParams(location.search).has("bare"), // for scripts that read the picture; a copy of every frame otherwise
   });
   if (!gl) throw new Error("WebGL2 is not available in this browser.");
   if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("This GPU cannot render to float textures.");
@@ -174,6 +174,9 @@ export interface Target {
 
 export const hdr = (gl: GL): TexOpts => ({ internal: gl.RGBA16F, format: gl.RGBA, type: gl.HALF_FLOAT });
 
+/** Light without alpha in half the space. Six bits of precision: dither whatever is smooth. */
+export const light = (gl: GL): TexOpts => ({ internal: gl.R11F_G11F_B10F, format: gl.RGB, type: gl.HALF_FLOAT });
+
 export const createTarget = (
   gl: GL, w: number, h: number, color: TexOpts | null, depth: false | "sample" | "shadow" = false,
 ): Target => {
@@ -182,7 +185,8 @@ export const createTarget = (
   if (color) t.color = texture2D(gl, w, h, color);
   if (depth) {
     t.depth = texture2D(gl, w, h, {
-      internal: gl.DEPTH_COMPONENT32F, format: gl.DEPTH_COMPONENT, type: gl.FLOAT,
+      // 16 bits are 2 mm of the shadow map's 160 m, a fiftieth of its bias
+      internal: depth === "shadow" ? gl.DEPTH_COMPONENT16 : gl.DEPTH_COMPONENT32F, format: gl.DEPTH_COMPONENT, type: depth === "shadow" ? gl.UNSIGNED_SHORT : gl.FLOAT,
       filter: depth === "shadow" ? gl.LINEAR : gl.NEAREST,
     });
     if (depth === "shadow") {

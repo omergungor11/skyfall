@@ -1,8 +1,11 @@
 import type { GL, Mesh, Program, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH, NOISE } from "../gfx/glsl";
+import { GRADE } from "../gfx/grade";
+import { Q } from "../gfx/quality";
 import { SHADOW } from "./land";
 import { CANOPY_GLSL, CANOPY_PAINT, canopyMesh } from "./canopy";
+import { coarser } from "./coarse";
 import type { BodyMesh } from "./body";
 import { JOINTS, NOISES, PORT, SUIT_FOLDS, WING_FOLDS } from "./cloth";
 import { BONES, Bone, REST, poseAt } from "./rig";
@@ -113,6 +116,8 @@ void main(){
 
 const CANOPY_VS = `${VS}${CANOPY_GLSL}`;
 
+/** metres by which the pass for velocity stands in front of the picture: its coarser body must not sink into the one on screen */
+const PROUD = 0.03;
 /**
  * The same vertex shader run twice, on this frame's pose and on the last one's, for the velocity of every point.
  * Each uniform becomes a plain variable filled from two copies of it: name_0 now, name_1 before.
@@ -128,7 +133,7 @@ const moving = (vs: string) => {
       return `uniform ${type} ${n}_0${size}, ${n}_1${size}; ${type} ${n}${size};`;
     }).join(" "));
   return `out vec4 vNow, vWas;\n${src.replace("void main()", "void shape()")}
-void main(){ ${now.join(" ")} shape(); vNow = gl_Position; ${was.join(" ")} shape(); vWas = gl_Position; gl_Position = vNow; }`;
+void main(){ ${now.join(" ")} shape(); vNow = gl_Position; ${was.join(" ")} shape(); vWas = gl_Position; float w = vNow.w; gl_Position = vec4(vNow.xy, (2.*log2(w - min(${PROUD}, w*.5) + 1.)*LC - 1.)*w, w); }`;
 };
 const VELOCITY = `in vec4 vNow, vWas; out vec4 o; uniform vec2 uJit;
 void main(){ o = vec4((vNow.xy/vNow.w)*.5 - uJit - (vWas.xy/vWas.w)*.5, 0., 1.); }`;
@@ -307,12 +312,12 @@ void main(){
   }
   o = vec4(aerial(min(col,vec3(300.)), uCam.y, -V, dist),0.);
 }`;
-const LINES = `${DEPTH}uniform sampler2D uDepth; uniform vec2 uRes, uJit;
+/** Drawn after the lens pass, into light; where a level has no such pass they come last and are graded here. */
+const LINES = `${DEPTH}${Q.lens[0] + Q.lens[1] > 0 ? "" : GRADE}uniform sampler2D uDepth; uniform vec2 uRes, uJit;
 ${FS.replace("void main(){", `void main(){
-  if (viewZ(gl_FragCoord.z) > viewZ(textureLod(uDepth, gl_FragCoord.xy/uRes+uJit, 0.).r)*1.002+.02) discard;`).replace(/,0\.\);\s*\}$/, `,clamp(max(vB.y,.5)+.5-abs(vB.x),0.,1.)*min(1.,vB.y*2.));\n}`)}`;
+  if (viewZ(gl_FragCoord.z) > viewZ(textureLod(uDepth, gl_FragCoord.xy/uRes+uJit, 0.).r)*1.002+.02) discard;`).replace(/,0\.\);\s*\}$/, `,clamp(max(vB.y,.5)+.5-abs(vB.x),0.,1.)*min(1.,vB.y*2.));\n${Q.lens[0] + Q.lens[1] > 0 ? "" : "o.rgb = grade(o.rgb, gl_FragCoord.xy/uRes);"}}`)}`;
 
-const GX = 60;
-const GV = 84; // 12 steps per cell of the arm wings
+const [GX, GV] = Q.pilot.wing; // on "high" 12 steps per cell of the arm wings
 const wingGrid = () => {
   const v: number[] = [];
   const i: number[] = [];
@@ -326,14 +331,28 @@ const wingGrid = () => {
           i.push(q, q + 1, q + GX + 1, q + 1, q + GX + 2, q + GX + 1);
         }
     }
-  return { v: new Float32Array(v), i: new Uint32Array(i) };
+  const fine = i.length;
+  // every other line of the grid, for passes that only need the place
+  for (let base = 0; base < v.length / 4; base += (GV + 1) * (GX + 1))
+    for (let b = 0; b < GV; b += 2)
+      for (let a = 0; a < GX; a += 2) {
+        const q = base + b * (GX + 1) + a;
+        const up = q + 2 * (GX + 1);
+        i.push(q, q + 2, up, q + 2, up + 2, up);
+      }
+  return { v: new Float32Array(v), i: new Uint32Array(i), fine };
 };
+/** Two sets of triangles over the same corners, one after the other in the index buffer. */
+interface Lod {
+  mesh: Mesh;
+  fine: number;
+}
 
 export class Hero {
   eye: Vec3 = [0, 0, 0];
   private flying = false;
-  private body: Mesh;
-  private wings: Mesh;
+  private body: Lod;
+  private wings: Lod;
   private lines: Program;
   private firstLine: number;
   private sail: Mesh;
@@ -341,10 +360,16 @@ export class Hero {
   /** uniforms of the frame before, for velocity */
   private was: U = {};
   private u: U = {};
+  private moved: U = {};
+  private pairs: Record<string, [string, string]> = {};
   constructor(private gl: GL, mesh: BodyMesh) {
-    this.body = createMesh(gl, [3, 3, 2, 4, 4], mesh.v, mesh.i);
+    const rough = coarser(mesh, 0.012 * Q.pilot.cell);
+    const both = new Uint32Array(mesh.i.length + rough.length);
+    both.set(mesh.i);
+    both.set(rough, mesh.i.length);
+    this.body = { mesh: createMesh(gl, [3, 3, 2, 4, 4], mesh.v, both), fine: mesh.i.length };
     const g = wingGrid();
-    this.wings = createMesh(gl, [4], g.v, g.i);
+    this.wings = { mesh: createMesh(gl, [4], g.v, g.i), fine: g.fine };
     const c = canopyMesh();
     this.sail = createMesh(gl, [4], c.v, c.i);
     this.lines = createProgram(gl, "lines", CANOPY_VS, LINES);
@@ -421,20 +446,27 @@ export class Hero {
       uChute: s.chute, uOut: smoothstep(0, 0.85, since), uSlide: smoothstep(1.5, 4.4, since), uWind: smoothstep(3, 12, v),
     });
   }
-  private pass(kind: number, frame: U, own: U) {
+  private lod({ mesh, fine }: Lod, rough: boolean) {
+    const gl = this.gl;
+    gl.bindVertexArray(mesh.vao);
+    gl.drawElements(gl.TRIANGLES, rough ? mesh.count - fine : fine, gl.UNSIGNED_INT, rough ? fine * 4 : 0);
+  }
+  private pass(kind: number, frame: U, own: U, rough: boolean) {
     const gl = this.gl;
     gl.disable(gl.CULL_FACE);
     const progs = this.progs[kind]!;
     use(gl, progs.body, frame, own);
-    drawMesh(gl, this.body);
+    this.lod(this.body, rough);
     use(gl, progs.wing, frame, own);
-    drawMesh(gl, this.wings);
+    this.lod(this.wings, kind > 0);
     if (!this.flying) return;
     use(gl, progs.sail, frame, own);
     drawMesh(gl, this.sail);
   }
   draw(frame: U) {
-    this.pass(0, frame, { ...this.u, uShadowPass: 0 });
+    this.u.uShadowPass = 0;
+    // once a pixel covers most of a cell the smaller triangles are only cost
+    this.pass(0, frame, this.u, len(frame.uHero as Vec3) * (frame.uPix as number) > 0.008);
   }
   /** Suspension lines are thinner than a pixel: drawn last, at output size, with their coverage as opacity. */
   drawLines(frame: U) {
@@ -442,24 +474,28 @@ export class Hero {
     const gl = this.gl;
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    use(gl, this.lines, frame, { ...this.u, uShadowPass: 0, uThin: 2 });
+    this.u.uShadowPass = 0;
+    use(gl, this.lines, frame, this.u, { uThin: 2 });
     gl.bindVertexArray(this.sail.vao);
     gl.drawElements(gl.TRIANGLES, this.sail.count - this.firstLine, gl.UNSIGNED_INT, this.firstLine * 4);
     gl.disable(gl.BLEND);
   }
   drawShadow(frame: U) {
-    this.pass(1, frame, { ...this.u, uShadowPass: 1 });
+    this.u.uShadowPass = 1;
+    this.pass(1, frame, this.u, true);
   }
   /** Screen motion since the frame before. `vp` is this frame's matrix without jitter, kept for the next; `cut` drops the old pose. */
   drawVelocity(frame: U, vp: Float32Array, jit: number[], cut: boolean) {
-    const now: U = { ...frame, ...this.u, uShadowPass: 0 };
-    const kept: U = { ...now, uVP: vp };
-    const own: U = { uJit: jit };
-    for (const k in now) {
-      own[k + "_0"] = now[k]!;
-      own[k + "_1"] = (cut ? kept : this.was)[k] ?? kept[k]!;
+    this.u.uShadowPass = 0;
+    const kept: U = { ...frame, ...this.u, uVP: vp };
+    const own = this.moved;
+    own.uJit = jit;
+    for (const k in kept) {
+      const n = (this.pairs[k] ??= [k + "_0", k + "_1"]);
+      own[n[0]] = k === "uVP" ? frame.uVP! : kept[k]!;
+      own[n[1]] = (cut ? kept : this.was)[k] ?? kept[k]!;
     }
-    this.pass(2, {}, own);
+    this.pass(2, own, {}, true);
     this.was = kept;
   }
 }
