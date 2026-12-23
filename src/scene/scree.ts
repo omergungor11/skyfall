@@ -474,13 +474,14 @@ void main(){
   Seat s = seated(); float k = grown(iP.xyz, ${range.toFixed(1)}, fract(iR.y*7.))*smoothstep(.68,.8,s.n.y);
   vec2 q = spin((iR.y-.5)*.8)*(aP.xz*vec2(${long.toFixed(1)},1.))*iP.w*${wide.toFixed(1)};
   vec3 P = s.p + vec3(q.x, .12 - dot(q, s.n.xz)/s.n.y, q.y);
-  vK = aP.w*k; vW = P.xz;
+  /* each reads the pattern at a place and turn of its own: read by the ground's own metres, its repeat shows as rows from afar */
+  vK = aP.w*k; vW = spin(iR.x*40.)*q + iR*vec2(97.,61.);
   if (k <= 0.) { gl_Position = vec4(2.); return; }
   gl_Position = logz(uVP*vec4(P-uCam,1.));
 }`;
 const MAT_FS = (one: string, two: string) => `in float vK; in vec2 vW; out vec4 o; uniform sampler2D uDetail;
 void main(){
-  float a = texture(uDetail, vW/3.1).b, b = texture(uDetail, vW/.83).b;
+  float a = texture(uDetail, vW/4.7).b, b = texture(uDetail, vW/.83).b;
   float k = smoothstep(.2,.3, vK*.9 + (a-.5)*1.5 + (b-.5)*1.);
   o = vec4(mix(vec3(1.), mix(vec3(${one}), vec3(${two}), smoothstep(.4,.6,b)), k*.92), 1.);
 }`;
