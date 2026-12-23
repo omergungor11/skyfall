@@ -144,17 +144,35 @@ export const texture2D = (gl: GL, w: number, h: number, o: TexOpts, data: ArrayB
 export const photoTexture = (gl: GL, b: ImageBitmap): Tex =>
   texture2D(gl, b.width, b.height, { internal: gl.SRGB8_ALPHA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, mips: true }, b);
 
-/** Equal-sized tiling pictures in one texture unit. */
+/** Equal-sized tiling pictures in one texture unit; without their finest level where the quality table says so. */
 export const layers = (gl: GL, pics: ImageBitmap[]): Tex => {
-  const { width: w, height: h } = pics[0]!;
-  const tex = gl.createTexture();
-  const T = gl.TEXTURE_2D_ARRAY;
-  gl.bindTexture(T, tex);
-  gl.texStorage3D(T, Math.floor(Math.log2(w)) + 1, gl.RGBA8, w, h, pics.length);
-  pics.forEach((b, i) => gl.texSubImage3D(T, 0, 0, 0, i, w, h, 1, gl.RGBA, gl.UNSIGNED_BYTE, b));
+  const T = gl.TEXTURE_2D_ARRAY, n = pics.length;
+  const make = (w: number, h: number) => {
+    const tex = gl.createTexture();
+    gl.bindTexture(T, tex);
+    gl.texStorage3D(T, Math.floor(Math.log2(w)) + 1, gl.RGBA8, w, h, n);
+    return { tex, target: T, w, h };
+  };
+  let t = make(pics[0]!.width, pics[0]!.height);
+  pics.forEach((b, i) => gl.texSubImage3D(T, 0, 0, 0, i, t.w, t.h, 1, gl.RGBA, gl.UNSIGNED_BYTE, b));
+  if (Q.coarse.scans) {
+    const big = t, from = gl.createFramebuffer(), to = gl.createFramebuffer();
+    t = make(big.w >> 1, big.h >> 1);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to);
+    for (let i = 0; i < n; i++) {
+      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, big.tex, 0, i);
+      gl.framebufferTextureLayer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t.tex, 0, i);
+      gl.blitFramebuffer(0, 0, big.w, big.h, 0, 0, t.w, t.h, gl.COLOR_BUFFER_BIT, gl.LINEAR); // exactly half: the mean of four
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(from);
+    gl.deleteFramebuffer(to);
+    gl.deleteTexture(big.tex);
+  }
   gl.generateMipmap(T);
   filtered(gl, T, gl.REPEAT);
-  return { tex, target: T, w, h };
+  return t;
 };
 
 export const texture3D = (gl: GL, n: number, data: Uint8Array): Tex => {

@@ -4,8 +4,8 @@
 import type { GL, Tex } from "./gl";
 import { createProgram, filtered, FULLSCREEN, fullscreen, use } from "./gl";
 
-/** colour: a photograph. pair: two numbers from -1 to 1 that have nothing to do with each other. */
-type Kind = "colour" | "pair";
+/** colour: a photograph. fine: one that is seen from close by and may cost twice as much. pair: two numbers from -1 to 1 that have nothing to do with each other. */
+type Kind = "colour" | "fine" | "pair";
 interface Way {
   internal: number;
   /** bytes in a block */
@@ -13,24 +13,26 @@ interface Way {
   code: string;
 }
 
-/** `?pack=etc|none` tries the ways this computer would not choose by itself */
+/** `?pack=bc1|etc|none` tries the ways this computer would not choose by itself */
 const asked = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("pack");
 
 /** How this card can keep such a picture, or null. */
 const wayFor = (gl: GL, kind: Kind): Way | null => {
   if (asked === "none") return null;
   if (asked !== "etc") {
-    if (kind === "colour") {
-      const x = gl.getExtension("WEBGL_compressed_texture_s3tc_srgb");
-      if (x) return { internal: x.COMPRESSED_SRGB_S3TC_DXT1_EXT, bytes: 8, code: BC1 };
-    } else {
+    if (kind === "pair") {
       const x = gl.getExtension("EXT_texture_compression_rgtc");
       if (x) return { internal: x.COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT, bytes: 16, code: BC5 };
+    } else {
+      const y = kind === "fine" && asked !== "bc1" && gl.getExtension("EXT_texture_compression_bptc");
+      if (y) return { internal: y.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT, bytes: 16, code: BC7 };
+      const x = gl.getExtension("WEBGL_compressed_texture_s3tc_srgb");
+      if (x) return { internal: x.COMPRESSED_SRGB_S3TC_DXT1_EXT, bytes: 8, code: BC1 };
     }
   }
   const x = gl.getExtension("WEBGL_compressed_texture_etc");
   if (!x) return null;
-  return kind === "colour" ? { internal: x.COMPRESSED_SRGB8_ETC2, bytes: 8, code: ETC2 } : { internal: x.COMPRESSED_SIGNED_RG11_EAC, bytes: 16, code: EAC };
+  return kind === "pair" ? { internal: x.COMPRESSED_SIGNED_RG11_EAC, bytes: 16, code: EAC } : { internal: x.COMPRESSED_SRGB8_ETC2, bytes: 8, code: ETC2 };
 };
 
 const READ = `uniform highp sampler2D uSrc; uniform int uFrom, uPart; out uvec4 o;
@@ -40,7 +42,17 @@ const READ_COLOUR = `${READ}
 vec3 px[16];
 // the card turns these numbers back into light with the same curve
 float curve(float c){ return c <= .0031308 ? c*12.92 : 1.055*pow(c,1./2.4)-.055; }
-void load(){ for(int i=0;i<16;i++){ vec3 c = texel(i).rgb; px[i] = vec3(curve(c.r),curve(c.g),curve(c.b)); } }
+vec3 mean = vec3(0.);
+void load(){ for(int i=0;i<16;i++){ vec3 c = texel(i).rgb; px[i] = vec3(curve(c.r),curve(c.g),curve(c.b)); mean += px[i]/16.; } }
+// where the longest way through the block's colours begins and ends
+void ends(out vec3 lo, out vec3 hi){
+  vec3 a = vec3(1.), b = vec3(0.); mat3 C = mat3(0.);
+  for(int i=0;i<16;i++){ vec3 d = px[i]-mean; a = min(a,px[i]); b = max(b,px[i]); C += outerProduct(d,d); }
+  vec3 axis = b-a+1e-5; for(int i=0;i<6;i++){ axis = C*axis; axis /= max(1e-12,max(abs(axis.x),max(abs(axis.y),abs(axis.z)))); }
+  lo = hi = mean; float l = length(axis); if (l < 1e-6) return;
+  axis /= l; float s = 1e9, t = -1e9; for(int i=0;i<16;i++){ float d = dot(px[i]-mean,axis); s = min(s,d); t = max(t,d); }
+  lo += axis*s; hi += axis*t;
+}
 `;
 const READ_PAIR = `${READ}
 float px[16];
@@ -68,17 +80,7 @@ void attempt(vec3 a, vec3 b){
 }
 void main(){
   load();
-  vec3 mean = vec3(0.), lo = vec3(1.), hi = vec3(0.);
-  for(int i=0;i<16;i++){ mean += px[i]/16.; lo = min(lo,px[i]); hi = max(hi,px[i]); }
-  mat3 C = mat3(0.); for(int i=0;i<16;i++){ vec3 d = px[i]-mean; C += outerProduct(d,d); }
-  vec3 axis = hi-lo+1e-5; for(int i=0;i<6;i++){ axis = C*axis; axis /= max(1e-12,max(abs(axis.x),max(abs(axis.y),abs(axis.z)))); }
-  float l = length(axis);
-  if (l > 1e-6) {
-    axis /= l; float a = 1e9, b = -1e9;
-    for(int i=0;i<16;i++){ float t = dot(px[i]-mean,axis); a = min(a,t); b = max(b,t); }
-    float in_ = (b-a)/32.; attempt(mean+axis*(b-in_), mean+axis*(a+in_));
-  }
-  attempt(mean, mean);
+  vec3 lo, hi; ends(lo, hi); attempt(hi-(hi-lo)/32., lo+(hi-lo)/32.); attempt(mean, mean);
   // the least squares ends for the choice made, twice
   for(int k=0;k<3;k++){
     float aa = 0., ab = 0., bb = 0.; vec3 ax = vec3(0.), bx = vec3(0.);
@@ -93,6 +95,34 @@ void main(){
   if (a < b) { uint t = a; a = b; b = t; bits ^= 0x55555555u; } // the first must be the greater, or the block means something else
   if (a == b) bits = 0u;
   o = uvec4(a, b, bits&0xffffu, bits>>16);
+}`;
+
+/** One line through the colours as well, but its ends have eight bits and there are sixteen steps between them (BC7's mode 6). Twice the size. */
+const BC7 = `${READ_COLOUR}
+const int STEP[16] = int[16](0,4,9,13,17,21,26,30,34,38,43,47,51,55,60,64);
+float best = 1e9; ivec3 A, B; int at[16];
+// an end's three numbers share their lowest bit: the one that suits them better
+ivec3 end(vec3 c){ c = clamp(c,0.,1.)*255.; vec3 e = clamp(floor(c*.5+.5),0.,127.)*2., f = clamp(floor(c*.5),0.,127.)*2.+1.; vec3 p = e-c, q = f-c; return ivec3(dot(p,p) <= dot(q,q) ? e : f); }
+void attempt(vec3 a, vec3 b){
+  ivec3 u = end(a), v = end(b); vec3 c = vec3(u), d = vec3(v-u); float dd = dot(d,d), err = 0.; int k[16];
+  for(int i=0;i<16;i++){
+    vec3 p = px[i]*255.; int s = dd > 0. ? int(clamp(floor(dot(p-c,d)/dd*15.+.5),0.,15.)) : 0;
+    vec3 e = vec3(((64-STEP[s])*u + STEP[s]*v + 32)>>6)-p; err += dot(e,e); k[i] = s;
+  }
+  if (err < best) { best = err; A = u; B = v; at = k; }
+}
+void main(){
+  load(); vec3 lo, hi; ends(lo, hi); attempt(lo, hi);
+  for(int n=0;n<2;n++){
+    float aa = 0., ab = 0., bb = 0.; vec3 ax = vec3(0.), bx = vec3(0.);
+    for(int i=0;i<16;i++){ float r = float(STEP[at[i]])/64., s = 1.-r; aa += s*s; ab += s*r; bb += r*r; ax += s*px[i]; bx += r*px[i]; }
+    float det = aa*bb-ab*ab; if (abs(det) < 1e-4) break;
+    attempt((ax*bb-bx*ab)/det, (bx*aa-ax*ab)/det);
+  }
+  if (at[0] > 7) { ivec3 t = A; A = B; B = t; for(int i=0;i<16;i++) at[i] = 15-at[i]; } // the first pixel's top bit is not written: it must be 0
+  uvec3 a = uvec3(A), b = uvec3(B), p = a>>1, q = b>>1;
+  o = uvec4(64u | p.r<<7 | q.r<<14 | p.g<<21 | q.g<<28, q.g>>4 | p.b<<3 | q.b<<10 | 127u<<17 | 127u<<24 | a.r<<31, b.r&1u, 0u);
+  for(int i=0;i<8;i++){ o.z |= uint(at[i])<<uint(i == 0 ? 1 : 4*i); o.w |= uint(at[i+8])<<uint(4*i); }
 }`;
 
 /** Two numbers a pixel, each with its own ends and six steps between them. On smooth ground the ends are one step of 127 apart: finer than eight bits. */
@@ -227,8 +257,8 @@ const packer = (gl: GL, way: Way, w: number, h: number) => {
 const levelsOf = (w: number, h: number) => Math.floor(Math.log2(Math.max(w, h))) + 1;
 
 /** The same photograph in blocks, without its `drop` finest levels; the plain one is deleted. Comes back as it is where it cannot be packed. */
-export const squeeze = (gl: GL, t: Tex, drop = 0): Tex => {
-  const way = wayFor(gl, "colour");
+export const squeeze = (gl: GL, t: Tex, drop = 0, fine = false): Tex => {
+  const way = wayFor(gl, fine ? "fine" : "colour");
   if (!way) return t;
   const w = t.w >> drop, h = t.h >> drop, n = levelsOf(w, h);
   const out: Tex = { tex: gl.createTexture(), target: gl.TEXTURE_2D, w, h };

@@ -236,7 +236,8 @@ const whole = <T>(steps: Generator<string, T>): T => {
   }
 };
 
-/** Every map of the ground, one after the other: each step says what it has just made. Run it at once, or a step a frame while a picture is up. */
+/** Every map of the ground, one after the other: each step says what it has just made. Run it at once, or a step a frame while a picture is up.
+ *  The photographs and scans are closed on the way: unpacked they hold more than 100 MB that nothing reads again. */
 export function* prepare(gl: GL, world: World, lay: Lay): Generator<string, Record<string, UniformValue>> {
   const t = world.terrain;
   const height = (w: number, d: number, h: Float32Array) =>
@@ -262,11 +263,13 @@ export function* prepare(gl: GL, world: World, lay: Lay): Generator<string, Reco
   const { photo } = world;
   for (const [k, b, drop] of [["uPhoto", photo.base, Q.coarse.photo], ["uPhotoS", photo.strip, 0], ["uPhotoF", photo.far, 0]] as const) {
     const plain = photoTexture(gl, b);
+    b.close();
     yield k + " plain";
-    maps[k] = squeeze(gl, plain, drop);
+    maps[k] = squeeze(gl, plain, drop, k === "uPhotoS" && Q.coarse.strip === 0);
     yield k;
   }
   maps.uScan = layers(gl, world.scans);
+  for (const b of world.scans) b.close();
   yield "scans";
   return maps;
 }

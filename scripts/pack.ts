@@ -12,12 +12,13 @@ const lines = await p.evaluate(async () => {
   const from = (f: string) => import(/* @vite-ignore */ `/src/${f}.ts`);
   const [G, L, H, W, T] = await Promise.all(["gfx/gl", "scene/land", "gfx/glsl", "world/load", "world/terrain"].map(from));
   const gl: WebGL2RenderingContext = G.createContext(document.createElement("canvas"));
-  const world = await W.loadWorld(() => {}, () => {});
+  // twice: the ground closes its pictures once they are on the card
+  const [world, again] = [await W.loadWorld(() => {}, () => {}), await W.loadWorld(() => {}, () => {})];
   const say: string[] = [];
   const lay = { mask: new Uint8Array(T.STRIP.w * T.STRIP.d) };
 
   // time of every step, the card's work included
-  const wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  const wait = () => (gl.clear(gl.COLOR_BUFFER_BIT), gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)));
   const steps = L.prepare(gl, world, lay);
   let maps: any = null;
   for (;;) {
@@ -54,7 +55,7 @@ void main(){ vec4 t = texelFetch(uT, ${array ? "ivec3(gl_FragCoord.xy,uK)" : "iv
     const n = (a.length / 4) * ca.length;
     return { rms: Math.sqrt(sum / n), bias: bias / n, worst };
   };
-  for (const [name, bitmap] of [["uPhoto", world.photo.base], ["uPhotoS", world.photo.strip], ["uPhotoF", world.photo.far]]) {
+  for (const [name, bitmap] of [["uPhoto", again.photo.base], ["uPhotoS", again.photo.strip], ["uPhotoF", again.photo.far]]) {
     const plain = G.photoTexture(gl, bitmap), drop = Math.log2(plain.w / maps[name].w);
     for (const l of [0, 1, 3, 5]) {
       const w = plain.w >> (l + drop), h = plain.h >> (l + drop);
