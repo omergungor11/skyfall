@@ -15,8 +15,8 @@ export interface Quality {
   sunSteps: number;
   /** side of the pilot's shadow map */
   shadow: number;
-  /** metres to which a tree is drawn with all its branches, then with fewer, then not at all (flat cards between) */
-  trees: { near: number; mid: number; gone: number };
+  /** metres to which a tree is drawn with all its branches, then with fewer; then as crossed cards, past `lone` as a single one, past `gone` not at all */
+  trees: { near: number; mid: number; lone: number; gone: number };
   /** grass blades along one side of the lattice round the camera */
   blades: number;
   /** share of the ground's small stuff that is laid out, and of the distance it is seen from */
@@ -26,9 +26,9 @@ export interface Quality {
 }
 
 const TABLE: Record<Level, Omit<Quality, "level">> = {
-  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 60, gone: 3500 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, cliffs: 1 },
-  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 12, mid: 110, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, cliffs: 0 },
-  high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 22, mid: 170, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, cliffs: 0 },
+  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 70, lone: 300, gone: 7000 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, cliffs: 1 },
+  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 40, mid: 150, lone: 900, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, cliffs: 0 },
+  high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 90, mid: 260, lone: 1e5, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, cliffs: 0 },
 };
 
 export const isLevel = (v: unknown): v is Level => LEVELS.includes(v as Level);

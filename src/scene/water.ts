@@ -15,25 +15,24 @@ const ACROSS = 13;
 const STRIDE = 8;
 const RUN = 32; // points per mesh, for culling
 
-/** Half widths of the bed, hashed by 16 m cells, so trees can keep their feet dry. */
+/** Points of the bed with their half widths, hashed by 16 m cells, so trees can keep their feet dry. Each cell also lists what lies up to two cells away. */
 let grid: Map<number, number[]> | null = null;
 const cell = (x: number, z: number) => Math.floor(x / 16) * 4096 + Math.floor(z / 16);
 export const inStream = (x: number, z: number, margin = 1.5): boolean => {
   if (!grid) {
     grid = new Map();
     for (const s of STREAMS)
-      for (let i = 0; i < s.length; i += 3) {
-        const k = cell(s[i]!, s[i + 1]!);
-        let c = grid.get(k);
-        if (!c) grid.set(k, (c = []));
-        c.push(s[i]!, s[i + 1]!, s[i + 2]!);
-      }
+      for (let i = 0; i < s.length; i += 3)
+        for (let j = -2; j <= 2; j++)
+          for (let h = -2; h <= 2; h++) {
+            const k = cell(s[i]! + h * 16, s[i + 1]! + j * 16);
+            let c = grid.get(k);
+            if (!c) grid.set(k, (c = []));
+            c.push(s[i]!, s[i + 1]!, s[i + 2]!);
+          }
   }
-  for (let j = -2; j <= 2; j++)
-    for (let i = -2; i <= 2; i++) {
-      const c = grid.get(cell(x + i * 16, z + j * 16));
-      if (c) for (let k = 0; k < c.length; k += 3) if (Math.hypot(x - c[k]!, z - c[k + 1]!) < c[k + 2]! + margin) return true;
-    }
+  const c = grid.get(cell(x, z));
+  if (c) for (let k = 0; k < c.length; k += 3) if (Math.hypot(x - c[k]!, z - c[k + 1]!) < c[k + 2]! + margin) return true;
   return false;
 };
 

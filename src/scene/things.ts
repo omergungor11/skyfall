@@ -1,27 +1,25 @@
 import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
+import { bind, createMesh, createProgram, createTarget, drawMesh, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
+import { Q } from "../gfx/quality";
 import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
-import { Chalets } from "./chalets";
-import { inStream } from "./water";
+import { BROADLEAF, FADE, FIR, KIND, LARCH, plant, shadeOf, SNAG, Stand, SWAP, TREE } from "./wood";
+import type { Reach } from "./wood";
 import { MEADOW } from "./meadow";
 import { Scree } from "./scree";
 import { boulder, placeStones, SHAPES, SOLID } from "./stones";
 import type { Stone } from "./stones";
 import { CLOUDSHADE, SHADOW } from "./land";
-import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
 import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
 import type { Flight, Sample } from "../physics/flight";
-import { fbm, noise2, rng } from "../math/noise";
-import { add, cross, mix, norm, scale, smoothstep, sub } from "../math/vec";
+import { noise2, rng } from "../math/noise";
+import { add, cross, norm, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 type U = Record<string, UniformValue>;
 const COMMON = `uniform vec3 uCam; uniform mat4 uVP; uniform float uTime;`;
 
 // --------------------------------------------------------------- trees ---
-const CHUNK = 128;
-interface Chunk { x: number; z: number; lo: number; hi: number; n: number; near: Mesh; mid: Mesh; far: Mesh }
 /** Spruce in unit height: whorls of drooping branch cards round a dark core. Floats: position, tint, along, across. */
 const conifer = (whorls: number, arms: number): Float32Array => {
   const v: number[] = [];
@@ -66,94 +64,70 @@ const conifer = (whorls: number, arms: number): Float32Array => {
   return new Float32Array(v);
 };
 
-/** Kinds of tree: the same branches, shaped and coloured by the shader. */
-const SPRUCE = 0, FIR = 1, LARCH = 2, BROADLEAF = 3, SNAG = 4;
+/** Triangles with every corner once: a branch's two halves share an edge, a card's its diagonal. */
+const weld = (v: Float32Array, floats: number): { data: Float32Array; index: Uint32Array } => {
+  const seen = new Map<string, number>();
+  const data: number[] = [];
+  const index = new Uint32Array(v.length / floats);
+  for (let i = 0; i < index.length; i++) {
+    const c = v.subarray(i * floats, (i + 1) * floats);
+    const key = c.join();
+    let k = seen.get(key);
+    if (k === undefined) (seen.set(key, (k = seen.size)), data.push(...c));
+    index[i] = k;
+  }
+  return { data: new Float32Array(data), index };
+};
+const TREES: Reach = Q.trees;
+const num = (v: number) => v.toFixed(1);
+/** Side of the picture of the shade under the trees. */
+const SHADE = 4096;
+/** The baked light of a tree sits in a picture this wide, one dot a tree. */
+const LIT = 512;
 
 export class Trees {
-  private chunks: Chunk[] = [];
   private prog: Program;
   readonly total: number;
   /** foot, height and draw of every tree, for whoever flies past */
   readonly trunks: { x: number; y: number; z: number; size: number }[] = [];
   /** where trees keep the sun off the ground, splatted once */
   readonly shade: Tex;
+  private stand: Stand;
+  private all: Mesh;
+  private near: Mesh;
+  private mid: Mesh;
+  private card: Mesh;
+  /** what `near` and `mid` read their trees from, filled anew for each picture */
+  private picked: { near: WebGLBuffer; mid: WebGLBuffer };
+  private lit: Tex | null = null;
   constructor(private gl: GL, world: World, f: Flight) {
-    const t = world.terrain;
-    const near = conifer(15, 9);
-    const mid = conifer(9, 5);
-    const far = conifer(1, 5);
-    const rand = rng(4);
-    const land = f.samples.at(-1)!.p;
-    const half = SIZE / 2 - 100;
-    const cells = new Map<number, number[]>();
-    let total = 0;
-    const step = 7.5;
-    const put = (px: number, pz: number, h: number, size: number, kind: number) => {
-      const key = Math.floor((px + half) / CHUNK) * 1000 + Math.floor((pz + half) / CHUNK);
-      let c = cells.get(key);
-      if (!c) cells.set(key, (c = []));
-      c.push(px, h - 0.3, pz, size, rand(), kind);
-      this.trunks.push({ x: px, y: h - 0.3, z: pz, size });
-      total++;
+    const trees = plant(world.terrain, world.colour, f.samples.at(-1)!.p);
+    for (let i = 0; i < trees.length; i += TREE) this.trunks.push({ x: trees[i]!, y: trees[i + 1]!, z: trees[i + 2]!, size: trees[i + 3]! });
+    this.shade = texture2D(gl, SHADE, SHADE, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, shadeOf(trees, SUN, SHADE));
+    this.stand = new Stand(trees, TREES);
+    this.total = this.stand.total;
+    this.all = createMesh(gl, [4, 2], this.stand.data);
+    this.picked = { near: gl.createBuffer(), mid: gl.createBuffer() };
+    const shape = (v: Float32Array, buffer: WebGLBuffer) => {
+      const { data, index } = weld(v, 6);
+      return createMesh(gl, [3, 3], data, index, { buffer, layout: [4, 2] });
     };
-    for (let z = -half; z < half; z += step)
-      for (let x = -half; x < half; x += step) {
-        const px = x + (rand() - 0.5) * step * 1.7;
-        const pz = z + (rand() - 0.5) * step * 1.7;
-        const keep = rand();
-        const size = rand();
-        const pick = rand();
-        const h = heightAt(t, px, pz);
-        if (h > 1350) continue;
-        // a tree stands wherever the photograph shows dark green
-        const [r, g, b] = world.colour(px, pz);
-        const lum = 0.3 * r + 0.55 * g + 0.15 * b;
-        const dense = smoothstep(0.1, 0.045, lum);
-        // at the edge of the wood, where the photograph is only half dark, young growth and bushes
-        const edge = keep > dense;
-        if (g < Math.max(r, b) * 1.02 || (edge && (lum > 0.13 || keep > dense + 0.08))) continue;
-        const n = normalAt(t, px, pz, 5);
-        if (n[1] < 0.6) continue;
-        const s = px - EDGE_X;
-        if (s > 0 && s < 2300 && Math.abs(pz - couloir(s)) < 13) continue;
-        if (Math.hypot(px - land[0], pz - land[2]) < 24 || Chalets.blocks(px, pz) || inStream(px, pz)) continue;
-        // small clearings: thinned to nothing in the middle, young trees round it
-        const glade = smoothstep(0.2, 0.36, fbm(px / 55 + 7.3, pz / 55 - 2.1, 3));
-        if (glade > 0.9 && pick > 0.05) continue;
-        const stand = fbm(px / 85 - 4.7, pz / 85 + 9.2, 3);
-        const age = Math.min(1, Math.max(0, 0.55 + stand * 0.9 + (size - 0.5) * 0.9));
-        let tall = mix(7, 27, age) * mix(1, 0.3, glade) * mix(1, 0.5, smoothstep(700, 1300, h));
-        // broadleaf keeps to the warm valley floor and the water, larch takes the higher slopes in patches
-        const mixed = fbm(px / 110 + 21, pz / 110 - 13, 3);
-        const warm = smoothstep(330, 180, h + 90 * stand);
-        const wet = h < 300 && inStream(px, pz, 26);
-        const k = rand();
-        let kind = k < 0.28 ? FIR : SPRUCE;
-        if (rand() < warm * smoothstep(-0.08, 0.18, mixed) * 0.85 + (wet ? 0.45 : 0)) kind = BROADLEAF;
-        else if (h > 230 && rand() < 0.03 + 0.75 * smoothstep(0.08, 0.3, fbm(px / 160 - 31, pz / 160 + 5, 3))) kind = LARCH;
-        if (rand() < (h > 800 ? 0.05 : 0.014)) kind = SNAG;
-        if (kind === BROADLEAF) tall *= 0.66;
-        if (edge) (tall = 1.6 + 5 * size * size), (kind = pick < 0.6 ? BROADLEAF : kind === SNAG ? SPRUCE : kind);
-        put(px, pz, h, tall, kind);
-      }
-    this.total = total;
-    this.shade = this.splat(cells);
-    for (const [key, list] of cells) {
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(list), gl.STATIC_DRAW);
-      const inst = { buffer, layout: [4, 2] };
-      this.chunks.push({
-        x: Math.floor(key / 1000) * CHUNK - half + CHUNK / 2, z: (key % 1000) * CHUNK - half + CHUNK / 2,
-        lo: list.reduce((m, v, i) => (i % 6 === 1 ? Math.min(m, v) : m), 1e9), hi: 26 + list.reduce((m, v, i) => (i % 6 === 1 ? Math.max(m, v) : m), -1e9),
-        n: list.length / 6, near: createMesh(gl, [3, 3], near, undefined, inst), mid: createMesh(gl, [3, 3], mid, undefined, inst), far: createMesh(gl, [3, 3], far, undefined, inst),
-      });
-    }
+    this.near = shape(conifer(15, 9), this.picked.near);
+    this.mid = shape(conifer(9, 5), this.picked.mid);
+    this.card = shape(conifer(1, 5), this.all.vbo);
     this.prog = createProgram(gl, "trees",
       `layout(location=0) in vec3 aP; layout(location=1) in vec3 aT; layout(location=2) in vec4 iP; layout(location=3) in vec2 iR;
-${COMMON}${DEPTH}${HEIGHT}${NOISE} out vec3 vRel, vN, vT, vQ; out float vR, vSun, vAo, vKind, vY;
+${COMMON}${DEPTH}${NOISE} uniform sampler2D uLit; uniform float uWide; uniform int uForm; out vec3 vRel, vN, vT, vQ; out float vR, vSun, vAo, vKind, vY;
+// a shape grows inside the nearer one over the last of its range, before that one shrinks away: nothing pops
+float fades(float d, float range){ return smoothstep(range, range*${SWAP}, d); }
+float grows(float d, float range){ return range > 0. ? smoothstep(range*${FADE}, range*${SWAP}, d) : 1.; }
 void main(){
-  float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; vec3 T = aT; float kind = iR.y;
+  float d = distance(iP.xyz, uCam)*uWide;
+  float there = uForm == 0 ? fades(d, ${num(TREES.near)}) : uForm == 1 ? grows(d, ${num(TREES.near)})*fades(d, ${num(TREES.mid)}) : grows(d, ${num(TREES.mid)});
+  float size = iP.w*smoothstep(${num(TREES.gone)}, ${num(TREES.gone * 0.96)}, d), one = smoothstep(${num(TREES.lone * 0.8)}, ${num(TREES.lone)}, d);
+  if (uForm == 2 && gl_VertexID > 3) there *= 1.-one;
+  if (there*size <= 0.) { gl_Position = vec4(2.); return; }
+  float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; vec3 T = aT; float kind = floor(iR.y/${num(KIND)}); int id = int(iR.y - kind*${num(KIND)});
   float wide = .8+.55*fract(iR.x*7.);
   if (kind == ${BROADLEAF}.) {
     // the cone's branches pushed out into a lumpy round crown
@@ -167,10 +141,17 @@ void main(){
   else if (kind == ${LARCH}.) wide *= .9;
   else if (kind == ${SNAG}. && aT.x >= 0. && aT.x < 1.5) p.xz *= aT.z == 0. && aT.y == .5 ? .22 : .5;
   p.xz = r*p.xz*wide;
-  vQ = p*iP.w; vec3 P = iP.xyz + vQ; P.xz += .012*iP.w*p.y*p.y*sin(uTime*1.3+iR.x*30.);
-  vRel = P-uCam; vT = T; vR = iR.x; vKind = kind; vY = aP.y;
   vN = kind == ${BROADLEAF}. ? normalize(vec3(p.x, (p.y-.5)*.8+.02, p.z)) : normalize(vec3(p.x, .10+.05*p.y, p.z));
-  vec3 n; surface(iP.xz, n, vSun, vAo); gl_Position = logz(uVP*vec4(vRel,1.));
+  if (uForm == 2 && one > 0.) {
+    // one card is left: it turns to face the camera, lit as the round crown it stands for
+    vec2 own = r*vec2(1.,0.), to = normalize(uCam.xz-iP.xz), side = vec2(-to.y, to.x); if (dot(side,own) < 0.) side = -side;
+    float across = dot(p.xz, own); p.xz = across*normalize(mix(own, side, one));
+    vN = normalize(mix(vN, vec3(side*sign(across)+to*.7, .10+.05*p.y).xzy, one));
+  }
+  p.xz *= there;
+  vQ = p*size; vec3 P = iP.xyz + vQ; P.xz += .012*size*p.y*p.y*sin(uTime*1.3+iR.x*30.);
+  vRel = P-uCam; vT = T; vR = iR.x; vKind = kind; vY = aP.y;
+  vec2 light = texelFetch(uLit, ivec2(id%${LIT}, id/${LIT}), 0).rg; vSun = light.x; vAo = light.y; gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
       `in vec3 vRel, vN, vT, vQ; in float vR, vSun, vAo, vKind, vY; out vec4 o; uniform sampler2D uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
 void main(){
@@ -217,47 +198,50 @@ void main(){
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*vSun*cloudShade(P)*ao, col));
 }`);
   }
-  private splat(cells: Map<number, number[]>): Tex {
+  /** Sun and sky at the foot of every tree, read off the baked ground once: the whole tree stands in the same light. */
+  private light(maps: U): Tex {
     const gl = this.gl;
-    const n = 4096;
-    const c = SIZE / n;
-    const d = new Uint8Array(n * n);
-    const [sx, sy, sz] = SUN;
-    for (const list of cells.values())
-      for (let k = 0; k < list.length; k += 6) {
-        const size = list[k + 3]!;
-        // a cone's shadow is a triangle: discs that shrink along it
-        for (let q = 0; q < 6; q++) {
-          const y = (q / 6) * size;
-          const x = (list[k]! - (sx / sy) * y + SIZE / 2) / c - 0.5;
-          const z = (list[k + 2]! - (sz / sy) * y + SIZE / 2) / c - 0.5;
-          const kind = list[k + 5]!;
-          const spread = kind === BROADLEAF ? (q === 0 ? 0 : 0.36 * Math.sin((q / 6) * 3.14)) : (kind === SNAG ? 0.04 : kind === FIR ? 0.13 : 0.19) * (1 - q / 6);
-          const rad = (spread * size) / c + 0.35;
-          for (let j = Math.max(0, Math.ceil(z - rad - 0.7)); j <= Math.min(n - 1, z + rad + 0.7); j++)
-            for (let i = Math.max(0, Math.ceil(x - rad - 0.7)); i <= Math.min(n - 1, x + rad + 0.7); i++) {
-              const v = 255 * Math.min(1, Math.max(0, rad + 0.5 - Math.hypot(i - x, j - z)));
-              const o = j * n + i;
-              if (v > d[o]!) d[o] = v;
-            }
-        }
-      }
-    return texture2D(gl, n, n, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE, mips: true }, d);
+    const [fbo, view, cut] = [gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, gl.getParameter(gl.VIEWPORT) as Int32Array, gl.isEnabled(gl.SCISSOR_TEST)];
+    const t = createTarget(gl, LIT, Math.max(1, Math.ceil(this.total / LIT)), { internal: gl.RG16F, format: gl.RG, type: gl.HALF_FLOAT, filter: gl.NEAREST });
+    bind(gl, t);
+    gl.disable(gl.SCISSOR_TEST);
+    const p = createProgram(gl, "treelight", `layout(location=0) in vec4 iP; ${HEIGHT} flat out vec2 v;
+void main(){ vec3 n; surface(iP.xz, n, v.x, v.y); gl_Position = vec4((vec2(gl_VertexID%${LIT}, gl_VertexID/${LIT})+.5)/vec2(${t.w}., ${t.h}.)*2.-1., 0., 1.); gl_PointSize = 1.; }`,
+      `flat in vec2 v; out vec4 o; void main(){ o = vec4(v, 0., 1.); }`);
+    use(gl, p, maps);
+    drawMesh(gl, this.all, 0, gl.POINTS);
+    gl.deleteProgram(p.prog);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.deleteFramebuffer(t.fbo);
+    gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!);
+    if (cut) gl.enable(gl.SCISSOR_TEST);
+    return t.color!;
   }
-  draw(frame: U, maps: U, cam: Vec3, see: Frustum, zoom: number) {
+  draw(frame: U, maps: U, cam: Vec3, _see: Frustum, zoom: number) {
     const gl = this.gl;
+    this.lit ??= this.light(maps);
+    const s = this.stand;
+    s.look(frame.uVP as Float32Array, cam, zoom);
     gl.disable(gl.CULL_FACE);
-    use(gl, this.prog, frame, maps);
-    const list = this.chunks.map((c) => ({ c, d: Math.hypot(c.x - cam[0], c.z - cam[2]) })).sort((a, b) => a.d - b.d); // near first: they hide the rest
-    for (const { c } of list) {
-      const x = c.x - cam[0];
-      const z = c.z - cam[2];
-      const r = CHUNK / 2 + 12;
-      // distance to the box, so a chunk next to the camera never drops detail
-      const l = Math.hypot(Math.max(0, Math.abs(x) - r), Math.max(0, c.lo - cam[1], cam[1] - c.hi), Math.max(0, Math.abs(z) - r)) / zoom;
-      if (l > 7000 || !see([x - r, c.lo - cam[1] - 2, z - r], [x + r, c.hi - cam[1], z + r])) continue;
-      drawMesh(gl, l < 22 ? c.near : l < 170 ? c.mid : c.far, c.n);
+    use(gl, this.prog, frame, maps, { uLit: this.lit, uWide: 1 / zoom });
+    const form = this.prog.uniforms.get("uForm")!.loc;
+    for (const [k, mesh, buffer, { data, n }] of [[0, this.near, this.picked.near, s.near], [1, this.mid, this.picked.mid, s.mid]] as const) {
+      if (!n) continue;
+      gl.uniform1i(form, k);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW, 0, n * TREE);
+      drawMesh(gl, mesh, n);
     }
+    gl.uniform1i(form, 2);
+    gl.bindVertexArray(this.card.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.all.vbo);
+    for (const [runs, corners] of [[s.cards, this.card.count], [s.lone, 6]] as const)
+      for (const r of runs) {
+        // WebGL2 cannot start at an instance, so the stretch is reached by moving the pointers
+        gl.vertexAttribPointer(2, 4, gl.FLOAT, false, TREE * 4, r.first * TREE * 4);
+        gl.vertexAttribPointer(3, 2, gl.FLOAT, false, TREE * 4, r.first * TREE * 4 + 16);
+        gl.drawElementsInstanced(gl.TRIANGLES, corners, gl.UNSIGNED_INT, 0, r.n);
+      }
   }
 }
 
