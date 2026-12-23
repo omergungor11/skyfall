@@ -1,0 +1,43 @@
+// How much this computer is asked for: one table, read once when the page opens. Changing the level reloads the page.
+// "high" is the picture as it was before there were levels. Whoever owns a part adds its numbers here, for all three levels at once.
+
+export const LEVELS = ["low", "medium", "high"] as const;
+export type Level = (typeof LEVELS)[number];
+
+export interface Quality {
+  level: Level;
+  /** most device pixels per page pixel, and the share of the output's width and height the live scene is drawn at */
+  sharp: number;
+  scale: number;
+  /** steps of the ray marches: clouds, light shafts, screen-space sun shadow */
+  clouds: number;
+  shafts: number;
+  sunSteps: number;
+  /** side of the pilot's shadow map */
+  shadow: number;
+  /** metres to which a tree is drawn with all its branches, then with fewer, then not at all (flat cards between) */
+  trees: { near: number; mid: number; gone: number };
+  /** grass blades along one side of the lattice round the camera */
+  blades: number;
+  /** share of the ground's small stuff that is laid out, and of the distance it is seen from */
+  scree: { share: number; reach: number };
+  /** finest level the carved walls are drawn at: 0 is one metre, 1 two, 2 four. What a player hits stays the finest */
+  cliffs: 0 | 1 | 2;
+}
+
+const TABLE: Record<Level, Omit<Quality, "level">> = {
+  low: { sharp: 1, scale: 0.6, clouds: 20, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 0, mid: 60, gone: 3500 }, blades: 0, scree: { share: 0.4, reach: 0.5 }, cliffs: 1 },
+  medium: { sharp: 1.25, scale: 0.67, clouds: 32, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 12, mid: 110, gone: 7000 }, blades: 180, scree: { share: 0.7, reach: 0.75 }, cliffs: 0 },
+  high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 22, mid: 170, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, cliffs: 0 },
+};
+
+export const isLevel = (v: unknown): v is Level => LEVELS.includes(v as Level);
+/** `?level=` first, then what was chosen before, else "high". Tests and workers have neither and get "high". */
+const chosen = (): Level => {
+  if (typeof location === "undefined" || typeof localStorage === "undefined") return "high";
+  const asked = new URLSearchParams(location.search).get("level");
+  const kept = localStorage.getItem("level");
+  return isLevel(asked) ? asked : isLevel(kept) ? kept : "high";
+};
+export const qualityOf = (level: Level): Quality => ({ level, ...TABLE[level] });
+export const Q: Quality = qualityOf(chosen());
