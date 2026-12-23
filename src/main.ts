@@ -6,6 +6,7 @@ import { byHand, choose, reopen, store, takeDown, touchOnly } from "./gfx/choice
 import type { Sample } from "./physics/flight";
 import { sampleFlight } from "./film/director";
 import { VIEWS } from "./play/player";
+import { Stick } from "./play/touch";
 import type { Camera } from "./gfx/renderer";
 import type { View } from "./play/player";
 import { shutter } from "./play/dive";
@@ -35,7 +36,8 @@ const start = async () => {
   let pitch = 0.25;
   let dist = 9;
   let lift = 3;
-  const sharp = Math.min(devicePixelRatio, Q.sharp);
+  // a phone is held close and its pixels are three to one: worth more of them than the level gives, as long as frames keep up
+  const sharp = Math.min(devicePixelRatio, touchOnly() ? Math.max(1.5, Q.sharp) : Q.sharp);
   let scaleRes = sharp;
   const fine = r.scale; // TAA draws the scene at this share of the output, and gives that up first when frames run late
   let sound: Sound | null = null;
@@ -87,7 +89,7 @@ const start = async () => {
     if (nudge) cam = prevCam = nudge(cam);
     let fade = 1;
     if (mode === 0) fade = smoothstep(0, 1.6, film) * smoothstep(director.length, director.length - 1.8, film);
-    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 ? 2.39 : 0, grainSeed: nudge ? 0 : Math.floor((mode === 0 ? film : sim) * 60), cut: `${mode} ${mode === 0 ? at.index : ""}` }, live, samples);
+    r.render({ time: sim, sample: s, prevSample: sampleFlight(flight, sim - sh), cam, prevCam, fade, bars: mode === 0 && (started || q.has("bare") || innerWidth > innerHeight) ? 2.39 : 0, grainSeed: nudge ? 0 : Math.floor((mode === 0 ? film : sim) * 60), cut: `${mode} ${mode === 0 ? at.index : ""}` }, live, samples);
     frameNo++;
     telemetry(s);
     return { near: len(sub(cam.eye, s.p)), shot: at.index, rate };
@@ -119,6 +121,7 @@ const start = async () => {
     length: director.length,
     shots: director.shots.map((s) => ({ name: s.name, dur: s.dur })),
     trees: r.treeCount,
+    player,
     /** One instant on its own: the same pixels whatever came before. `samples` > 1 averages shifted drawings. */
     seek: (t: number, m = 0, samples = 1) => {
       mode = m;
@@ -226,6 +229,7 @@ const start = async () => {
     $("bar").hidden = true;
     $("end").hidden = true;
     $("hud").hidden = false;
+    $("thumbs").hidden = false;
   };
   const home = () => {
     started = false;
@@ -235,7 +239,8 @@ const start = async () => {
     mode = 0;
     $("cam").textContent = MODES[0];
     $("title").classList.remove("off");
-    for (const id of ["bar", "end", "hud"]) $(id).hidden = true;
+    for (const id of ["bar", "end", "hud", "thumbs"]) $(id).hidden = true;
+    letGo(stick.id);
     text("hint", "");
     sound?.update(sampleFlight(flight, 0), 0, 0, 1, 9, false);
     backdrop();
@@ -283,20 +288,52 @@ const start = async () => {
   let lower: string | null = null; // the level frames that stayed late have earned for next time
   const offer = () => lower && note(`That ran late. Next time the picture will be ${lower}`, "Change it now", again);
 
-  // a phone or tablet has nothing to steer with; if a keyboard turns up after all, so do the controls
-  document.body.classList.toggle("touch", touchOnly());
-  addEventListener("keydown", () => document.body.classList.remove("touch"), { once: true });
+  // a phone or tablet is steered with a thumb; if a keyboard turns up after all, with that
+  let thumb = touchOnly();
+  const stick = new Stick();
+  const byThumb = (on: boolean) => {
+    thumb = on;
+    document.body.classList.toggle("touch", on);
+    if (!on) letGo(stick.id);
+  };
+  const letGo = (id: number | null) => {
+    stick.drop(id);
+    $("stick").hidden = stick.id === null;
+  };
+  const showStick = () => {
+    const s = $("stick");
+    s.hidden = false;
+    s.style.translate = `${stick.at[0]}px ${stick.at[1]}px`;
+    (s.firstElementChild as HTMLElement).style.translate = `${stick.off[0]}px ${stick.off[1]}px`;
+  };
+  byThumb(thumb);
+  if (thumb && view === "Free") setView("Chase"); // its drag is the stick's
+  addEventListener("keydown", () => byThumb(false), { once: true });
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!flying || !thumb || !stick.take(e.pointerId, e.clientX, e.clientY)) return;
+    canvas.setPointerCapture(e.pointerId);
+    showStick();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== stick.id) return;
+    stick.move(e.pointerId, e.clientX, e.clientY);
+    showStick();
+  });
+  for (const k of ["pointerup", "pointercancel", "lostpointercapture"] as const) canvas.addEventListener(k, (e) => letGo(e.pointerId));
 
   let paused = false;
   const held = new Set<string>();
   const steer = () => {
     const on = (...k: string[]) => (k.some((x) => held.has(x)) ? 1 : 0);
-    player.input.turn = on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft");
-    player.input.pitch = on("KeyS", "ArrowDown") - on("KeyW", "ArrowUp");
+    player.input.turn = on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft") + stick.turn;
+    player.input.pitch = on("KeyS", "ArrowDown") - on("KeyW", "ArrowUp") + stick.pitch;
   };
   $("fly").onclick = flyNow;
   $("again").onclick = flyNow;
   $("home").onclick = home;
+  $("act").onclick = () => player.action();
+  $("leave").onclick = home;
+  $("eye").onclick = () => setView(view === "Helmet" ? "Chase" : "Helmet");
   const cycle = () => {
     mode = (mode + 1) % MODES.length;
     if (mode === 0) film = nearestFilm(sim);
@@ -361,7 +398,7 @@ const start = async () => {
   addEventListener("pointerdown", wake);
   addEventListener("pointermove", (e) => {
     wake();
-    if (e.buttons && e.target === canvas && flying) {
+    if (e.buttons && e.target === canvas && flying && !thumb) {
       player.yaw += e.movementX * 0.006;
       player.pitch = clamp(player.pitch + e.movementY * 0.005, -0.6, 1.4);
     }
@@ -406,10 +443,12 @@ const start = async () => {
         const d = drawFlight();
         const o = player.sim.outcome;
         sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over, { close: player.near.at(player.flight, player.clock), passes: player.near.passes(player.flight) });
-        text("hint", paused ? "Paused. P to go on" : player.hint(floor));
+        text("hint", paused ? "Paused. P to go on" : player.hint(floor, thumb));
+        text("act", player.next);
+        $("act").hidden = !player.next;
         const show = player.over || (o !== "" && player.clock > player.flight.events.land + 4);
         if (show && $("end").hidden) {
-          const [h, p] = player.verdict();
+          const [h, p] = player.verdict(thumb);
           text("endh", h);
           text("endp", p);
           $("end").hidden = false;

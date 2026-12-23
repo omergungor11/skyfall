@@ -28,11 +28,26 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #menu #note button:hover { background: #10151ce6; }
 #title #keys { grid-column: 1 / -1; margin: 6px 0 0; font-size: 16px; font-weight: 500; }
 #keys b { margin-left: 14px; font-weight: 700; }
-/* a phone or a tablet: nothing to steer with, so only the film is offered */
-.touch #fly, .touch #views, .touch #keys { display: none; }
-.touch #menu { grid-template-columns: auto; }
-.touch #menu #play { background: #f0480f; }
-.touch #title #nokeys { display: block; margin: 0; padding: 0 16px; font-size: 17px; text-wrap: balance; }
+#title #credit { position: fixed; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; font-size: 14px; font-weight: 500; opacity: 0.85; }
+#credit a { color: inherit; pointer-events: auto; margin-left: 10px; padding: 6px 0; }
+/* a phone or a tablet: a thumb steers */
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#thumbs { display: none; }
+.touch #keys, .touch #levels, .touch #views label:nth-of-type(3), .touch .tele p:last-child { display: none; }
+.touch #title #nokeys { display: block; grid-column: 1 / -1; margin: 0; padding: 0 16px; font-size: 17px; text-wrap: balance; }
+.touch #thumbs { display: block; }
+#thumbs button { position: fixed; background: #10151c99; font-weight: 600; touch-action: manipulation; }
+#thumbs #act { right: calc(28px + env(safe-area-inset-right)); bottom: calc(28px + env(safe-area-inset-bottom)); width: 104px; height: 104px; border-radius: 50%; padding: 0; background: #f0480f; font-size: 24px; }
+#thumbs #act:active { background: #ff5a1f; scale: 0.96; }
+#leave, #eye { top: calc(12px + env(safe-area-inset-top)); padding: 12px 18px; font-size: 16px; border-radius: 2px; }
+#leave { left: calc(12px + env(safe-area-inset-left)); }
+#eye { right: calc(12px + env(safe-area-inset-right)); }
+/* its middle is where the thumb came down */
+#stick { position: fixed; left: -58px; top: -58px; width: 116px; height: 116px; border: 2px solid #fff6; border-radius: 50%; pointer-events: none; }
+#stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: #fff9; }
+@media (max-height: 480px) { .touch #title h1 { font-size: 64px; } .touch #title p { margin-top: 8px; } .touch #menu { margin-top: 14px; gap: 8px; } }
+@media (max-width: 480px) { .touch #menu { grid-template-columns: auto; } .touch #menu > button { width: 230px; } }
+.touch #hint { bottom: auto; top: calc(16vh + env(safe-area-inset-top)); padding: 0 16px; font-size: 22px; text-wrap: balance; }
 .touch #back { display: block; }
 #hint { position: fixed; left: 0; right: 0; bottom: 19vh; margin: 0; text-align: center; font-size: 26px; font-weight: 600; text-shadow: 0 1px 3px #000c, 0 0 22px #000c; pointer-events: none; }
 #end { position: fixed; inset: 0; display: grid; grid-template-columns: auto auto; place-content: center; justify-items: center; gap: 12px; text-align: center; text-shadow: 0 1px 3px #000c, 0 0 24px #000a; }

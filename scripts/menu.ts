@@ -100,7 +100,27 @@ if (part("phones")) for (const name of ["iPhone 13", "iPhone 13 landscape", "iPa
   const { defaultBrowserType: _, ...o } = devices[name]!;
   const p = await open(o);
   const s = await state(p);
-  check(`${name}: low, no flying, says why`, s.auto?.level === "low" && !(await p.isVisible("#fly")) && (await p.isVisible("#nokeys")), s);
+  check(`${name}: low, says how a thumb flies`, s.auto?.level === "low" && (await p.isVisible("#fly")) && (await p.isVisible("#nokeys")) && !(await p.isVisible("#keys")), s);
+  // jump and steer with a finger
+  await p.tap("#fly");
+  await p.waitForTimeout(500);
+  await p.tap("#act");
+  await p.waitForTimeout(6000);
+  const cdp = await p.context().newCDPSession(p), size = p.viewportSize()!;
+  const touch = (type: string, ...at: [number, number][]) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
+  const [x, y] = [size.width * 0.3, size.height * 0.6];
+  await touch("touchStart", [x, y]);
+  await touch("touchMove", [x + 30, y - 30]);
+  await touch("touchMove", [x + 60, y - 60]);
+  await p.waitForTimeout(1200);
+  const flown = await p.evaluate(() => { const f = (window as any).skyfall.player; return { ...f.input, bank: f.flight.samples.at(-1).bank, act: document.getElementById("act")!.textContent, stick: !document.getElementById("stick")!.hidden }; });
+  check(`${name}: a thumb dives and turns at once`, flown.turn === 1 && flown.pitch === -1 && flown.bank > 0.5 && !!flown.stick && flown.act === "Open", flown);
+  await p.screenshot({ path: `out/browsers/${name.replaceAll(" ", "-")}.png` });
+  await touch("touchEnd");
+  await p.waitForTimeout(100);
+  check(`${name}: and lets go`, await p.evaluate(() => (window as any).skyfall.player.input.turn === 0 && !!document.getElementById("stick")!.hidden));
+  await p.tap("#leave");
+  await p.waitForTimeout(300);
   await p.tap("#play");
   await p.waitForTimeout(1500);
   check(`${name}: the film plays`, !(await p.isVisible("#play")));
@@ -109,7 +129,7 @@ if (part("phones")) for (const name of ["iPhone 13", "iPhone 13 landscape", "iPa
   await p.tap("#back");
   check(`${name}: and there is a way back`, await p.isVisible("#play"));
   await p.keyboard.press("a");
-  check(`${name}: a keyboard brings flying back`, await p.isVisible("#fly"));
+  check(`${name}: a keyboard brings its keys back`, (await p.isVisible("#keys")) && !(await p.isVisible("#nokeys")));
   await p.context().close();
 }
 await b.close();
