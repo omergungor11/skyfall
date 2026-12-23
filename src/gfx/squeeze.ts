@@ -2,7 +2,7 @@
 // and quicker to read. The mips are made first, in linear light, as they always were; every level is then packed on its own.
 // A fragment is a block: its bits go into an integer target, from there into a buffer, from there into the packed texture.
 import type { GL, Tex } from "./gl";
-import { createProgram, filtered, FULLSCREEN, fullscreen, use } from "./gl";
+import { filtered, FULLSCREEN, fullscreen, keptProgram, use } from "./gl";
 
 /** colour: a photograph. fine: one that is seen from close by and may cost twice as much. pair: two numbers from -1 to 1 that have nothing to do with each other. one: a single number from 0 to 1. */
 type Kind = "colour" | "fine" | "pair" | "one";
@@ -207,9 +207,16 @@ uvec2 half_(int c){
 }
 void main(){ o = uvec4(half_(0), half_(1)); }`;
 
+/** Has the driver begin on all it takes to pack, well before the pictures are here. */
+export const warmPackers = (gl: GL) => {
+  for (const kind of ["colour", "fine", "pair", "one"] as const) {
+    const way = wayFor(gl, kind);
+    if (way) keptProgram(gl, "pack", FULLSCREEN, way.code);
+  }
+};
 /** Works through one picture level by level; everything it needs on the way is thrown away by done(). */
 const packer = (gl: GL, way: Way, w: number, h: number) => {
-  const p = createProgram(gl, "pack", FULLSCREEN, way.code);
+  const p = keptProgram(gl, "pack", FULLSCREEN, way.code);
   const small = way.bytes === 8;
   const page = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, page);
@@ -258,7 +265,6 @@ const packer = (gl: GL, way: Way, w: number, h: number) => {
       gl.deleteFramebuffer(fbo);
       gl.deleteTexture(page);
       gl.deleteBuffer(buf);
-      gl.deleteProgram(p.prog);
     },
   };
 };
@@ -295,7 +301,7 @@ export const pairs = (gl: GL, t: Tex): Tex => {
     for (let l = 0; l < n; l++) for (const part of [0, 1]) pack.level(t, l, l, Math.max(1, w >> l), Math.max(1, h >> l), out, part);
     pack.done();
   } else {
-    const p = createProgram(gl, "halves", FULLSCREEN, `uniform highp sampler2D uSrc; uniform int uFrom, uPart; out vec4 o;
+    const p = keptProgram(gl, "halves", FULLSCREEN, `uniform highp sampler2D uSrc; uniform int uFrom, uPart; out vec4 o;
 void main(){ vec4 t = texelFetch(uSrc, ivec2(gl_FragCoord.xy), uFrom); o = vec4(uPart == 0 ? t.xy : t.zw*2.-1., 0., 1.); }`);
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
@@ -309,7 +315,6 @@ void main(){ vec4 t = texelFetch(uSrc, ivec2(gl_FragCoord.xy), uFrom); o = vec4(
       }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.deleteFramebuffer(fbo);
-    gl.deleteProgram(p.prog);
   }
   gl.bindTexture(T, out.tex);
   filtered(gl, T, gl.CLAMP_TO_EDGE);

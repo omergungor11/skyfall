@@ -1,62 +1,83 @@
-import { assemble, SIZE, STRIP } from "./terrain";
-import type { Terrain } from "./terrain";
+import { Q } from "../gfx/quality";
+import type { Vec3 } from "../math/vec";
+import type { BodyMesh } from "../scene/body";
+import { carveCliffs } from "../scene/cliffs";
+import { parseShapes, placeApart, placeCrags } from "../scene/crags";
+import type { Crag, Shape } from "../scene/crags";
+import { noises } from "../scene/noises";
+import type { Noises } from "../scene/noises";
+import type { Chunk } from "./cliff";
+import { get, heard, heights } from "./early";
+import type { Name } from "./fetch";
+import { layGround, open, plantWood } from "./ground";
+import type { Ground, Heights, Seeds, Wood } from "./ground";
+import { openWalls, readPart } from "./wallfile";
+import type { Part } from "./wallfile";
+import { ask, share } from "./work";
 
+/** Everything the picture is built from, each piece on its way until its own moment. */
 export interface World {
-  terrain: Terrain;
-  photo: { base: ImageBitmap; strip: ImageBitmap; far: ImageBitmap };
-  scans: ImageBitmap[];
-  /** scanned rock for the walls: packed shapes and their detail maps */
-  crags: { mesh: Uint8Array; pics: ImageBitmap[] };
-  /** linear colour of the ground photograph */
-  colour: (x: number, z: number) => [number, number, number];
+  ground: Promise<Ground>;
+  noise: Promise<Noises>;
+  body: Promise<BodyMesh>;
+  photo: { base: Promise<ImageBitmap>; strip: Promise<ImageBitmap>; far: Promise<ImageBitmap> };
+  scans: Promise<ImageBitmap[]>;
+  /** scanned rock for the walls: its shapes and their detail maps */
+  shapes: Promise<Shape[]>;
+  pics: Promise<ImageBitmap[]>;
+  wood: Promise<Wood>;
+  /** the carved walls and the crags on them; without walls the crags sit on the grid */
+  walls: Promise<{ chunks: Chunk[] | null; crags: Crag[] }>;
 }
 
-const HEIGHTS = ["base.bin", "strip.bin", "far.bin", "crags.bin"];
-const PICTURES = ["base.jpg", "strip.jpg", "far.jpg", "scan0.jpg", "scan1.jpg", "scan2.jpg", "scan3.jpg", "scan4.jpg", "crag0.jpg", "crag1.jpg", "crag2.jpg", "crag3.jpg"];
+const helper = {
+  ground: () => new Worker(new URL("./ground.worker.ts", import.meta.url), { type: "module" }),
+  walls: () => new Worker(new URL("./walls.worker.ts", import.meta.url), { type: "module" }),
+  noise: () => new Worker(new URL("../scene/noises.worker.ts", import.meta.url), { type: "module" }),
+  body: () => new Worker(new URL("../scene/body.worker.ts", import.meta.url), { type: "module" }),
+};
 
-/** `ground` hears of the heights as soon as they are in, long before the pictures are. */
-export const loadWorld = async (progress: (p: number) => void, ground: (t: Terrain, crags: Uint8Array) => void): Promise<World> => {
-  let done = 0;
-  const get = async (name: string) => {
-    const r = await fetch(`${import.meta.env.BASE_URL}world/${name}`);
-    if (!r.ok) throw new Error(`Could not load ${name} (${r.status}).`);
-    const b = await r.blob();
-    progress(++done / (HEIGHTS.length + PICTURES.length));
-    return b;
-  };
-  const bin = async (name: string) => {
+/** As the file has them. */
+const readWalls = async (file: Blob) => {
+  const { parts, crags } = openWalls(await file.arrayBuffer());
+  const read = await share<Part, Chunk[]>("Reading the cliffs", parts.length, helper.walls, null, parts);
+  return { chunks: (read ?? parts.map(readPart)).flat(), crags };
+};
+/** The same worked out here, which takes several times as long. */
+const carveWalls = async ({ terrain, flight, lay }: Ground, shapes: Shape[]) => {
+  const [chunks, crags] = await Promise.all([carveCliffs(lay), placeApart(terrain, flight, shapes, lay)]);
+  // without carved walls the crags sit on the grid's, and those are what a player hits
+  return { chunks, crags: chunks ? crags : placeCrags(terrain, flight, shapes, { ...lay, mask: new Uint8Array(lay.mask.length) }) };
+};
+
+/** Sends for everything at once. `side` and `sun` are for the shade of the wood. */
+export const loadWorld = (progress: (share: number) => void, side: number, sun: Vec3): World => {
+  heard.progress = progress;
+  const picture = async (name: Name) => {
     const b = await get(name);
-    // some servers already undo gzip on the way
-    const head = new Uint8Array(await b.slice(0, 2).arrayBuffer());
-    const s = head[0] === 0x1f && head[1] === 0x8b ? b.stream().pipeThrough(new DecompressionStream("gzip")) : b.stream();
-    return new Uint8Array(await new Response(s).arrayBuffer());
+    return createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }).catch(() => {
+      throw new Error(`Could not open ${String(name)}. This browser may be too old for AVIF pictures.`);
+    });
   };
-  const pic = async (name: string) => createImageBitmap(await get(name), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-  const heights = Promise.all(HEIGHTS.map(bin)).then((h) => {
-    const terrain = assemble(h[0]!, h[1]!, h[2]!);
-    ground(terrain, h[3]!);
-    return { terrain, rocks: h[3]! };
-  });
-  const [{ terrain, rocks }, p] = await Promise.all([heights, Promise.all(PICTURES.map(pic))]);
-  const read = (b: ImageBitmap) => {
-    const c = new OffscreenCanvas(b.width, b.height).getContext("2d", { willReadFrequently: true })!;
-    c.drawImage(b, 0, 0);
-    return c.getImageData(0, 0, b.width, b.height);
-  };
-  const [base, strip] = [read(p[0]!), read(p[1]!)];
-  const at = (d: ImageData, u: number, v: number): [number, number, number] => {
-    const k = (Math.min(d.height - 1, Math.max(0, Math.floor(v * d.height))) * d.width + Math.min(d.width - 1, Math.max(0, Math.floor(u * d.width)))) * 4;
-    return [(d.data[k]! / 255) ** 2.2, (d.data[k + 1]! / 255) ** 2.2, (d.data[k + 2]! / 255) ** 2.2];
-  };
+  // in the order they stand in line: first whatever still takes long once it is here
+  const files = Promise.all(heights).then(([base, strip, far]): Heights => ({ base, strip, far }));
+  const seeds = Promise.all([files, get("wood.bin")]).then(([heights, wood]): Seeds => ({ heights, wood, side, sun }));
+  const shapes = get("crags.bin").then(open).then(parseShapes);
+  const file = get("walls.bin");
+  const photo = { base: picture(Q.coarse.photo ? "base-half.avif" : "base.avif"), strip: picture("strip.avif"), far: picture("far.avif") };
+  const ground = files.then((f) => ask<Ground>("Laying the ground", helper.ground, f, () => layGround(f)));
   return {
-    terrain,
-    photo: { base: p[0]!, strip: p[1]!, far: p[2]! },
-    scans: p.slice(3, 8),
-    crags: { mesh: rocks, pics: p.slice(8) },
-    colour: (x, z) => {
-      const u = (x - STRIP.x) / STRIP.w;
-      const v = (z - STRIP.z) / STRIP.d;
-      return u > 0.01 && u < 0.99 && v > 0.03 && v < 0.97 ? at(strip, u, v) : at(base, x / SIZE + 0.5, z / SIZE + 0.5);
-    },
+    ground,
+    noise: ask<Noises>("Making noise", helper.noise, undefined, noises),
+    body: ask<BodyMesh>("Shaping the pilot", helper.body, Q.pilot.cell, async () => (await import("../scene/body")).buildBody(Q.pilot.cell)),
+    wood: seeds.then((s) => ask<Wood>("Planting the wood", helper.ground, s, () => plantWood(s))),
+    shapes,
+    walls: file.then(readWalls).catch(async (e: Error) => {
+      console.warn(`${e.message} The cliffs are carved here instead.`);
+      return carveWalls(...(await Promise.all([ground, shapes])));
+    }),
+    photo,
+    scans: Promise.all([picture("scan0.avif"), picture("scan1.avif"), picture("scan2.avif"), picture("scan3.avif"), picture("scan4.avif")]),
+    pics: Promise.all([picture("crag0.avif"), picture("crag1.avif"), picture("crag2.avif"), picture("crag3.avif")]),
   };
 };

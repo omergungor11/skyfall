@@ -6,19 +6,24 @@ export type Hand = Pick<Worker, "postMessage" | "terminate" | "onmessage" | "one
 export const PATIENCE = { silent: 8, all: 25 };
 /** and after which those with nothing left to do take over what the others are stuck on. */
 const STUCK = 2;
+/** First word of a worker: it has loaded and is at work, so silence no longer means that it never will answer, only that the computer is slow. */
+export const AT_WORK = "at work";
+/** Seconds for one long job, once its worker has said so. */
+const LONG = 90;
 const BEAT = 250;
 
 /** Gives up when nobody has called `heard` for a while. Beats are counted, not seconds: while this thread is busy the answers wait too. */
 const watch = (give: (why: string) => void, stuck = () => {}) => {
+  let { silent, all: most } = PATIENCE;
   let quiet = 0;
   let all = 0;
   const id = setInterval(() => {
     if (++quiet * BEAT === STUCK * 1000) stuck();
-    if (quiet * BEAT > PATIENCE.silent * 1000) stop(), give(`no answer for ${PATIENCE.silent} s`);
-    else if (++all * BEAT > PATIENCE.all * 1000) stop(), give(`not done after ${PATIENCE.all} s`);
+    if (quiet * BEAT > silent * 1000) stop(), give(`no answer for ${silent} s`);
+    else if (++all * BEAT > most * 1000) stop(), give(`not done after ${most} s`);
   }, BEAT);
   const stop = () => clearInterval(id);
-  return { heard: () => void (quiet = 0), stop };
+  return { heard: () => void (quiet = 0), wait: () => void (silent = most = LONG), stop };
 };
 
 /** One question to one worker; if that comes to nothing, `here` works it out on this thread. */
@@ -41,7 +46,7 @@ export const ask = <T>(what: string, make: () => Hand, question: unknown, here: 
     const clock = watch(fail);
     try {
       w = make();
-      w.onmessage = (e: MessageEvent<T>) => end(() => ok(e.data));
+      w.onmessage = (e: MessageEvent<T>) => ((e.data as unknown) === AT_WORK ? clock.wait() : end(() => ok(e.data)));
       w.onerror = (e) => fail(e.message || "it did not load");
       w.onmessageerror = () => fail("its answer could not be read");
       if (question !== undefined) w.postMessage(question);
@@ -101,6 +106,7 @@ export const share = <J, T>(what: string, n: number, make: () => Hand, first: un
         crew.add(w);
         w.onmessage = (e: MessageEvent<T>) => {
           clock.heard();
+          if ((e.data as unknown) === AT_WORK) return;
           if (!ready[k]) (out[k] = e.data), (ready[k] = true), missing--;
           if (!missing) end(out);
           else more();

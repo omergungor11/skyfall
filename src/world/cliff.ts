@@ -458,9 +458,9 @@ export const columns = (l: Lay): [number, number][] => {
   return out;
 };
 
-const A = 4; // cells of apron before a chunk: its first vertices belong to a cell of four metres that the neighbour shares
-const S = N + A + 3; // lattice points along a chunk; `kept` holds a layer of them
-const B = (S - 1) / 2; // two-metre blocks along it
+export const A = 4; // cells of apron before a chunk: its first vertices belong to a cell of four metres that the neighbour shares
+export const S = N + A + 3; // lattice points along a chunk; `kept` holds a layer of them
+export const B = (S - 1) / 2; // two-metre blocks along it
 const f = new Float32Array(S * S * S);
 const id = new Int32Array(S * S * S);
 const need = new Uint8Array(S * S * S);
@@ -496,8 +496,8 @@ const window_ = (l: Lay, i0: number, j0: number) => {
   return { lo: run((a, b) => (a < b ? a : b)), hi: run((a, b) => (a > b ? a : b)) };
 };
 
-/** Surface nets over one column of chunks. */
-export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
+/** Surface nets over one column of chunks. `see` is shown what each came from, before it is packed: for scripts/world/walls.ts. */
+export const mesh = (l: Lay, a: number, c: number, see?: (live: number[], f: Float32Array, tri: Int32Array) => void): Chunk[] => {
   const F = carve(l);
   const { mask, deep, h } = l;
   const i0 = a * N - A, j0 = c * N - A;
@@ -649,6 +649,7 @@ export const mesh = (l: Lay, a: number, c: number): Chunk[] => {
         if (y === y && s > 0 !== y > 0) quad(k, 1, S, s > 0);
       }
     t = swept(n, t);
+    if (t) see?.(live, f, tri.slice(0, t));
     if (t) out.push(pack(l, F.any, [STRIP.x + i0 + A + 0.5, y0 + A, STRIP.z + j0 + A + 0.5], n, t));
   }
   return out;

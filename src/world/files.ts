@@ -1,0 +1,22 @@
+// Written by scripts/world/files.ts: bytes and hash of everything in public/world.
+export const FILES = {
+  "base-half.avif": [934111, "5193bf9d"],
+  "base.avif": [3976482, "7c8469bb"],
+  "base.bin": [2681840, "ad061361"],
+  "crag0.avif": [210412, "a6db76a8"],
+  "crag1.avif": [226286, "3fe4cf5e"],
+  "crag2.avif": [187565, "96823e92"],
+  "crag3.avif": [161953, "222ab55b"],
+  "crags.bin": [175507, "33966f55"],
+  "far.avif": [987234, "7ee8e544"],
+  "far.bin": [1898039, "7d62b025"],
+  "scan0.avif": [373863, "44efbaf4"],
+  "scan1.avif": [476136, "cfe6581a"],
+  "scan2.avif": [592144, "d38d907c"],
+  "scan3.avif": [479480, "a9413aad"],
+  "scan4.avif": [406665, "7e32cb50"],
+  "strip.avif": [2448072, "a1f7c01d"],
+  "strip.bin": [1280656, "9ac37c37"],
+  "walls.bin": [4225612, "3617eb4e"],
+  "wood.bin": [57764, "c3c91801"],
+} as const;

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy", "scipy", "pillow"]
+# dependencies = ["numpy", "scipy", "pillow>=11.3"]
 # ///
 """Finds the streams in public/world and writes src/world/river.ts.
 
@@ -9,24 +9,18 @@
 Where water runs comes from the heights (every cell drains to its lowest neighbour); where it
 lies and how wide it is comes from the pale, colourless bed seen in the photograph.
 """
-import gzip, heapq, os, sys
+import heapq, os, sys
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
+from heights import unpack
 
 Image.MAX_IMAGE_PIXELS = None
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")
 SIZE, N, SEA = 8192, 2048, 780
 CELL = SIZE / N
 
-def heights():
-    raw = np.frombuffer(gzip.decompress(open(f"{ROOT}/public/world/base.bin", "rb").read()), np.uint8).astype(np.int64)
-    z = (raw[:N*N] << 8) | raw[N*N:]
-    d = ((z >> 1) ^ -(z & 1)).reshape(N, N)
-    d[:, 0] = np.cumsum(d[:, 0])
-    return (np.cumsum(d, 1) & 0xffff) / 16 - 200
-
-H = heights()
+H = unpack(open(f"{ROOT}/public/world/base.bin", "rb").read(), N, N) / 16 - 200
 
 # priority flood: fill every pit, so that each cell has a way out of the map
 flat = H.ravel().tolist()
@@ -62,7 +56,7 @@ for head in sorted(np.flatnonzero(wet & (fed == 0)).tolist(), key=lambda k: area
     lines.append(line)
 lines.sort(key=len, reverse=True)
 
-img = np.asarray(Image.open(f"{ROOT}/public/world/base.jpg").convert("RGB"), np.float32) / 255
+img = np.asarray(Image.open(f"{ROOT}/public/world/base.avif").convert("RGB"), np.float32) / 255
 r, g, b = img[..., 0], img[..., 1], img[..., 2]
 lum = .3*r + .55*g + .15*b
 # bed: pale and without the green of the meadows
@@ -127,7 +121,7 @@ with open(f"{ROOT}/src/world/river.ts", "w") as f:
 print(len(out), "streams,", sum(map(len, out)), "points")
 
 if len(sys.argv) > 1:
-    im = Image.open(f"{ROOT}/public/world/base.jpg").convert("RGB"); d = ImageDraw.Draw(im)
+    im = Image.open(f"{ROOT}/public/world/base.avif").convert("RGB"); d = ImageDraw.Draw(im)
     for c in out:
         for side in (-1, 1):
             T = np.gradient(c[:, :2], axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-9

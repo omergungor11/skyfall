@@ -1,11 +1,11 @@
 # /// script
-# dependencies = ["numpy", "scipy", "pillow", "fast-simplification"]
+# dependencies = ["numpy", "scipy", "pillow>=11.3", "fast-simplification"]
 # ///
 """Turns CC0 rock scans from Poly Haven into the crags that stand out of the walls.
 
     uv run scripts/world/crags.py <cache folder>
 
-Writes public/world/crags.bin (three levels of detail per shape) and crag0..3.jpg
+Writes public/world/crags.bin (three levels of detail per shape) and crag0..3.avif
 (rg = normal in the shape's frame, b = brightness and hollows around one half).
 """
 import gzip, json, os, struct, sys, urllib.request as web
@@ -13,6 +13,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 import fast_simplification
+from pictures import save
 
 C = os.path.abspath(sys.argv[1]); OUT = os.path.join(os.path.dirname(__file__), "../../public/world")
 UA = {"User-Agent": "skyfall-build"}
@@ -142,7 +143,7 @@ def bake(P, N, UV, F, diff, nor, half):
 blob = struct.pack("<I", len(SHAPES))
 for i, (name, a, b) in enumerate(SHAPES):
     P, N, UV, F, diff, nor, half = cut(name, a, b)
-    bake(P, N, UV, F, diff, nor, half).save(f"{OUT}/crag{i}.jpg", quality=86, subsampling=0)
+    save(bake(P, N, UV, F, diff, nor, half), f"{OUT}/crag{i}.avif", 75)
     # weld the seams of the texture atlas, so the decimator sees one surface
     key, first, same = np.unique(np.round(P * 1e5).astype(np.int64), axis=0, return_index=True, return_inverse=True)
     P2 = P[first].astype(np.float32); F2 = same.reshape(-1)[F].astype(np.int32)
@@ -168,4 +169,4 @@ for i, (name, a, b) in enumerate(SHAPES):
 
 with open(f"{OUT}/crags.bin", "wb") as f:
     f.write(gzip.compress(blob, 9, mtime=0))
-print("added", sum(os.path.getsize(f"{OUT}/{n}") for n in ["crags.bin"] + [f"crag{i}.jpg" for i in range(len(SHAPES))]) // 1024, "KB")
+print("added", sum(os.path.getsize(f"{OUT}/{n}") for n in ["crags.bin"] + [f"crag{i}.avif" for i in range(len(SHAPES))]) // 1024, "KB")

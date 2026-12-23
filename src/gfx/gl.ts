@@ -34,13 +34,14 @@ const compile = (gl: GL, type: number, src: string, name: string) => {
   const s = gl.createShader(type)!;
   gl.shaderSource(s, src);
   gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+  const check = () => {
+    if (gl.getShaderParameter(s, gl.COMPILE_STATUS) || gl.isContextLost()) return;
     const log = gl.getShaderInfoLog(s) ?? "";
     const line = Number(/ERROR: \d+:(\d+)/.exec(log)?.[1] ?? 0);
     const near = src.split("\n").slice(Math.max(0, line - 3), line + 2).join("\n");
     throw new Error(`shader ${name}: ${log}\n${near}`);
-  }
-  return s;
+  };
+  return { s, check };
 };
 
 const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler3D; precision highp sampler2DArray; precision highp sampler2D; precision highp sampler2DShadow; precision highp usampler2D;\n";
@@ -62,27 +63,56 @@ vec4 grad_(sampler2DArray s, vec3 p, vec2 x, vec2 y){ float k = exp2(uMip); retu
 #define textureGrad grad_
 `;
 
+/** Programs nobody has asked anything of yet. Asking waits until the driver has built them, and it builds several side by side. */
+const unasked = new Set<{ prog: WebGLProgram; ask: () => void }>();
+/** Goes on once every program so far is built, without waiting for the driver on this thread, and then speaks up for any that failed. */
+export function* built(gl: GL): Generator<string | Promise<unknown>, void> {
+  const ext = gl.getExtension("KHR_parallel_shader_compile");
+  while (ext && !gl.isContextLost() && [...unasked].some((p) => !gl.getProgramParameter(p.prog, ext.COMPLETION_STATUS_KHR))) yield new Promise((r) => setTimeout(r, 8));
+  yield "programs built";
+  for (const p of unasked) {
+    p.ask();
+    yield "program";
+  }
+}
+
 /** `keep` names vertex outputs to be captured by transform feedback, interleaved. */
 export const createProgram = (gl: GL, name: string, vs: string, fs: string, keep?: string[]): Program => {
   const prog = gl.createProgram()!;
-  gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, HEAD + vs, name + ".vert"));
-  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, HEAD + BIAS + fs, name + ".frag"));
+  const parts = [compile(gl, gl.VERTEX_SHADER, HEAD + vs, name + ".vert"), compile(gl, gl.FRAGMENT_SHADER, HEAD + BIAS + fs, name + ".frag")];
+  for (const p of parts) gl.attachShader(prog, p.s);
   if (keep) gl.transformFeedbackVaryings(prog, keep, gl.INTERLEAVED_ATTRIBS);
   gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS))
-    throw new Error(`link ${name}: ${gl.getProgramInfoLog(prog)}`);
   const uniforms: Program["uniforms"] = new Map();
-  gl.useProgram(prog);
-  let unit = 0;
-  const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number;
-  for (let i = 0; i < n; i++) {
-    const u = gl.getActiveUniform(prog, i)!;
-    const loc = gl.getUniformLocation(prog, u.name)!;
-    const sampler = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_3D || u.type === gl.SAMPLER_2D_SHADOW || u.type === gl.SAMPLER_2D_ARRAY || u.type === gl.UNSIGNED_INT_SAMPLER_2D;
-    uniforms.set(u.name.replace("[0]", ""), { loc, type: u.type, unit: sampler ? unit : -1 });
-    if (sampler) gl.uniform1i(loc, unit++);
-  }
-  return { prog, uniforms };
+  const me = { prog, ask: () => {
+    unasked.delete(me);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS) && !gl.isContextLost()) {
+      for (const p of parts) p.check();
+      throw new Error(`link ${name}: ${gl.getProgramInfoLog(prog)}`);
+    }
+    gl.useProgram(prog);
+    let unit = 0;
+    const n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number;
+    for (let i = 0; i < n; i++) {
+      const u = gl.getActiveUniform(prog, i)!;
+      const loc = gl.getUniformLocation(prog, u.name)!;
+      const sampler = u.type === gl.SAMPLER_2D || u.type === gl.SAMPLER_3D || u.type === gl.SAMPLER_2D_SHADOW || u.type === gl.SAMPLER_2D_ARRAY || u.type === gl.UNSIGNED_INT_SAMPLER_2D;
+      uniforms.set(u.name.replace("[0]", ""), { loc, type: u.type, unit: sampler ? unit : -1 });
+      if (sampler) gl.uniform1i(loc, unit++);
+    }
+  } };
+  unasked.add(me);
+  return { prog, get uniforms() { return unasked.has(me) && me.ask(), uniforms; } };
+};
+
+const kept = new WeakMap<GL, Map<string, Program>>();
+/** One program for all who ask with the same words: for passes that come up again and again while the maps are made. */
+export const keptProgram = (gl: GL, name: string, vs: string, fs: string): Program => {
+  let all = kept.get(gl);
+  if (!all) kept.set(gl, (all = new Map()));
+  let p = all.get(vs + fs);
+  if (!p) all.set(vs + fs, (p = createProgram(gl, name, vs, fs)));
+  return p;
 };
 
 /** Bind a program and set uniforms by name; names the shader dropped are ignored. */

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ask, PATIENCE, share } from "../src/world/work";
+import { ask, AT_WORK, PATIENCE, share } from "../src/world/work";
 import type { Hand } from "../src/world/work";
 
 /** A worker that answers `job` with `job * 2`, unless it is told to fail. */
@@ -69,5 +69,20 @@ describe("work for other threads", () => {
     for (const bad of ["throws", "garbled", "silent"] as const) expect((await see(ask("t", () => hand(bad), 4, () => 7)))?.v).toBe(7);
     expect((await see(ask("t", () => { throw new Error("no"); }, 4, () => 7)))?.v).toBe(7);
     expect(said).toHaveBeenCalledTimes(4);
+  });
+  it("has all the time it needs on a slow computer once it has begun, but not for ever", async () => {
+    const begun = (after: number): Hand => {
+      const w = hand("silent");
+      setTimeout(() => w.onmessage?.call(w as Worker, { data: AT_WORK } as MessageEvent), 100);
+      if (after) setTimeout(() => w.onmessage?.call(w as Worker, { data: 7 } as MessageEvent), after);
+      return w;
+    };
+    const slow = await see(ask("t", () => begun(30_000), 4, () => 0));
+    expect(slow?.v).toBe(7);
+    expect(said).not.toHaveBeenCalled();
+    let r: number | null = null;
+    void ask("t", () => begun(0), 4, () => 5).then((v) => (r = v));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(r).toBe(5);
   });
 });
