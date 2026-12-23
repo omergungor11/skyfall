@@ -13,14 +13,27 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #menu button:hover, #end button:hover { background: #ff5a1f; }
 #menu #play, #end #home { background: #10151cb8; }
 #menu #play:hover, #end #home:hover { background: #10151ce6; }
-#views { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 1px 3px #000c; }
-#views legend { float: left; padding: 0 12px 0 0; }
-#views input { position: absolute; opacity: 0; }
-#views span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
-#views input:checked + span { background: #10151ce6; border-color: #f0480f; }
-#views input:focus-visible + span { outline: 2px solid #ff6a2b; outline-offset: 2px; }
+.pick { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 1px 3px #000c; }
+.pick + .pick { margin-top: 0; }
+.pick legend { float: left; padding: 0 12px 0 0; }
+.pick input { position: absolute; opacity: 0; }
+.pick span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
+.pick input:checked + span { background: #10151ce6; border-color: #f0480f; }
+.pick input:focus-visible + span { outline: 2px solid #ff6a2b; outline-offset: 2px; }
+#now { font-style: normal; opacity: 0.75; }
+#reload { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#title #note { grid-column: 1 / -1; margin: 0; font-size: 16px; font-weight: 500; }
+#title #note:not(:empty) + #keys, #title #note:empty, #back, #title #nokeys { display: none; }
+#menu #note button { padding: 4px 10px; margin-left: 10px; font-size: 16px; background: #10151cb8; }
+#menu #note button:hover { background: #10151ce6; }
 #title #keys { grid-column: 1 / -1; margin: 6px 0 0; font-size: 16px; font-weight: 500; }
 #keys b { margin-left: 14px; font-weight: 700; }
+/* a phone or a tablet: nothing to steer with, so only the film is offered */
+.touch #fly, .touch #views, .touch #keys { display: none; }
+.touch #menu { grid-template-columns: auto; }
+.touch #menu #play { background: #f0480f; }
+.touch #title #nokeys { display: block; margin: 0; padding: 0 16px; font-size: 17px; text-wrap: balance; }
+.touch #back { display: block; }
 #hint { position: fixed; left: 0; right: 0; bottom: 19vh; margin: 0; text-align: center; font-size: 26px; font-weight: 600; text-shadow: 0 1px 3px #000c, 0 0 22px #000c; pointer-events: none; }
 #end { position: fixed; inset: 0; display: grid; grid-template-columns: auto auto; place-content: center; justify-items: center; gap: 12px; text-align: center; text-shadow: 0 1px 3px #000c, 0 0 24px #000a; }
 #end h2 { grid-column: 1 / -1; margin: 0; font-size: clamp(40px, 7vw, 96px); line-height: 1; letter-spacing: -0.02em; }
@@ -36,4 +49,4 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #bar.idle { opacity: 0; }
 #bar:focus-within { opacity: 1; }
 #seek { flex: 1; accent-color: #f0480f; min-width: 60px; }
-@media (max-width: 640px) { .tele { gap: 14px; } .tele b { font-size: 24px; } #hud { left: 16px; bottom: 60px; } #views { flex-wrap: wrap; justify-content: center; } #snd, #data { display: none; } }
+@media (max-width: 640px) { .tele { gap: 14px; } .tele b { font-size: 24px; } #hud { left: 16px; bottom: 60px; } .pick { flex-wrap: wrap; justify-content: center; } #snd, #data { display: none; } }

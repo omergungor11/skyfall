@@ -15,7 +15,7 @@ import { CLOUDSHADE, SHADOW } from "./land";
 import type { Wood } from "../world/ground";
 import type { Flight, Sample } from "../physics/flight";
 import { noise2, rng } from "../math/noise";
-import { add, cross, norm, scale, smoothstep, sub } from "../math/vec";
+import { smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 
 type U = Record<string, UniformValue>;
@@ -451,9 +451,17 @@ const TRAIL = 420;
 export class Smoke {
   private mesh: Mesh;
   private prog: Program;
-  private buf = new Float32Array(TRAIL * 2 * 6 * 8);
+  private buf = new Float32Array(TRAIL * 2 * 2 * 8);
+  private corners: number;
   constructor(private gl: GL) {
-    this.mesh = createMesh(gl, [3, 4, 1], this.buf.length);
+    const index: number[] = [];
+    for (let k = 0; k < 2; k++)
+      for (let i = 1; i < TRAIL; i++) {
+        const c = (k * TRAIL + i) * 2;
+        index.push(c - 2, c - 1, c, c - 1, c + 1, c);
+      }
+    this.mesh = createMesh(gl, [3, 4, 1], this.buf.length, new Uint32Array(index));
+    this.corners = index.length;
     this.prog = createProgram(gl, "smoke",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 aU; layout(location=2) in float aA; ${COMMON}${DEPTH}
 out vec3 vRel; out vec4 vU; out float vA; void main(){ vRel=aP; vU=aU; vA=aA; gl_Position = logz(uVP*vec4(aP,1.)); }`,
@@ -482,40 +490,46 @@ void main(){
     this.mesh.count = 0;
     if (end <= start + 0.05) return;
     const b = this.buf;
-    let o = 0;
     const span = end - start;
-    for (let k = 0; k < 2; k++) {
-      let prev: number[][] | null = null;
-      for (let i = 0; i < TRAIL; i++) {
-        // finer steps next to the pilot
-        const q = 1 - i / (TRAIL - 1);
-        const te = end - span * (1 - q) * (1 - q) - (0);
-        const s = sampleAt(f, te);
-        const age = t - te;
-        const qz = quatZ(s);
-        const qx = quatX(s);
+    // 840 points a frame: worked out in plain numbers, or the garbage collector would be heard
+    for (let i = 0; i < TRAIL; i++) {
+      // finer steps next to the pilot
+      const q = 1 - i / (TRAIL - 1);
+      const te = end - span * (1 - q) * (1 - q);
+      const s = sampleAt(f, te);
+      const age = t - te;
+      const qz = quatZ(s);
+      const qx = quatX(s);
+      const drift = Math.min(age, 14);
+      const w = 0.07 + 1.25 * Math.pow(age, 0.7);
+      const a = smoothstep(s0, s0 + 0.5, te) * (1 - smoothstep(s1 - 0.6, s1, te)) * 0.6 * Math.exp(-age * 0.42) * smoothstep(14, 11, age);
+      const [dx, dy, dz] = s.v;
+      for (let k = 0; k < 2; k++) {
         const side = (k ? 1 : -1) * (0.27 + 0.1 * Math.min(age, 3));
-        const drift = Math.min(age, 14);
-        const c: Vec3 = [
-          s.p[0] - qz[0] * 0.95 + qx[0] * side - 1.2 * drift + 0.5 * drift * noise2(te * 1.7, 3 + k),
-          s.p[1] - qz[1] * 0.95 + qx[1] * side - 0.25 * drift + 0.55 * drift * noise2(te * 1.9, 13 + k),
-          s.p[2] - qz[2] * 0.95 + qx[2] * side + 0.6 * drift + 0.5 * drift * noise2(te * 1.5, 23 + k),
-        ];
-        const rel = sub(c, cam);
-        const dir = norm(s.v);
-        const wide = norm(cross(dir, norm(rel)));
-        const w = 0.07 + 1.25 * Math.pow(age, 0.7);
-        const a = smoothstep(s0, s0 + 0.5, te) * (1 - smoothstep(s1 - 0.6, s1, te)) * 0.6 * Math.exp(-age * 0.42) * smoothstep(14, 11, age);
-        const arc = te * 60;
-        const L = add(rel, scale(wide, -w));
-        const R = add(rel, scale(wide, w));
-        const cur = [[...L, -1, arc, age, k * 0.37, a], [...R, 1, arc, age, k * 0.37, a]];
-        if (prev) for (const v of [prev[0]!, prev[1]!, cur[0]!, prev[1]!, cur[1]!, cur[0]!]) (b.set(v, o), (o += 8));
-        prev = cur;
+        const x = s.p[0] - qz[0] * 0.95 + qx[0] * side - 1.2 * drift + 0.5 * drift * noise2(te * 1.7, 3 + k) - cam[0];
+        const y = s.p[1] - qz[1] * 0.95 + qx[1] * side - 0.25 * drift + 0.55 * drift * noise2(te * 1.9, 13 + k) - cam[1];
+        const z = s.p[2] - qz[2] * 0.95 + qx[2] * side + 0.6 * drift + 0.5 * drift * noise2(te * 1.5, 23 + k) - cam[2];
+        // across the way flown and the line of sight
+        const cx = dy * z - dz * y;
+        const cy = dz * x - dx * z;
+        const cz = dx * y - dy * x;
+        const l = w / Math.max(1e-9, Math.sqrt(cx * cx + cy * cy + cz * cz));
+        for (let e = 0; e < 2; e++) {
+          const o = ((k * TRAIL + i) * 2 + e) * 8;
+          const m = e ? l : -l;
+          b[o] = x + cx * m;
+          b[o + 1] = y + cy * m;
+          b[o + 2] = z + cz * m;
+          b[o + 3] = e ? 1 : -1;
+          b[o + 4] = te * 60;
+          b[o + 5] = age;
+          b[o + 6] = k * 0.37;
+          b[o + 7] = a;
+        }
       }
     }
-    updateMesh(this.gl, this.mesh, b, o);
-    this.mesh.count = o / 8;
+    updateMesh(this.gl, this.mesh, b, b.length);
+    this.mesh.count = this.corners;
   }
   draw(frame: U, maps: U) {
     if (!this.mesh.count) return;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FILES } from "../src/world/files";
-import { fetcher, Missing } from "../src/world/load";
-import type { Name } from "../src/world/load";
+import { fetcher, Missing } from "../src/world/fetch";
+import type { Name } from "../src/world/fetch";
 import { run, take } from "../src/steps";
 import type { Steps } from "../src/steps";
 
@@ -31,6 +31,12 @@ const server = (how: (name: Name, time: number) => "fine" | "cut" | "gone" = () 
 };
 
 describe("the download", () => {
+  it("is on its way before the thread is free again", () => {
+    const s = server();
+    const get = fetcher(() => {}, s.get, 1);
+    for (const n of names) void get(n);
+    expect(s.log).toEqual(names.slice(0, 3));
+  });
   it("goes in the order asked, three at a time, and tells the share of bytes that is here", async () => {
     const s = server();
     const told: number[] = [];

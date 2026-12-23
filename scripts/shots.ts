@@ -15,7 +15,7 @@ const b = await chromium.launch({ channel: "chrome", headless: true, args: ["--u
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on("console", (m) => m.type() === "error" && console.log("page:", m.text()));
 p.on("pageerror", (e) => console.log("page error:", e.message));
-await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&size=${size}`);
+await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&size=${size}` + (process.env.Q ?? ""));
 await p.waitForFunction(() => "skyfall" in window || "skyfallError" in window, null, { timeout: 60000 });
 const broken = await p.evaluate(() => (window as any).skyfallError);
 if (broken) { console.error(broken); await b.close(); process.exit(1); }

@@ -21,11 +21,20 @@
     <div id="title"><h1>Skyfall</h1><p id="sub">Building the mountain</p><div id="menu" hidden>
         <button id="fly">Fly it yourself</button>
         <button id="play">Watch the film</button>
-        <fieldset id="views"><legend>Camera while flying</legend>
+        <p id="nokeys">Flying takes a computer with a keyboard. The film plays here too.</p>
+        <fieldset id="views" class="pick"><legend>Camera while flying</legend>
           <label><input type="radio" name="view" value="Helmet" /><span>Helmet</span></label>
           <label><input type="radio" name="view" value="Chase" /><span>Chase</span></label>
           <label><input type="radio" name="view" value="Free" /><span>Free, drag to look</span></label>
         </fieldset>
+        <fieldset id="levels" class="pick" aria-describedby="reload"><legend>Picture</legend>
+          <label><input type="radio" name="level" value="auto" /><span>Auto<i id="now"></i></span></label>
+          <label><input type="radio" name="level" value="low" /><span>Low</span></label>
+          <label><input type="radio" name="level" value="medium" /><span>Medium</span></label>
+          <label><input type="radio" name="level" value="high" /><span>High</span></label>
+          <small id="reload">Changing it opens the page again</small>
+        </fieldset>
+        <p id="note" role="status"></p>
         <p id="keys"><b>Space</b> jump, then open the parachute <b>W A S D</b> fly <b>C</b> camera <b>R</b> again</p>
       </div></div>
     <p id="hint" role="status"></p>
@@ -36,6 +45,7 @@
       <button id="cam">Film</button>
       <button id="snd">Sound on</button>
       <button id="data">Data</button>
+      <button id="back">Menu</button>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
