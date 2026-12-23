@@ -47,6 +47,7 @@ const start = async () => {
   const r = new Renderer(gl, world, flight, body, lay);
   const [cliffs, crags] = await walls;
   r.land.addCliffs(cliffs);
+  walls = null!; // or the closures below would hold on to 35 MB of drawn rock
   // without carved walls the crags sit on the grid's, and those are what a player hits
   r.crags.stand(cliffs ? crags : placeCrags(terrain, flight, r.crags.shapes, { ...lay, mask: new Uint8Array(lay.mask.length) }));
   const player = new Player(terrain, r.crags.boxes, r.solids(cliffs ? new Walls(lay, cliffs) : undefined));
