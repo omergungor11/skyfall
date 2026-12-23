@@ -125,7 +125,9 @@ void main(){
   float d = distance(iP.xyz, uCam)*uWide;
   float there = uForm == 0 ? fades(d, ${num(TREES.near)}) : uForm == 1 ? grows(d, ${num(TREES.near)})*fades(d, ${num(TREES.mid)}) : grows(d, ${num(TREES.mid)});
   float size = iP.w*smoothstep(${num(TREES.gone)}, ${num(TREES.gone * 0.96)}, d), one = smoothstep(${num(TREES.lone * 0.8)}, ${num(TREES.lone)}, d);
-  if (uForm == 2 && gl_VertexID > 3) there *= 1.-one;
+  // of three crossed cards the first closes, turns to the camera behind the other two, and opens again to take their place
+  bool turned = uForm == 2 && gl_VertexID < 4 && one > .5;
+  if (uForm == 2) there *= gl_VertexID < 4 ? abs(2.*one-1.) : 1.-smoothstep(.6, 1., one);
   if (there*size <= 0.) { gl_Position = vec4(2.); return; }
   float a = iR.x*6.28; mat2 r = mat2(cos(a),sin(a),-sin(a),cos(a)); vec3 p = aP; vec3 T = aT; float kind = floor(iR.y/${num(KIND)}); int id = int(iR.y - kind*${num(KIND)});
   float wide = .8+.55*fract(iR.x*7.);
@@ -142,11 +144,10 @@ void main(){
   else if (kind == ${SNAG}. && aT.x >= 0. && aT.x < 1.5) p.xz *= aT.z == 0. && aT.y == .5 ? .22 : .5;
   p.xz = r*p.xz*wide;
   vN = kind == ${BROADLEAF}. ? normalize(vec3(p.x, (p.y-.5)*.8+.02, p.z)) : normalize(vec3(p.x, .10+.05*p.y, p.z));
-  if (uForm == 2 && one > 0.) {
-    // one card is left: it turns to face the camera, lit as the round crown it stands for
-    vec2 own = r*vec2(1.,0.), to = normalize(uCam.xz-iP.xz), side = vec2(-to.y, to.x); if (dot(side,own) < 0.) side = -side;
-    float across = dot(p.xz, own); p.xz = across*normalize(mix(own, side, one));
-    vN = normalize(mix(vN, vec3(side*sign(across)+to*.7, .10+.05*p.y).xzy, one));
+  if (turned) {
+    // lit as the round crown it stands for
+    vec2 to = normalize(uCam.xz-iP.xz), side = vec2(-to.y, to.x); float across = dot(p.xz, r*vec2(1.,0.));
+    p.xz = across*side; vN = normalize(vec3(side*sign(across)+to*.7, .10+.05*p.y).xzy);
   }
   p.xz *= there;
   vQ = p*size; vec3 P = iP.xyz + vQ; P.xz += .012*size*p.y*p.y*sin(uTime*1.3+iR.x*30.);
