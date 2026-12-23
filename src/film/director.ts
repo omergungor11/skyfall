@@ -37,8 +37,8 @@ const smoothPath = (f: Flight, t: number, w: number): Vec3 => {
   return scale(s, 1 / 7);
 };
 
-/** From the helmet: along the flight once flying, out over the edge while standing. */
-/** `level`: the head stays level with the turn instead of looking where the belly points, which is out of it. */
+/** From the helmet: along the flight once flying, out over the edge while standing.
+ *  `level`: the head stays level with the turn instead of looking where the belly points, which is out of it. */
 export const povAt = (f: Flight, t: number, head: Vec3, level = false): Camera => {
   const s = sampleFlight(f, t);
   const hung = s.phase >= Phase.Deploy;

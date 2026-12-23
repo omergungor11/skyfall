@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+## D-013: W ile A/D birlikte dönerek dalış yapar, kamera dönüşün dışına bakmaz (2026-12-23)
+**Karar**: W basılıyken dönüşte pilot 22 derece daha fazla yatar ve dönmeye yetecek kaldırmayı korur (`flight.ts` `CARVE`). Oyuncu kameraları ileri yönü hesaplarken yatışı çıkarır; Chase dönüşün iç yanına kayar.
+**Gerekçe**: Dalış kaldırmayı 0,2 g'ye indiriyordu, yatan gövdenin dönecek kuvveti kalmıyordu; iki kamera da dönüşün ilk saniyesinde ters yöne kayıyordu. Oyuncu bunu "tek tuşum çalışıyor" diye anlattı.
+**Etki**: Tek başına W ve D v0.9'daki gibi (`test/turn.test.ts`). W+D'nin hızı v0.9'dakinden biraz düşük: sert dönüş sürükleme demek. Film değişmedi.
+
 ## D-012: Üç görüntü seviyesi tek tabloda, değişince sayfa yeniden açılır (2026-12-23)
 **Karar**: `gfx/quality.ts` seviyeye bağlı her sayıyı tutar (`Q`). Seviyeyi ilk ziyarette kısa bir test (`gfx/level.ts`) ya da kullanıcı seçer. Uçuş, çarpışma ve ağaçların yeri seviyeye göre değişmez. Fotoğraflar ve bake'ler GPU'da sıkıştırılır; oyulmuş duvarlar ve ağaç yerleri dosyadan gelir (`walls.bin`, `wood.bin`), duvar dosyası yoksa tarayıcıda hesaplanır.
 **Gerekçe**: Pikseli dokuzda bire indirmek ağır kareyi yalnız 1,5 kat hızlandırıyordu; yük ağaç, taş ve çizim çağrılarındaydı. Uçarken seviye değiştirmek bütün dokuları yeniden kurmak demekti.
