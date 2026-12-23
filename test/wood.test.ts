@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { world } from "./world";
-import { FADE, join, KIND, plant, Stand, TREE } from "../src/scene/wood";
+import { join } from "../src/scene/runs";
+import { FADE, KIND, plant, Stand, TREE } from "../src/scene/wood";
 import { simulate } from "../src/physics/flight";
 import { fbm, noise2 } from "../src/math/noise";
 import { lookAt, mul4, perspective } from "../src/math/vec";

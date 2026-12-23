@@ -1,5 +1,5 @@
 import type { Frustum, GL, Mesh, Program, UniformValue } from "../gfx/gl";
-import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
+import { createMesh, createProgram, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
 import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
@@ -7,13 +7,15 @@ import { STREAMS } from "../world/river";
 import { clamp, smoothstep } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { CLOUDSHADE } from "./land";
+import { join } from "./runs";
+import type { Run } from "./runs";
 
 type U = Record<string, UniformValue>;
 /** How far the gravel reaches past the pale bed, in half widths. */
 const BANK = 1.6;
 const ACROSS = 13;
 const STRIDE = 8;
-const RUN = 32; // points per mesh, for culling
+const RUN = 32; // points per stretch, for culling
 
 /** Points of the bed with their half widths, hashed by 16 m cells, so trees can keep their feet dry. Each cell also lists what lies up to two cells away. */
 let grid: Map<number, number[]> | null = null;
@@ -38,9 +40,13 @@ export const inStream = (x: number, z: number, margin = 1.5): boolean => {
 
 /** Streams as ribbons draped on the ground: a gravel bed with glacial water running in it. */
 export class Water {
-  private runs: { mesh: Mesh; lo: Vec3; hi: Vec3 }[] = [];
+  private mesh: Mesh;
+  /** stretches of the one index list */
+  private runs: (Run & { lo: Vec3; hi: Vec3 })[] = [];
   private prog: Program;
   constructor(private gl: GL, t: Terrain) {
+    const v: number[] = [];
+    const idx: number[] = [];
     for (const s of STREAMS) {
       // twice as fine as stored, so the ribbon follows the ground
       const p: [number, number, number][] = [];
@@ -71,24 +77,24 @@ export class Water {
         }
         rows.push(row);
       }
+      const base = v.length / STRIDE;
+      for (const row of rows) v.push(...row);
       for (let i0 = 0; i0 < n - 1; i0 += RUN) {
-        const v: number[] = [];
         const lo: Vec3 = [1e9, 1e9, 1e9], hi: Vec3 = [-1e9, -1e9, -1e9];
         const i1 = Math.min(n - 1, i0 + RUN);
-        const idx: number[] = [];
-        for (let i = i0; i <= i1; i++) {
-          v.push(...rows[i]!);
+        const first = idx.length;
+        for (let i = i0; i <= i1; i++)
           for (let k = 0; k < ACROSS; k++)
             for (let a = 0; a < 3; a++) (lo[a] = Math.min(lo[a]!, rows[i]![k * STRIDE + a]!)), (hi[a] = Math.max(hi[a]!, rows[i]![k * STRIDE + a]!));
-        }
-        for (let i = 0; i < i1 - i0; i++)
+        for (let i = i0; i < i1; i++)
           for (let k = 0; k < ACROSS - 1; k++) {
-            const a = i * ACROSS + k, b = a + ACROSS;
+            const a = base + i * ACROSS + k, b = a + ACROSS;
             idx.push(a, b, a + 1, a + 1, b, b + 1);
           }
-        this.runs.push({ mesh: createMesh(gl, [3, 4, 1], new Float32Array(v), new Uint32Array(idx)), lo, hi });
+        this.runs.push({ first, n: idx.length - first, d: 0, lo, hi });
       }
     }
+    this.mesh = createMesh(gl, [3, 4, 1], new Float32Array(v), new Uint32Array(idx));
     this.prog = createProgram(gl, "water",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 aF; layout(location=2) in float aR; uniform vec3 uCam; uniform mat4 uVP;${DEPTH} out vec3 vRel; out vec4 vF; out float vRise;
 void main(){ vRel = aP-uCam; vF = aF; vRise = aR;
@@ -178,9 +184,8 @@ void main(){
     const gl = this.gl;
     gl.disable(gl.CULL_FACE);
     use(gl, this.prog, frame, maps);
-    for (const r of this.runs) {
-      if (!see([r.lo[0] - cam[0], r.lo[1] - cam[1] - 2, r.lo[2] - cam[2]], [r.hi[0] - cam[0], r.hi[1] - cam[1] + 40, r.hi[2] - cam[2]])) continue;
-      drawMesh(gl, r.mesh);
-    }
+    const seen = this.runs.filter((r) => see([r.lo[0] - cam[0], r.lo[1] - cam[1] - 2, r.lo[2] - cam[2]], [r.hi[0] - cam[0], r.hi[1] - cam[1] + 40, r.hi[2] - cam[2]]));
+    gl.bindVertexArray(this.mesh.vao);
+    for (const r of join(seen, 16)) gl.drawElements(gl.TRIANGLES, r.n, gl.UNSIGNED_INT, r.first * 4);
   }
 }

@@ -7,6 +7,8 @@ import type { Vec3 } from "../math/vec";
 import { couloir, EDGE_X, heightAt, normalAt, SIZE } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { Chalets } from "./chalets";
+import { join } from "./runs";
+import type { Run } from "./runs";
 import { inStream } from "./water";
 
 /** Kinds of tree: the same branches, shaped and coloured by the shader. */
@@ -100,24 +102,8 @@ export const FADE = 0.84, SWAP = 0.92;
 
 /** Metres (of an ordinary lens) to which a tree is drawn with all its branches, with fewer, as crossed cards; past `lone` one card has to do. */
 export interface Reach { near: number; mid: number; lone: number; gone: number }
-/** Trees that lie together in the buffer, `d` metres away at the nearest. */
-export interface Run { first: number; n: number; d: number }
 /** A square of the wood with everything in it, and the four it is made of. */
 interface Plot extends Run { lo: Vec3; hi: Vec3; kids: Plot[] }
-
-/** Joins neighbours, and then across the smallest gaps, until no more than `most` are left: a few trees too many cost less than a draw call. */
-export const join = (runs: Run[], most: number): Run[] => {
-  const gap = (i: number) => runs[i]!.first - runs[i - 1]!.first - runs[i - 1]!.n;
-  let limit = 0;
-  if (runs.length > most) limit = Math.max(0, runs.slice(1).map((_, i) => gap(i + 1)).sort((a, b) => a - b)[runs.length - most - 1]!);
-  const out: Run[] = [];
-  runs.forEach((r, i) => {
-    const last = out.at(-1);
-    if (last && gap(i) <= limit) (last.n = r.first + r.n - last.first), (last.d = Math.min(last.d, r.d));
-    else out.push({ first: r.first, n: r.n, d: r.d });
-  });
-  return out;
-};
 
 /** All trees in one buffer, sorted so that a square of the wood is one stretch of it, and what of them a camera needs. */
 export class Stand {

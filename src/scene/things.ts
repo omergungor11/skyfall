@@ -1,5 +1,5 @@
 import type { Frustum, GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
-import { bind, createMesh, createProgram, createTarget, drawMesh, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
+import { bind, createMesh, createProgram, createTarget, drawMesh, frustum, texture2D, texture3D, updateMesh, use } from "../gfx/gl";
 import { Q } from "../gfx/quality";
 import { ATMOS, DEPTH, HEIGHT, NOISE, SUN } from "../gfx/glsl";
 import { BROADLEAF, FADE, FIR, KIND, LARCH, plant, shadeOf, SNAG, Stand, SWAP, TREE } from "./wood";
@@ -327,23 +327,26 @@ void main(){
 }
 
 // --------------------------------------------------------------- grass ---
-const BLADES = 290;
+const BLADES = Q.blades;
+/** Metres between blades, and the lattice is laid in squares of this many a side: only those in the picture are drawn. */
+const GAP = 0.15, PLOT = Math.max(1, Math.round(BLADES / 10));
 /** Blades live on a world lattice that follows the camera; placed entirely on the GPU. */
 export class Grass {
-  private mesh: Mesh;
-  private prog: Program;
+  private mesh?: Mesh;
+  private prog?: Program;
   constructor(private gl: GL) {
+    if (!BLADES) return;
     this.mesh = createMesh(gl, [2], new Float32Array([-1, 0, 1, 0, -0.6, 0.55, 1, 0, 0.6, 0.55, -0.6, 0.55, -0.6, 0.55, 0.6, 0.55, 0, 1]));
     this.prog = createProgram(gl, "grass",
-      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; out vec3 vRel, vC, vN; out float vS, vFar;
+      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; uniform vec2 uFrom; uniform int uAcross; out vec3 vRel, vC, vN; out float vS, vFar;
 ${ATMOS}${CLOUDSHADE}${MEADOW}
 void main(){
-  const float S = .15; int n = ${BLADES}; vec2 g = vec2(gl_InstanceID%n, gl_InstanceID/n) - float(n)*.5; vec2 c = floor(uCam.xz/S) + g;
+  const float S = ${GAP}; vec2 g = uFrom + vec2(gl_InstanceID%uAcross, gl_InstanceID/uAcross); vec2 c = floor(uCam.xz/S) + g;
   float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
   float h = heightAt(w,false);
   // most of the lattice is behind the camera or past the last blade: leave before the costly part
   vec4 root = uVP*vec4(vec3(w.x,h,w.y)-uCam, 1.);
-  if (d > ${((BLADES * 0.15) / 2).toFixed(1)} || root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) { gl_Position = vec4(2.); return; }
+  if (d > ${((BLADES * GAP) / 2).toFixed(1)} || root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) { gl_Position = vec4(2.); return; }
   vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h);
   if (grows <= 0.) { gl_Position = vec4(2.); return; }
   vec3 nn; float sun, ao; surface(w,nn,sun,ao); grows *= smoothstep(.7,.9,nn.y);
@@ -356,7 +359,7 @@ void main(){
   float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.006+.04*max(m.dry, clump*.4)), pick);
   if (flower > 0.) tall = .09+.16*e;
   if (seed > 0.) tall = .22+.18*e;
-  tall *= grows*smoothstep(${((BLADES * 0.15) / 2).toFixed(1)}, 8., d);
+  tall *= grows*smoothstep(${((BLADES * GAP) / 2).toFixed(1)}, 8., d);
   if (tall < .012) { gl_Position = vec4(2.); return; }
   float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .006+.0011*d;
   float y = aP.y, x = aP.x*wid; bool head = gl_VertexID >= 6 && flower+seed > 0.;
@@ -383,10 +386,24 @@ void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(
   o = vec4(aerial(c,uCam.y,-V,d), sunShare(vC/PI*SUNLIGHT*sh*lit, c)); }`);
   }
   draw(frame: U, maps: U, cam: Vec3, above: number) {
-    if (above > 14 || cam[1] > 1300) return;
-    this.gl.disable(this.gl.CULL_FACE);
-    use(this.gl, this.prog, frame, maps);
-    drawMesh(this.gl, this.mesh, BLADES * BLADES);
+    if (!this.mesh || !this.prog || above > 14 || cam[1] > 1300) return;
+    const gl = this.gl;
+    gl.disable(gl.CULL_FACE);
+    use(gl, this.prog, frame, maps);
+    const see = frustum(frame.uVP as Float32Array);
+    const half = BLADES / 2;
+    for (let j = 0; j < BLADES; j += PLOT) {
+      // this row of squares, from the first that shows to the last; the ground may rise or fall steeply within reach
+      const z = (j - half) * GAP;
+      let from = -1, to = 0;
+      for (let i = 0; i < BLADES; i += PLOT) {
+        const x = (i - half) * GAP, w = PLOT * GAP;
+        if (Math.hypot(Math.max(0, x, -x - w), Math.max(0, z, -z - w)) > half * GAP + 1 || !see([x - 1, -above - 60, z - 1], [x + w + 1, 45, z + w + 1])) continue;
+        if (from < 0) from = i;
+        to = Math.min(BLADES, i + PLOT);
+      }
+      if (from >= 0) use(gl, this.prog, { uFrom: [from - half, j - half], uAcross: to - from }), drawMesh(gl, this.mesh, (to - from) * Math.min(PLOT, BLADES - j));
+    }
   }
 }
 
