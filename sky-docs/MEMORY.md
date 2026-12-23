@@ -55,3 +55,16 @@
 - Hata ayıklarken alfaya 0 yazmak ekran gölgesini kapatır; renk yanıltır.
 - Paralel agent'lar scratchpad'de ayrı alt klasör kullanmalı; aynı adlı betik iki kolu karıştırdı.
 - `scripts/skim.ts` varsayılan 3 m uçuşu 15,8. saniyede kayaya çarpar; `--want 4` kullan.
+- `uH`, `uFar`, `uStrip` `usampler2D`'dir, yalnız `rawH`/`tapH`/`cubicH` ile oku. Bake'ler `sampler2DArray`: `surface`/`bakeAt`/`slopeAt`.
+- `public/world` içinde bir dosya değişince `scripts/world/files.ts`; oyma, kaya yeri ya da yükseklik değişince `walls.ts`; ağaç kuralı değişince `wood.ts` çalıştır. `test/files.test.ts` korur. `river.ts`'i AVIF'ten yeniden üretme.
+- `world/early.ts` `main.ts`'in ilk import'u kalmalı; `early.ts` ve `fetch.ts` `quality.ts`'i import etmemeli, yoksa indirme seviye testini bekler.
+- Worker `Q`'yu hep "high" görür; seviyeye bağlı değeri mesajla gönder.
+- Açılışa adım eklemek: `boot.ts` `steps()` ya da `Renderer.build` içine satır, ardından `yield "ad"`. `?steps` her adımın süresini yazar. Menü görünümü değişirse `scripts/title.ts`.
+- `plant()` içindeki `rand()` sırası değişmez, ağaçlar katıdır. `Trees.lit` ilk çizimde bake'ten okunur, bake değişirse null yap.
+- WebGL2'de baseInstance yok: tampondan bir parça çizmek için attribute adreslerini kaydır. Ayrıntı seviyesini karo başına değil nesne başına seç.
+- Seyreltmeyi instance'ta duran rastgele sayıyla yap; alt seviyeler Yüksek'in alt kümesi kalsın.
+- `R11F_G11F_B10F` hedefe dither gerekir, yoksa açık gökyüzünde bant çıkar.
+- Tek geçişi kapatıp süre ölçmek gürültü verir; donmuş sahnede geçişi tekrarla. `weight.ts`'e hep `--query "level=high"` ver.
+- Yüklü makinede süre sınırlı testler düşer: `pnpm test --maxWorkers=3`. `play`'in uçuş fps'i de makine yüküyle 15'e iner; `level.ts` COST'u sakin makinede ölç.
+- TAA'da kare gecikince canvas boyutu değil `r.scale` küçülür; çözünürlük düştü mü diye canvas'a bakma.
+- İki kol aynı dosyaya aynı adı eklerse git çakışma demeden birleştirir: her merge'den sonra typecheck.

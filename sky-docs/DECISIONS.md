@@ -1,5 +1,10 @@
 # Architecture Decisions
 
+## D-012: Üç görüntü seviyesi tek tabloda, değişince sayfa yeniden açılır (2026-12-23)
+**Karar**: `gfx/quality.ts` seviyeye bağlı her sayıyı tutar (`Q`). Seviyeyi ilk ziyarette kısa bir test (`gfx/level.ts`) ya da kullanıcı seçer. Uçuş, çarpışma ve ağaçların yeri seviyeye göre değişmez. Fotoğraflar ve bake'ler GPU'da sıkıştırılır; oyulmuş duvarlar ve ağaç yerleri dosyadan gelir (`walls.bin`, `wood.bin`), duvar dosyası yoksa tarayıcıda hesaplanır.
+**Gerekçe**: Pikseli dokuzda bire indirmek ağır kareyi yalnız 1,5 kat hızlandırıyordu; yük ağaç, taş ve çizim çağrılarındaydı. Uçarken seviye değiştirmek bütün dokuları yeniden kurmak demekti.
+**Etki**: Kareler gecikirse önce sahnenin çözünürlüğü düşer, yetmezse sonraki ziyaret bir alt seviyede başlar. Düşük'te duvar 2 m'lik yüzeyle çizilir, çarpışma 1 m'lik yüzeyde kalır. AVIF açamayan tarayıcı oyunu açamaz.
+
 ## D-011: Yakın duvarlar hacimden oyulur, oyuncu görünene çarpar (2026-12-23)
 **Karar**: Uçuşa 120 m'den yakın duvarlar açılışta worker'larda hacimden oyulur (`world/cliff.ts`) ve arazi ızgarasının yerine çizilir. Oyuncu, çizilen üçgenlere çarpar (`play/hit.ts`, `play/walls.ts`); gövde sekiz küre, ağaç gövdesi silindirdir. Duvar yoksa `heightAt` geçerlidir.
 **Gerekçe**: Yükseklik haritası çıkıntı ve basamak yapamıyor, duvarlar perde gibi katlanıyordu. Çarpışma `heightAt`'te kalsaydı oyuncu geri çekilmiş kayanın 5 m önünde görünmez duvara çarpardı.

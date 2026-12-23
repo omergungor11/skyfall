@@ -15,8 +15,10 @@
 | 11 | v0.5: hassas kumanda, kaya, vadi ve su, gökyüzü | DONE |
 | 12 | Yakından derin görünen su; ev, çit ve suyla temas | BACKLOG |
 | 13 | v0.6 grafik: ölçüm ve küçük hatalar, TAA ve büyütme, uçurumlar (`sky-docs/GRAFIK.html` paket 0-2) | DONE |
-| 14 | v0.9: kalite seviyeleri ve yükleme (`sky-plans/v1.md`); orman (paket 4) v1 sonrası | IN PROGRESS |
+| 14 | v0.9: kalite seviyeleri, bellek ve yükleme (`sky-plans/v1.md`); orman (paket 4) v1 sonrası | DONE |
 | 15 | Işık (paket 5) ve paraşüt kumaşı, v1 sonrası | BACKLOG |
 | 16 | v0.7: pilot, dalış hissi, yakın uçuş hissi (`sky-plans/v1.md`) | DONE |
 | 17 | v0.8: arazi, görünen kayaya çarpma (8 ile birlikte) | DONE |
-| 18 | v0.8'den kalan: atlayış altındaki yamaç (chase 9-10 sn), kar piramidi (chase 22 sn), duvar dibinde soluk şerit (chase 55 sn), çalı yaprakları yakından iri, 38. saniye 17,0 ms, film 5. sn'de duvarda düz gölge çizgileri | BACKLOG |
+| 18 | v0.8'den kalan: atlayış altındaki yamaç (chase 9-10 sn), kar piramidi (chase 22 sn), duvar dibinde soluk şerit (chase 55 sn), film 5. sn'de duvarda düz gölge çizgileri | BACKLOG |
+| 19 | v1.0: herkese açık demo. Önce zayıf bir laptopta, Safari ve Firefox'ta, gerçek telefonda deneme | BACKLOG |
+| 20 | v0.9'dan kalan: Düşük'te şişman sonbahar ağaçları, kaya ve taş biçimi değişirken sıçrama var mı (videoda bakılmadı), `Trees.draw` kullanılmayan `see` alıyor | BACKLOG |

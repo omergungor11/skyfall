@@ -22,7 +22,9 @@ pnpm install
 pnpm dev
 ```
 
-Open the printed address in a desktop browser with WebGL2 and choose **Fly it yourself** or **Watch the film**. The first visit loads about 25 MB of terrain. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can.
+Open the printed address in a desktop browser with WebGL2 and AVIF pictures, and choose **Fly it yourself** or **Watch the film**. The first visit loads about 21 MB (18 MB on the low picture). It has been tried in Chrome only so far.
+
+**Picture** on the title screen has three levels. Auto picks one with a test of about 0.2 seconds on the first visit. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can; if that is not enough, the next visit starts one level lower. Phones and tablets play the film; flying needs a keyboard.
 
 | Key | Flying | Film |
 |---|---|---|
@@ -60,7 +62,7 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 
 - measured terrain: one height per metre along the flight, four metres across the 8 km around it, 32 m out to a 49 km horizon, drawn as nested grids
 - aerial photographs with their sunlight and shadows divided out, so the engine can light them again
-- cliffs within 120 m of the flight are carved from a volume in Web Workers at load, because heights alone cannot make an overhang: beds that step back, joints, ledges that carry snow. They are drawn at three levels of detail in place of the grid
+- cliffs within 120 m of the flight are carved from a volume, because heights alone cannot make an overhang: beds that step back, joints, ledges that carry snow. They ship as a file, are drawn at three levels of detail in place of the grid, and are carved in Web Workers if the file does not arrive
 - cliffs, which a photograph from above cannot show, are painted as weathered limestone, with the same beds and joints that shape them
 - about 800 pieces of scanned rock stand out of the walls near the flight, seated on the drawn surface and painted with its colour
 - what streams past close to the ground is laid out tile by tile from the place alone: pebbles, stone fans, grass tufts, dwarf shrubs, wind-packed snow, fields of boulders
@@ -70,7 +72,7 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 - 27 streams found from the heights and the photograph, with flow, foam and gravel banks
 - meadows with mown fields, seed heads and flowers
 - closed-form atmospheric scattering shared by sky and haze
-- the pilot is modelled as a volume: distance functions for body, harness, gloves, boots and helmet are turned into one 190,000-triangle mesh at load, then skinned on the GPU
+- the pilot is modelled as a volume: distance functions for body, harness, gloves, boots and helmet are turned into one 190,000-triangle mesh at load (fewer on lower levels), then skinned on the GPU
 - folds follow the pose at elbow, shoulder, waist and knee, computed the same way for shape and for shading
 - wings are evaluated in the vertex shader from the joints: pressurised cells, seams, air inlets, flutter
 - cloth with fibre sheen and light passing through it, clear-coated helmet, reflective visor
@@ -85,6 +87,8 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 - stills and the rendered video use no earlier frames: 4x MSAA, and eight shifted drawings averaged per video frame
 - exposure that closes towards the sun, per-object motion blur, depth of field, bloom and filmic grading
 - logarithmic depth, from the helmet to the horizon
+- few draw calls: all trees sit in one buffer and are drawn in stretches of it, and so do boulders, plants and terrain patches; about 100 to 210 calls a frame
+- photographs and baked light are packed into block formats on the graphics card while loading
 
 The film's flight is computed before the first frame, so `src/film/director.ts` can place cameras where the pilot is about to be, and time can be slowed or scrubbed freely.
 
@@ -95,7 +99,7 @@ pnpm test        # physics limits, a simple bot flying with four keys, and every
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, `pnpm menu` goes through the title screen, the picture levels and phones, `pnpm exec tsx scripts/weight.ts --query "level=high"` measures download, time to the menu, graphics memory and draw calls, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
 ## Rebuilding the terrain
 
@@ -106,11 +110,25 @@ uv run scripts/world/build.py <cache folder>
 uv run scripts/world/scans.py <cache folder>
 uv run scripts/world/river.py
 uv run scripts/world/crags.py <cache folder>
+uv run scripts/world/half.py
+pnpm exec tsx scripts/world/walls.ts
+pnpm exec tsx scripts/world/wood.ts public/world
+pnpm exec tsx scripts/world/files.ts
 ```
+
+The last four make the half-size photograph for the low level, the carved walls and the places of the trees, and list every file with its size and hash. `pnpm test` fails if they no longer match the terrain.
 
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
 ## Versions
+
+**v0.9** (23 December 2026)
+- three picture levels, chosen by a short test or by hand; high looks as v0.8 did
+- frames take 32 to 47% less time on high at the five moments we time (1920x1080, Apple M5): the heaviest went from 18.2 to 10.5 ms, and takes 5.8 ms on low
+- graphics memory: 288 MB on high and 149 MB on low, where v0.8 took 658 MB
+- the menu shows after about 4.6 seconds on a 50 Mbit/s line, where v0.8 took about 8; a still of the mountain stands there from the start
+- phones and tablets can watch the film
+- shrubs have pointed leaves from close by
 
 **v0.8** (23 December 2026)
 - cliffs with real shape: stepped beds, cracks and overhangs in place of angular folds; a rounded snow lip at the exit
@@ -173,14 +191,14 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - film, chase, helmet and orbit cameras
 
 **Known rough edges**
-- measured on one computer only, an Apple M5; there are no quality settings yet, and phones are not supported
+- measured on one computer only, an Apple M5, in Chrome: the low level is made for weaker computers but has not run on one yet
+- on low, autumn trees look bulky from about 100 m, the meadow has no grass, and a wing can touch rock up to a metre from where it is drawn
 - the slope right under the jump still looks too smooth and rounded from close by
 - tree crowns, bushes, houses and fences do not stop you
-- one moment of the film, at 38 seconds, takes 17.0 ms a frame at 2160x1215, just over what 60 fps allows; the picture softens a little there
 - the closeness effects fade out above about eight metres
 
 **Next**
-- quality levels and faster loading, for weaker computers
+- a public demo, tried in more browsers and on weaker computers
 - trees that hold up from close by
 - water that looks deep from close by
 - houses, fences and water that you can touch
