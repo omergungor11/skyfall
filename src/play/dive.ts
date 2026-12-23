@@ -2,7 +2,7 @@ import type { Camera } from "../gfx/renderer";
 import { povAt, sampleFlight } from "../film/director";
 import { Phase } from "../physics/flight";
 import type { Flight, Sample } from "../physics/flight";
-import { add, addScaled, clamp, dot, len, mix, norm, scale, smoothstep, sub } from "../math/vec";
+import { add, addScaled, clamp, cross, dot, len, mix, norm, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
 
@@ -16,6 +16,7 @@ export interface Feel {
   speed: number;
   dir: Vec3;
   tuck: number;
+  bank: number;
   /** how much faster than a moment ago, m/s, along the path */
   surge: number;
   /** the same across the path: down when tipping over, up when pulling out */
@@ -52,7 +53,7 @@ export const feelAt = (f: Flight, t: number): Feel => {
   const surge = dot(gain, dir);
   return {
     on: smoothstep(e.exit + 2.5, e.exit + 5.5, t) * (1 - smoothstep(e.deploy - 0.2, e.deploy + 0.7, t)),
-    speed, dir, surge, tuck: s.tuck, heave: addScaled(gain, dir, -surge),
+    speed, dir, surge, tuck: s.tuck, bank: s.bank, heave: addScaled(gain, dir, -surge),
     press: smoothstep(1.5, 2.9, g), float: smoothstep(0.75, 0.35, g),
   };
 };
@@ -84,6 +85,10 @@ export const chaseDive = (cam: Camera, f: Flight, t: number, pilot: Vec3): Camer
   const up = smoothstep(-1.5, 1, h.heave[1]); // blended: in a level turn the heave lies flat and flickers about zero
   const eye = add(add(addScaled(cam.eye, back, away * h.on), scale(over, 1.5 * h.tuck * h.on)), soft3(h.heave, -0.5 * h.on, mix(2.2, 0.4, up)));
   const target = add(cam.target, soft3(h.heave, -0.16 * h.on, mix(1, 0.6, up)));
+  // banked, the suit is edge on from behind, most of all in a diving turn: from the inside of the turn its back shows.
+  // Eye and target move together, so the camera does not swing for it
+  const aside = scale(norm(cross(h.dir, [0, 1, 0])), (0.7 + 2.2 * h.tuck) * Math.sin(h.bank) * h.on);
+  for (let c = 0; c < 3; c++) (eye[c]! += aside[c]!), (target[c]! += aside[c]!);
   for (let c = 0; c < 3; c++) target[c]! += 0.075 * buffet(h, t, 31 + c);
   const fov = cam.fov + h.on * (13 * smoothstep(48, 80, h.speed) + soft(Math.max(0, h.surge) * 1.2, 5) - 8 * h.press);
   return { ...cam, eye, target, fov, load: h.press * h.on };

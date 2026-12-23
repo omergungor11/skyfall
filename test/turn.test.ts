@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { world } from "./world";
 import { Player } from "../src/play/player";
-import { len } from "../src/math/vec";
+import { dot, len, norm, quatRotate, sub } from "../src/math/vec";
 import type { Vec3 } from "../src/math/vec";
 
 const terrain = world();
@@ -26,7 +26,7 @@ const fly = (...keys: [seconds: number, pitch: number, turn: number][]) => {
     return yaw([c.target[0] - c.eye[0], 0, c.target[2] - c.eye[2]]);
   };
   return {
-    at, see,
+    at, see, cam: (t: number) => p.camera("Chase", START + t, [0, 0, 0]),
     /** degrees turned to the right since the keys went down */
     turned: (t: number) => yaw(at(t).v) - yaw(at(0).v),
     sunk: (t: number) => at(0).p[1] - at(t).p[1],
@@ -96,4 +96,14 @@ it("the cameras never swing out of the turn", () => {
       for (let t = 0; t <= 1; t += 0.05) expect(f.see(view, t) - plain.see(view, t)).toBeGreaterThan(-1);
       expect(f.see(view, 1.2) - plain.see(view, 1.2)).toBeGreaterThan(view === "Chase" ? 5 : 3.5);
     }
+});
+
+it("the chase camera sees the pilot's back in a carve, with the pilot well in the picture", () => {
+  for (const t of [1, 2, 3, 4]) {
+    const c = WD.cam(t);
+    const s = WD.at(t);
+    const off = norm(sub(c.eye, s.p));
+    expect(Math.asin(dot(off, quatRotate(s.q, [0, 1, 0]))) * DEG).toBeGreaterThan(9); // 4 from straight behind: edge on
+    expect(Math.acos(-dot(off, norm(sub(c.target, c.eye)))) * DEG).toBeLessThan(20);
+  }
 });
