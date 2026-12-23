@@ -97,8 +97,9 @@ export class Trees {
     this.all = createMesh(gl, [4, 2], this.stand.data);
     this.picked = { near: gl.createBuffer(), mid: gl.createBuffer() };
     const shape = (v: Float32Array, buffer: WebGLBuffer) => {
-      const { v: data, i } = weld(v, 6); // a branch's two halves share an edge, a card's its diagonal
-      return createMesh(gl, [3, 3], data, new Uint32Array(i), { buffer, layout: [4, 2] });
+      const { v: data, i } = weld(v, 6);
+      const index = new Uint32Array(i);
+      return createMesh(gl, [3, 3], data, index, { buffer, layout: [4, 2] });
     };
     this.near = shape(conifer(15, 9), this.picked.near);
     this.mid = shape(conifer(9, 5), this.picked.mid);

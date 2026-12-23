@@ -29,11 +29,12 @@ describe("the wood", () => {
     const of = (d: ArrayLike<number>, o: number) => [0, 1, 2, 3, 4].map((q) => Math.fround(d[o + q]!)).join();
     const before = new Set<string>();
     for (let o = 0; o < trees.length; o += TREE) before.add(`${of(trees, o)},${trees[o + 5]}`);
+    let wrong = 0; // counted, for an expect a tree takes seconds
     for (let i = 0; i < stand.total; i++) {
       const k = stand.data[i * TREE + 5]!;
-      expect(k % KIND).toBe(i);
-      expect(before.delete(`${of(stand.data, i * TREE)},${Math.floor(k / KIND)}`)).toBe(true);
+      if (k % KIND !== i || !before.delete(`${of(stand.data, i * TREE)},${Math.floor(k / KIND)}`)) wrong++;
     }
+    expect(wrong).toBe(0);
     expect(before.size).toBe(0);
   });
   it("shows a camera every tree in its picture, in the shape its distance asks for, in few calls", () => {
