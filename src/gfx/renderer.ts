@@ -1,12 +1,14 @@
 import type { GL, Program, Target, Tex, UniformValue } from "./gl";
 import {
-  bind, createMsaa, createProgram, createTarget, freeTarget, frustum, fullscreen, FULLSCREEN, hdr, use,
+  bind, createMsaa, createProgram, createTarget, freeTarget, frustum, fullscreen, FULLSCREEN, hdr, light, use,
 } from "./gl";
-import { DEPTH, FAR_PLANE, NOISE, SUN, TONEMAP } from "./glsl";
+import { DEPTH, FAR_PLANE, NOISE, SUN } from "./glsl";
+import { GRADE } from "./grade";
+import { Q } from "./quality";
 import { CLOUDS } from "./clouds";
 import { SKY_FS, SKY_VS } from "./sky";
 import { SMOOTH } from "./aa";
-import { JITTER, RESOLVE } from "./taa";
+import { JITTER, PACK, REL, RESOLVE } from "./taa";
 import { Land } from "../scene/land";
 import type { BodyMesh } from "../scene/body";
 import { Chalets } from "../scene/chalets";
@@ -54,11 +56,14 @@ export interface FrameState {
   near?: { grip: number; /** something is just going by, 0..1 */ burst: number; touches: readonly Touch[] };
 }
 
-const BLOOM = 6;
+/** What the address asks for, read once. */
+const asked = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+/** Blur by movement and by focus: a pass of its own, or none. */
+const LENS = Q.lens[0] + Q.lens[1] > 0;
 /** MSAA under TAA: the jitter does most of the work, this keeps thin lines from breaking up */
 const TAA_MSAA = 1;
 
-export const viewProj = (c: Camera, aspect: number): { vp: Mat4; fwd: Vec3 } => {
+export const viewProj = (c: Camera, aspect: number): { vp: Mat4; fwd: Vec3; up: Vec3 } => {
   const fwd = norm(sub(c.target, c.eye));
   let up: Vec3 = c.up ?? [0, 1, 0];
   if (c.roll) {
@@ -67,7 +72,20 @@ export const viewProj = (c: Camera, aspect: number): { vp: Mat4; fwd: Vec3 } => 
     up = add(scale(u, Math.cos(c.roll)), scale(r, Math.sin(c.roll)));
   }
   const view = lookAt([0, 0, 0], fwd, up);
-  return { vp: mul4(perspective((c.fov * Math.PI) / 180, aspect, 0.1, FAR_PLANE), view), fwd };
+  return { vp: mul4(perspective((c.fov * Math.PI) / 180, aspect, 0.1, FAR_PLANE), view), fwd, up };
+};
+/** REL's uRay: offsets from the camera at depth 1, for the lower left corner and along both sides. `jit` as the picture was shifted. */
+const rays = (c: Camera, fwd: Vec3, up: Vec3, aspect: number, jit: readonly number[]): Float32Array => {
+  const t = Math.tan((c.fov * Math.PI) / 360);
+  const r = norm(cross(fwd, up));
+  const u = cross(r, fwd);
+  const out = new Float32Array(9);
+  for (let k = 0; k < 3; k++) {
+    out[3 + k] = 2 * t * aspect * r[k]!;
+    out[6 + k] = 2 * t * u[k]!;
+    out[k] = fwd[k]! - out[3 + k]! * (0.5 + jit[0]!) - out[6 + k]! * (0.5 + jit[1]!);
+  }
+  return out;
 };
 
 export class Renderer {
@@ -96,7 +114,8 @@ export class Renderer {
   private vel!: Target;
   private history: Target[] = [];
   private acc: Target | null = null;
-  private post!: Target;
+  /** where the lens pass draws when there is no history to spare a target */
+  private post: Target | null = null;
   private graded!: Target;
   private bloom: Target[] = [];
   private w = 0; // output
@@ -105,9 +124,10 @@ export class Renderer {
   private ih = 0;
   private samples = -1;
   /** share of the output's width and height the live scene is drawn at */
-  scale = Number(new URLSearchParams(location.search).get("scale") ?? 0.75);
+  scale = Number(asked.get("scale") ?? Q.scale);
   /** live frames gather into a history; `?taa=0` switches that off */
-  readonly taa = new URLSearchParams(location.search).get("taa") !== "0";
+  readonly taa = asked.get("taa") !== "0";
+  private maxSamples: number;
   private frames = 0;
   private last: { vp: Mat4; eye: Vec3; time: number; cut: string } | null = null;
   readonly treeCount: number;
@@ -141,7 +161,8 @@ export class Renderer {
     this.puff = new Puff(gl);
     this.spray = new Spray(gl);
     this.volume = cloudVolume(gl);
-    this.shadow = createTarget(gl, 2048, 2048, null, "shadow");
+    this.shadow = createTarget(gl, Q.shadow, Q.shadow, null, "shadow");
+    this.maxSamples = gl.getParameter(gl.MAX_SAMPLES) as number;
     const mk = (n: string, fs: string) => createProgram(gl, n, FULLSCREEN, fs);
     this.p = {
       sky: createProgram(gl, "sky", SKY_VS, SKY_FS),
@@ -149,14 +170,14 @@ export class Renderer {
       ao: mk("ao", OCCLUSION),
       calm: mk("calm", CALM),
       lit: mk("lit", COMBINE),
-      resolve: mk("resolve", RESOLVE(DEPTH + REL)),
-      comp: mk("comp", COMPOSITE),
-      down: mk("down", `in vec2 uv; out vec4 o; uniform sampler2D uSrc; uniform float uFirst; void main(){ vec2 e = 1./vec2(textureSize(uSrc,0)); vec4 s = vec4(0.);
-for(int y=-1;y<=2;y++) for(int x=-1;x<=2;x++){ vec4 c = min(texture(uSrc, uv+(vec2(x,y)-.5)*e*1.4), 60.); if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c *= smoothstep(1.2,5.,l)/(1.+l*.03);} s += c; } o = s/16.; }`),
+      resolve: mk("resolve", RESOLVE),
+      ...(LENS ? { comp: mk("comp", COMPOSITE) } : {}),
+      down: mk("down", `in vec2 uv; out vec4 o; uniform sampler2D uSrc; uniform float uFirst; ${PACK}void main(){ vec2 e = 1./vec2(textureSize(uSrc,0)); vec4 s = vec4(0.);
+for(int y=${Q.fringe ? "-1;y<=2" : "0;y<2"};y++) for(int x=${Q.fringe ? "-1;x<=2" : "0;x<2"};x++){ vec4 c = min(vec4(READ(texture(uSrc, uv+(vec2(x,y)-.5)*e*${Q.fringe ? "1.4" : "2."}).rgb),1.), 60.); if(uFirst>.5){ float l=max(c.r,max(c.g,c.b)); c *= smoothstep(1.2,5.,l)/(1.+l*.03);} s += c; } o = s/${Q.fringe ? "16" : "4"}.; }`),
       up: mk("up", `in vec2 uv; out vec4 o; uniform sampler2D uSrc; void main(){ vec2 e = 1./vec2(textureSize(uSrc,0)); vec4 s = texture(uSrc,uv)*4.;
 s += (texture(uSrc,uv+vec2(e.x,0))+texture(uSrc,uv-vec2(e.x,0))+texture(uSrc,uv+vec2(0,e.y))+texture(uSrc,uv-vec2(0,e.y)))*2.;
 s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+texture(uSrc,uv-vec2(e.x,-e.y)); o = s/16.; }`),
-      final: mk("final", FINAL),
+      final: createProgram(gl, "final", FINAL_VS, FINAL),
       copy: mk("copy", `out vec4 o; uniform sampler2D uSrc; void main(){ o = texelFetch(uSrc, ivec2(gl_FragCoord.xy), 0); }`),
       smooth: mk("smooth", SMOOTH),
     };
@@ -171,9 +192,9 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.acc = null;
     this.history = [];
     this.last = null;
-    this.post = createTarget(gl, w, h, hdr(gl));
+    this.post = null;
     this.graded = createTarget(gl, w, h, { internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE });
-    this.bloom = Array.from({ length: BLOOM }, (_, i) => createTarget(gl, Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1)), hdr(gl)));
+    this.bloom = Array.from({ length: Q.bloom.sizes }, (_, i) => createTarget(gl, Math.max(1, w >> (i + Q.bloom.from)), Math.max(1, h >> (i + Q.bloom.from)), light(gl)));
   }
 
   /** The targets of everything drawn before the history. Without multisampling the scene goes straight into `scene`. */
@@ -190,7 +211,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.ao = createTarget(gl, w >> 1, h >> 1, { internal: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE });
     this.cloud2 = createTarget(gl, w >> 1, h >> 1, hdr(gl));
     this.ao2 = createTarget(gl, w >> 1, h >> 1, { internal: gl.RG8, format: gl.RG, type: gl.UNSIGNED_BYTE });
-    this.lit = createTarget(gl, w, h, hdr(gl));
+    this.lit = createTarget(gl, w, h, light(gl));
     this.vel = createTarget(gl, w, h, { internal: gl.RG16F, format: gl.RG, type: gl.HALF_FLOAT, filter: gl.NEAREST });
     // velocity is tested against the scene's own depth
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.vel.fbo);
@@ -223,11 +244,15 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const { w, h } = this;
     const taa = live && this.taa;
     const k = taa ? this.scale : 1;
-    const q = new URLSearchParams(location.search);
-    const msaa = Number(q.get("aa") ?? (taa ? TAA_MSAA : 4));
-    this.size(Math.round(w * k), Math.round(h * k), Math.min(msaa, gl.getParameter(gl.MAX_SAMPLES) as number));
+    const msaa = Number(asked.get("aa") ?? (taa ? TAA_MSAA : 4));
+    this.size(Math.round(w * k), Math.round(h * k), Math.min(msaa, this.maxSamples));
     if (!taa) this.last = null;
-    else if (!this.history.length) this.history = [createTarget(gl, w, h, hdr(gl)), createTarget(gl, w, h, hdr(gl))];
+    else if (!this.history.length) {
+      if (this.post) freeTarget(gl, this.post);
+      this.post = null;
+      const kept = Q.taa.packed ? { internal: gl.RGB10_A2, format: gl.RGBA, type: gl.UNSIGNED_INT_2_10_10_10_REV } : hdr(gl);
+      this.history = [createTarget(gl, w, h, kept), createTarget(gl, w, h, kept)];
+    }
     if (samples > 1) this.acc ??= createTarget(gl, w, h, hdr(gl));
     for (let i = 0; i < samples; i++) {
       this.frame(f, taa, samples > 1 ? i : taa ? this.frames++ : -1);
@@ -266,7 +291,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
   private frame(f: FrameState, taa: boolean, shift: number) {
     const gl = this.gl;
     const { w, h, iw, ih } = this;
-    const { vp: still, fwd } = viewProj(f.cam, w / h);
+    const { vp: still, fwd, up } = viewProj(f.cam, w / h);
     const [jx, jy] = shift < 0 ? [0, 0] : JITTER[shift % JITTER.length]!;
     const jit = [jx / iw, jy / ih]; // in uv
     const vp = still.slice();
@@ -331,16 +356,13 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       gl.clearBufferfv(gl.COLOR, 0, [9, 9, 0, 0]); // 9: nothing that moves on its own
       this.open(this.vel, f.bars, false);
       gl.depthMask(false);
-      gl.enable(gl.POLYGON_OFFSET_FILL);
-      gl.polygonOffset(-2, -4);
       if (!f.cam.hideHero) this.hero.drawVelocity(frame, still, jit, cut);
-      gl.disable(gl.POLYGON_OFFSET_FILL);
       gl.depthMask(true);
     }
 
     gl.disable(gl.DEPTH_TEST);
     const inv = invert4(vp);
-    const src = { uScene: this.scene.color!, uDepth: this.scene.depth!, uInv: inv };
+    const src = { uScene: this.scene.color!, uDepth: this.scene.depth!, uInv: inv, uRay: rays(f.cam, fwd, up, w / h, jit) };
     bind(gl, this.cloud);
     this.open(this.cloud, f.bars);
     use(gl, this.p.clouds!, frame, this.land.maps, src, { uVol: this.volume, uMip: 0, uSeed: dither });
@@ -364,7 +386,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
 
     bind(gl, this.lit);
     this.open(this.lit, f.bars);
-    use(gl, this.p.lit!, src, { uCloud: this.cloud2.color!, uAO: this.ao2.color! });
+    use(gl, this.p.lit!, src, { uCloud: this.cloud2.color!, uAO: this.ao2.color!, uSeed: dither });
     fullscreen(gl);
     let seen = this.lit.color!;
     if (taa) {
@@ -372,7 +394,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       bind(gl, next);
       this.open(next, f.bars);
       use(gl, this.p.resolve!, {
-        uNow: seen, uDepth: this.scene.depth!, uVel: this.vel.color!, uOld: old.color!, uInv: inv, uPrev: (last ?? { vp: still }).vp,
+        uNow: seen, uDepth: this.scene.depth!, uVel: this.vel.color!, uOld: old.color!, uRay: src.uRay, uPacked: 1, uSeed: dither, uPrev: (last ?? { vp: still }).vp,
         uCamD: sub(cam, (last ?? { eye: cam }).eye), uJit: jit, uCut: cut ? 1 : 0,
       });
       fullscreen(gl);
@@ -381,28 +403,37 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       seen = next.color!;
     }
 
-    bind(gl, this.post);
-    this.open(this.post, f.bars);
-    use(gl, this.p.comp!, frame, src, {
-      uScene: seen, uJit: jit, uRes: [w, h], uMip: 0, uPrev: prev, // low over the ground a short streak keeps rock and snow apart; a dive may smear them
-      uStreak: mix(0.045, mix(0.026, 0.038, smoothstep(56, 80, len(f.sample.v))), grip), uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
-      uFocusD: len(heroRel), uBlur: (f.cam.blur ?? 0) * zoom, uHeroR: f.sample.phase >= 3 ? 11 : 1.7, uSeed: (f.grainSeed + (taa ? 0 : dither * 7)) % 64,
-    });
-    fullscreen(gl);
+    // the older history has just been read for the last time: the picture itself goes there
+    const packed = Q.taa.packed && taa ? 1 : 0;
+    const shot = LENS ? (this.history[0] ?? (this.post ??= createTarget(gl, w, h, hdr(gl)))) : null;
+    if (shot) {
+      bind(gl, shot);
+      this.open(shot, f.bars);
+      use(gl, this.p.comp!, frame, src, {
+        uScene: seen, uJit: jit, uRes: [w, h], uMip: 0, uPrev: prev, // low over the ground a short streak keeps rock and snow apart; a dive may smear them
+        uStreak: mix(0.045, mix(0.026, 0.038, smoothstep(56, 80, len(f.sample.v))), grip), uCamD: sub(cam, f.prevCam.eye), uHeroD: sub(f.sample.p, f.prevSample.p),
+        uFocusD: len(heroRel), uBlur: (f.cam.blur ?? 0) * zoom, uHeroR: f.sample.phase >= 3 ? 11 : 1.7, uSeed: (f.grainSeed + (taa ? 0 : dither * 7)) % 64,
+      });
+      fullscreen(gl);
 
-    if (taa && !f.cam.hideHero) this.hero.drawLines({ ...frame, uVP: still, uDepth: this.scene.depth!, uJit: jit, uRes: [w, h], uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / h, uMip: 0 });
+      seen = shot.color!;
+    }
+    // the operator opens up as snow gives way to forest, and stops down when turning towards the sun
+    const grade = { uExpo: (1.16 - 0.64 * smoothstep(450, 1500, cam[1])) * (1 - 0.24 * smoothstep(0.35, 0.9, dot(fwd, SUN))), uLoad: f.cam.load ?? 0 };
+    const lines = () => taa && !f.cam.hideHero && this.hero.drawLines({ ...frame, ...grade, uVP: still, uDepth: this.scene.depth!, uJit: jit, uRes: [w, h], uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / h, uMip: 0 });
+    if (shot) lines();
 
-    let from = this.post.color!;
+    let from = seen;
     gl.disable(gl.SCISSOR_TEST);
     this.bloom.forEach((t, i) => {
       bind(gl, t);
-      use(gl, this.p.down!, { uSrc: from, uFirst: i ? 0 : 1 });
+      use(gl, this.p.down!, { uSrc: from, uFirst: i ? 0 : 1, uPacked: i ? 0 : packed });
       fullscreen(gl);
       from = t.color!;
     });
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
-    for (let i = BLOOM - 1; i > 0; i--) {
+    for (let i = this.bloom.length - 1; i > 0; i--) {
       bind(gl, this.bloom[i - 1]!);
       use(gl, this.p.up!, { uSrc: this.bloom[i]!.color! });
       fullscreen(gl);
@@ -419,21 +450,16 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     bind(gl, this.graded);
     this.open(this.graded, f.bars);
     use(gl, this.p.final!, {
-      uSrc: this.post.color!, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip,
-      // the operator opens up as snow gives way to forest, and stops down when turning towards the sun
-      uExpo: (1.16 - 0.64 * smoothstep(450, 1500, cam[1])) * (1 - 0.24 * smoothstep(0.35, 0.9, dot(fwd, SUN))),
-      uAspect: w / h, uLoad: f.cam.load ?? 0,
+      uSrc: seen, uPacked: packed, uBloom: this.bloom[0]!.color!, uDepth: this.scene.depth!, uSunP: sunClip, ...grade, uAspect: w / h,
     });
     fullscreen(gl);
+    if (!shot) lines();
     gl.disable(gl.SCISSOR_TEST);
   }
 }
 
-const REL = `vec3 rel(vec2 uv, float z){ vec4 a = uInv*vec4(uv*2.-1.,1.,1.); vec3 d = normalize(a.xyz/a.w); vec4 f = uInv*vec4(0.,0.,1.,1.);
-return d*(z/max(.05,dot(d, normalize(f.xyz/f.w)))); }`;
-
 // Horizon-based ambient occlusion, half resolution: seats boulders, trees and limbs on what they touch.
-const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uInv, uVP; uniform vec2 uRes; uniform vec3 uHero; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
+const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uVP; uniform vec2 uRes; uniform vec3 uHero; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
 ${DEPTH}${NOISE}${REL}
 const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
 // always read and rebuild at texel centres: a half-res pixel otherwise sits exactly between four
@@ -445,28 +471,30 @@ void main(){
     N = normalize(cross(dot(a,a)<dot(b,b)?a:b, dot(c,c)<dot(d,d)?c:d)); if (dot(N,P) > 0.) N = -N; }
   // sun shadows of whatever is on screen: every tree, boulder and ledge, marched towards the sun
   { float own = length(uHero) < 1.5 ? 1.8 : 0.; // seen from the helmet, the wing at the edge of the picture hides the sun from nothing (its real shadow comes from the shadow map)
-    float L = clamp(z*.16, .5, 46.), j = fract(ign(gl_FragCoord.xy+uSeed*2.7)), lit = 1.;
-    for(int i=0;i<20;i++){ float k = (float(i)+.25+.75*j)/20., t = L*k*k + z*.0012*uCoarse; vec4 q = uVP*vec4(P+SUN*t,1.); if (q.w < .1) break; vec2 s = q.xy/q.w*.5+.5; if (any(lessThan(s,vec2(0.)))||any(greaterThan(s,vec2(1.)))) break;
+    float L = clamp(z*.16, .5, 46.), j = fract(ign(gl_FragCoord.xy+uSeed*2.7)), lit = 1.; vec4 from = uVP*vec4(P,1.), way = uVP*vec4(SUN,0.);
+    for(int i=0;i<${Q.sunSteps};i++){ float k = (float(i)+.25+.75*j)/${Q.sunSteps}., t = L*k*k + z*.0012*uCoarse; vec4 q = from + way*t; if (q.w < .1) break; vec2 s = q.xy/q.w*.5+.5; if (any(lessThan(s,vec2(0.)))||any(greaterThan(s,vec2(1.)))) break;
       float zz = viewZ(textureLod(uDepth,s,0.).r), d = q.w - zz; if (zz > own && d > (.02*t + z*.0009)*uCoarse && d < .55*t + .25 + z*.004) {
         if (z < 260. && dot(rel(s,zz)-P, N) < .03*t + z*.002) continue; // flat ground seen at a low angle: one pixel of it spans more depth than the ray has climbed
         lit = smoothstep(.55,1.,k); break; } }
     o.g = mix(lit, 1., smoothstep(900.,1400.,z)); }
+#if ${Q.ao[0]}
   if (z > 260.) return;
   float R = mix(.35, 1.6, smoothstep(2.,25.,z)), pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
   float th = ign(gl_FragCoord.xy+uSeed*5.588)*1.5708, j = fract(ign(gl_FragCoord.yx+uSeed*3.1)+.5), occ = 0.;
-  for(int k=0;k<4;k++){ vec2 dir = vec2(cos(th),sin(th)); th += 1.5708; float m = 0.;
-    for(int i=0;i<3;i++){ float r = (float(i)+.3+.7*j)/3.; vec3 v = at(uv + dir*vec2(uRes.y/uRes.x,1.)*pr*r) - P; float l = length(v); m = max(m, (dot(v,N)/max(l,1e-3)-.12)*smoothstep(R*1.6,R*.4,l)); }
+  for(int k=0;k<${Q.ao[0]};k++){ vec2 dir = vec2(cos(th),sin(th)); th += ${(6.2832 / Math.max(1, Q.ao[0])).toFixed(4)}; float m = 0.;
+    for(int i=0;i<${Q.ao[1]};i++){ float r = (float(i)+.3+.7*j)/${Q.ao[1]}.; vec3 v = at(uv + dir*vec2(uRes.y/uRes.x,1.)*pr*r) - P; float l = length(v); m = max(m, (dot(v,N)/max(l,1e-3)-.12)*smoothstep(R*1.6,R*.4,l)); }
     occ += m; }
   o.r = mix(1., clamp(1.-occ*.42,0.,1.), smoothstep(260.,120.,z));
+#endif
 }`;
 
 const CALM = `out vec4 o; uniform sampler2D uSrc, uDepth; uniform float uWide; ${DEPTH}
-void main(){ int R = uWide > .5 ? 2 : 1; float fall = uWide > .5 ? .16 : .55; ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uSrc,0)-1; float z = viewZ(texelFetch(uDepth,p*2,0).r); vec4 s = vec4(0.); float w = 0.;
+void main(){ int R = uWide > .5 ? ${Q.calm} : 1; float fall = uWide > .5 ? .16 : .55; ivec2 p = ivec2(gl_FragCoord.xy), m = textureSize(uSrc,0)-1; float z = viewZ(texelFetch(uDepth,p*2,0).r); vec4 s = vec4(0.); float w = 0.;
   for(int y=-R;y<=R;y++) for(int x=-R;x<=R;x++){ ivec2 q = clamp(p+ivec2(x,y),ivec2(0),m); float d = viewZ(texelFetch(uDepth,q*2,0).r);
     float k = exp(-float(x*x+y*y)*fall)*max(1e-4, 1.-abs(d-z)/(z*.04+.05)); s += texelFetch(uSrc,q,0)*k; w += k; } o = s/w; }`;
 
 // Scene, cloud, occlusion and screen shadow in one, before the history gathers them.
-const COMBINE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uCloud, uAO;
+const COMBINE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uCloud, uAO; uniform float uSeed; ${NOISE}
 vec3 grab(vec2 p){
   vec2 e = .75/vec2(textureSize(uAO,0));
   vec4 c = texture(uCloud,p);
@@ -475,9 +503,10 @@ vec3 grab(vec2 p){
   float k = sun*a.y*mix(1.,a.x,.35) + (1.-sun)*a.x;
   return max(vec3(0.), min(s.rgb, 400.)*k*c.a + c.rgb);
 }
-void main(){ o = vec4(grab(uv),1.); }`;
+// the target keeps six bits of red and green and five of blue: spread the steps, or a clear sky shows them
+void main(){ o = vec4(grab(uv)*(1.+(ign(gl_FragCoord.xy+uSeed*5.588)-.5)*vec3(.0156,.0156,.0312)),1.); }`;
 
-const COMPOSITE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uDepth; uniform vec2 uJit; uniform mat4 uInv, uPrev; uniform vec3 uCamD, uHero, uHeroD; uniform vec2 uRes;
+const COMPOSITE = `in vec2 uv; out vec4 o; uniform sampler2D uScene, uDepth; uniform vec2 uJit; uniform mat4 uPrev; uniform vec3 uCamD, uHero, uHeroD; uniform vec2 uRes;
 uniform float uFocusD, uBlur, uHeroR, uSeed, uStreak;
 ${DEPTH}${NOISE}${REL}
 // the depth of the small jittered drawing, asked for at an unshifted place
@@ -492,7 +521,7 @@ void main(){
   vec4 q = uPrev*vec4(P,1.); vec2 v = q.w > 0. ? uv - (q.xy/q.w*.5+.5) : vec2(0.);
   float l = length(v*uRes); v *= min(1., uRes.y*uStreak/max(1e-3,l));
   float j = ign(gl_FragCoord.xy + uSeed*5.588) - .5; vec3 c = vec3(0.); float w = 0.;
-  int n = l > 1.2 ? 10 : 1;
+  int n = l > 1.2 ? ${Math.max(1, Q.lens[0])} : 1;
   for (int i=0;i<n;i++){
     float k = n == 1 ? 0. : (float(i)+.5+j)/float(n)-.5; vec2 p = uv - v*k;
     vec3 rr = world(p, depthAt(p)); // keep the pilot from smearing into the background
@@ -500,30 +529,26 @@ void main(){
     c += grab(p)*same; w += same;
   }
   c /= w; float b = coc(z);
-  if (b > .0012) { vec3 s = c; float sw = 1.; for(int i=0;i<18;i++){ float a = (float(i)+j)*2.399963, r = sqrt((float(i)+.5)/18.); vec2 p = uv + vec2(cos(a)*uRes.y/uRes.x, sin(a))*r*b;
+  if (b > .0012) { vec3 s = c; float sw = 1.; for(int i=0;i<${Q.lens[1]};i++){ float a = (float(i)+j)*2.399963, r = sqrt((float(i)+.5)/${Math.max(1, Q.lens[1])}.); vec2 p = uv + vec2(cos(a)*uRes.y/uRes.x, sin(a))*r*b;
       float zz = depthAt(p); float k = smoothstep(0., .6, coc(zz)/b); s += grab(p)*k; sw += k; } c = s/sw; }
   o = vec4(c,1.);
 }`;
 
-const FINAL = `in vec2 uv; out vec4 o; uniform sampler2D uSrc, uBloom, uDepth; uniform vec3 uSunP; uniform float uExpo, uAspect, uLoad;
-${TONEMAP}${NOISE}
+/** How much of the sun's disc is free is the same for every pixel: asked once a corner. */
+const FINAL_VS = `out vec2 uv; flat out float vis; uniform sampler2D uDepth; uniform vec3 uSunP; uniform float uAspect;
+void main(){ uv = vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position = vec4(uv*2.-1.,1.,1.); vis = 0.;
+  if (uSunP.z > 0. && all(lessThan(abs(uSunP.xy), vec2(1.1)))) { vec2 s = uSunP.xy*.5+.5; for(int i=0;i<8;i++){ float a = float(i)*.785; vis += step(.999, textureLod(uDepth, s+vec2(cos(a)/uAspect,sin(a))*.006, 0.).r); } vis /= 8.; } }`;
+const FINAL = `in vec2 uv; flat in float vis; out vec4 o; uniform sampler2D uSrc, uBloom; uniform vec3 uSunP; uniform float uAspect;
+${GRADE}${PACK}
+vec3 at(vec2 p){ return READ(texture(uSrc,p).rgb); }
 void main(){
-  vec2 c = uv-.5; float r2 = dot(c,c);
-  vec2 ca = c*r2*.006; vec3 x = vec3(texture(uSrc,uv+ca).r, texture(uSrc,uv).g, texture(uSrc,uv-ca).b);
-  x += texture(uBloom,uv).rgb*.028;
-  if (uSunP.z > 0. && all(lessThan(abs(uSunP.xy), vec2(1.1)))) { // veiling glare and faint ghosts
-    vec2 s = uSunP.xy*.5+.5; float vis = 0.; for(int i=0;i<8;i++){ float a = float(i)*.785; vis += step(.999, texture(uDepth, s+vec2(cos(a)/uAspect,sin(a))*.006).r); } vis /= 8.;
-    vec2 d = (uv-s)*vec2(uAspect,1.); x += vec3(1.,.8,.55)*vis*(.24*exp(-length(d)*3.6) + .05/(1.+length(d)*30.));
+  vec2 c = uv-.5; vec2 ca = c*dot(c,c)*.006; vec3 x = ${Q.fringe ? "vec3(at(uv+ca).r, at(uv).g, at(uv-ca).b)" : "at(uv)"};
+  x += texture(uBloom,uv).rgb*${(0.168 / Q.bloom.sizes).toFixed(4)};
+  if (vis > 0.) { // veiling glare and faint ghosts
+    vec2 s = uSunP.xy*.5+.5, d = (uv-s)*vec2(uAspect,1.); x += vec3(1.,.8,.55)*vis*(.24*exp(-length(d)*3.6) + .05/(1.+length(d)*30.));
     for(int i=1;i<5;i++){ float k = float(i)*.42; vec2 g = (uv - mix(s, vec2(1.)-s, k*.8))*vec2(uAspect,1.); float R = .02+.028*fract(k*3.7);
       x += vis*.045*mix(vec3(.4,.8,1.),vec3(1.,.5,.25),fract(k*2.3))*smoothstep(R,R*.86,length(g)); }
   }
-  x *= uExpo*vec3(.975,1.,1.035); x = aces(x); // a little cooler than the sun, as a camera would be set on snow
-  x = x*.996+.0035; // the toe: shaded forest keeps its shapes
-  float l = dot(x, vec3(.2126,.7152,.0722));
-  x = mix(x, x*mix(vec3(.94,1.01,1.05), vec3(1.012,1.,.985), smoothstep(.06,.6,l)), .8); // cool shadows, barely warm lights
-  x = mix(vec3(l), x, 1.12); x = mix(x, x*x*(3.-2.*x), .15);
-  x *= 1. - r2*.32;
-  x *= 1. - uLoad*.62*smoothstep(.05,.42,r2);
-  x = mix(x*12.92, 1.055*pow(max(x,vec3(.0031308)),vec3(1./2.4))-.055, step(.0031308,x));
+  x = grade(x, uv);
   o = vec4(x, dot(x, vec3(.299,.587,.114))); // alpha: brightness, for the edge pass
 }`;

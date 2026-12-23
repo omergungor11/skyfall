@@ -291,28 +291,32 @@ const room = (x: number, y: number, z: number) => {
   return l(k) * (1 - w) + l(k + 1) * w;
 };
 
-export const buildBody = (): BodyMesh => {
+/** `cell` widens the cells of the big parts; hands, camera and trim would fall apart. */
+export const buildBody = (cell = 1): BodyMesh => {
   const out = { v: [] as number[], i: [] as number[] };
   lattice = new Float32Array(QX * QY * QZ).fill(NaN);
+  // the box must stay two cells clear of the shape, or the surface is left open
+  const more = (v: Vec3, h: number, side: number): Vec3 => [v[0] + side * h * 2 * (cell - 1), v[1] + side * h * 2 * (cell - 1), v[2] + side * h * 2 * (cell - 1)];
+  const big = (f: Sdf, lo: Vec3, hi: Vec3, h: number, part: Part, skin: Parameters<typeof nets>[5]) => nets(f, more(lo, h, -1), more(hi, h, 1), h * cell, part, skin, out);
   const rigid = (b: Bone) => (): [number, number][] => [[b, 1]];
-  nets(suit, [-0.64, -0.2, -0.88], [0.64, 0.2, 0.672], 0.0082, Part.Suit, (p) => {
+  big(suit, [-0.64, -0.2, -0.88], [0.64, 0.2, 0.672], 0.0082, Part.Suit, (p) => {
     groups(...p);
     const low = min(...grp);
     return Array.from(grp, (d, b): [number, number] => [b, exp(-(d - low) * 60)]).filter((x) => x[1] > 0.004);
-  }, out);
+  });
   for (let i = 0; i < 2; i++) {
     const w = REST.wrist[i]!, n = REST.ankle[i]!;
     nets(glove(i), [w[0] - 0.16, -0.08, w[2] - 0.18], [w[0] + 0.16, 0.08, w[2] + 0.1], 0.0053, Part.Glove, rigid((Bone.HandL + i) as Bone), out);
     // the shaft follows the shin, the foot turns at the ankle
-    nets(boot(i), [n[0] - 0.08, -0.23, n[2] - 0.1], [n[0] + 0.08, 0.12, n[2] + 0.2], 0.0061, Part.Boot, (p) => {
+    big(boot(i), [n[0] - 0.08, -0.23, n[2] - 0.1], [n[0] + 0.08, 0.12, n[2] + 0.2], 0.0061, Part.Boot, (p) => {
       const w = step(-0.035, 0.06, p[2] - n[2] - 0.25 * min(0, p[1] + 0.03));
       return w <= 0 ? [[Bone.FootL + i, 1]] : w >= 1 ? [[Bone.ShinL + i, 1]] : [[Bone.FootL + i, 1 - w], [Bone.ShinL + i, w]];
-    }, out);
+    });
   }
-  nets(shell, [-0.15, -0.21, 0.6], [0.15, 0.19, 0.92], 0.0055, Part.Shell, rigid(Bone.Head), out);
-  nets(visor, [-0.15, -0.2, 0.66], [0.15, 0.04, 0.85], 0.006, Part.Visor, rigid(Bone.Head), out);
+  big(shell, [-0.15, -0.21, 0.6], [0.15, 0.19, 0.92], 0.0055 * min(1, 1.4 / cell), Part.Shell, rigid(Bone.Head));
+  big(visor, [-0.15, -0.2, 0.66], [0.15, 0.04, 0.85], 0.006, Part.Visor, rigid(Bone.Head));
   nets(camera, [-0.045, -0.085, 0.865], [0.045, 0.01, 0.955], 0.0028, Part.Camera, rigid(Bone.Head), out);
-  nets(rig, [-0.17, -0.13, 0.004], [0.17, 0.26, 0.6], 0.006, Part.Rig, rigid(Bone.Chest), out);
+  big(rig, [-0.17, -0.13, 0.004], [0.17, 0.26, 0.6], 0.006, Part.Rig, rigid(Bone.Chest));
   nets(trim, [-0.14, -0.145, 0.19], [0.14, -0.08, 0.48], 0.0035, Part.Trim, rigid(Bone.Chest), out);
   return { v: new Float32Array(out.v), i: new Uint32Array(out.i) };
 };
