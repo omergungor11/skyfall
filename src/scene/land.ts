@@ -453,7 +453,7 @@ void main(){
   vec3 field = steep >= 1. ? soft : dist < 900. ? photo(P.xz, 3.2*smoothstep(900.,250.,dist)) : flat_; float fl = dot(field, vec3(.3,.55,.15));
   float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep);
 #ifdef CARVED
-  white *= smoothstep(.55,.85,mapped);
+  white *= smoothstep(.55,.85,mapped)*smoothstep(.90,.97,smooth_); // among ledges the photograph's snow is a blur of several, and lay on them like puddles
 #endif
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
   float bare = max(steep, (1.-green)*.75);
@@ -465,6 +465,14 @@ void main(){
   lies += .26*smoothstep(.22,.40,lies); // beds drawn round a slope that is no wall run like contour lines, and it looks molten: there it is broken slabs
 #endif
   float hang = smoothstep(.62,.50, lies + .10*(n1.b-.5)), sheer = smoothstep(.62,.50, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
+#ifdef CARVED
+  // seen from above, down the fall line, a wall's beds close up into contour lines round every bulge and it looks like wax.
+  // What is drawn from above is stretched there, but the eye does not see it: take the one that is less out of shape on the screen
+  if (hang > 0. && dist < 400.) {
+    float up = sqrt(max(.0025,1.-F.y*F.y)), down = (V.y - dot(V,F)*F.y)/up; // up: also how much of the fall line is height
+    hang *= mix(1., smoothstep(1.2,1.6, sqrt(max(0.,1.-down*down)/(max(.02,F.y)*up))), smoothstep(400.,200.,dist));
+  }
+#endif
   vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
   float bed = steep > 0. ? bedAt(P) : 0.;
   if (steep > 0.) {
@@ -481,6 +489,11 @@ void main(){
     float big = smoothstep(150.,900.,dist), lod = .5*log2(max(1e-6, .5*(dot(dx,dx)+dot(dy,dy)))) + 3.6;
     vec4 t = vec4(0.,0.,4.,.5), u = t; float s = 0.;
     vec2 h = normalize(F.xz + 1e-4); float out_ = dot(h, SUN.xz); vec2 toSun = vec2(wx > .5 ? SUN.z : SUN.x, SUN.y)/max(.3, out_);
+    // what stands out hides what is behind it: seen aslant the beds break at every corner, as they do on a real wall
+    if (dist < 500.) {
+      vec2 e = vec2(wx > .5 ? V.z : V.x, dot(V,DIP)) - vec2(wx > .5 ? F.z : F.x, dot(F,DIP))*dot(V,F);
+      q += e*(textureLod(uWall, q/128., max(0.,lod-1.)).b*8.-3.3)/max(.35,dot(V,F))*smoothstep(500.,250.,dist);
+    }
     if (big < 1.) { t = faces(q, dx, dy, 128.); if (out_ > 0. && dist < 500.) s = thrown(q, toSun, t.z, 128., max(1.,lod))*smoothstep(500.,300.,dist); }
     if (big > 0.) { q += vec2(171.,63.); u = faces(q, dx, dy, 531.); if (out_ > 0.) s = max(s, big*thrown(q, toSun, u.z, 531., max(1.,lod-2.))); }
     vec2 g = t.xy*(1.-big*.6) + u.xy*big*.9; float tn = mix(t.w, u.w, big*.6);
@@ -498,6 +511,9 @@ void main(){
     if (dist < 700.) { float m = smoothstep(700.,250.,dist); vec4 b = texture(uRock, P.xz/23.); slab = mix(slab, slab*.55+b.b*.45, m); rg.xz += (b.rg-.5)*1.5*m; shade_ *= mix(1., b.a, .6*m); }
     if (mid > .03) { vec4 r = flatScan(P, gX, gY, 11., 1.); shade_ *= mix(1., clamp(r.w,.35,1.7), .75*mid); rg -= r.xyz*.8*mid; slab += (r.w-1.)*.10*mid; }
     if (near > .03) { vec4 r = flatScan(Q, qX, qY, 2.7, 2.); shade_ *= mix(1., clamp(r.w,.4,1.6), .7*near); rg -= vec3(r.x*.79+r.z*.61, 0., r.z*.79-r.x*.61)*.6*near; }
+#ifdef CARVED
+    rg *= 1.+1.2*steep; shade_ *= mix(1., mix(.42,1.25,smoothstep(.22,.60,slab)), steep); // blocks with edges, where the mesh is round
+#endif
     shade_ *= mix(.62,1.38,smoothstep(.25,.78,slab));
     rock *= mix(1., shade_, 1.-hang); open *= mix(1., shade_, k*.8); RG += rg*k;
   }
