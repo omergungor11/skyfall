@@ -180,6 +180,8 @@ const start = async () => {
   film = 1.7;
   draw();
   reveal();
+  // flying asks for passes that the still picture did not, and the driver stops to build them: better now than at the jump
+  setTimeout(() => started || (drawFlight(), draw()), 200);
 
   const setPlaying = (p: boolean) => {
     playing = p;

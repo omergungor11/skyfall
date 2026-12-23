@@ -219,12 +219,12 @@ export function* prepare(gl: GL, world: World): Steps<Record<string, UniformValu
   maps.uSunH = sunHeight(gl, src);
   yield "sun";
   const { photo } = world;
-  for (const [k, pic, drop] of [["uPhoto", photo.base, Q.coarse.photo], ["uPhotoS", photo.strip, 0], ["uPhotoF", photo.far, 0]] as const) {
+  for (const [k, pic] of [["uPhoto", photo.base], ["uPhotoS", photo.strip], ["uPhotoF", photo.far]] as const) {
     const b = yield* take(pic);
     const plain = photoTexture(gl, b);
     b.close();
     yield k + " plain";
-    maps[k] = squeeze(gl, plain, drop, k === "uPhotoS" && Q.coarse.strip === 0);
+    maps[k] = squeeze(gl, plain, 0, k === "uPhotoS" && Q.coarse.strip === 0);
     yield k;
   }
   const scans = yield* take(world.scans);

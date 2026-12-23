@@ -6,7 +6,7 @@ These files are processed copies of open data. They keep the terms of their sour
 |---|---|---|
 | `base.bin`, `strip.bin` | swissALTI3D elevation model, ©swisstopo | [free geodata](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices), source must be named |
 | `src/world/river.ts` (stream courses) | derived from `base.bin` and `base.avif`, ©swisstopo | same |
-| `base.avif`, `strip.avif`, `far.avif` | SWISSIMAGE aerial photographs, ©swisstopo | same |
+| `base.avif`, `base-half.avif`, `strip.avif`, `far.avif` | SWISSIMAGE aerial photographs, ©swisstopo | same |
 | `walls.bin` | worked out from `base.bin`, `strip.bin` and `crags.bin` by `scripts/world/walls.ts` | terms of those files |
 | `wood.bin` (where trees stand) | read from the same aerial photographs by `scripts/world/wood.ts`, ©swisstopo | same |
 | `far.bin` | produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved | [licence](https://dataspace.copernicus.eu/sites/default/files/media/files/2025-06/copernicus_contributing_mission_data_access_v2_cop_dem_licenses.pdf) |

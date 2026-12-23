@@ -1,5 +1,6 @@
 // Written by scripts/world/files.ts: bytes and hash of everything in public/world.
 export const FILES = {
+  "base-half.avif": [934111, "5193bf9d"],
   "base.avif": [3976482, "7c8469bb"],
   "base.bin": [2681840, "ad061361"],
   "crag0.avif": [210412, "a6db76a8"],

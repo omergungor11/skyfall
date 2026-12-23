@@ -51,7 +51,8 @@ const LOUD = ASKED.has("steps");
 export const boot = async (canvas: HTMLCanvasElement, say: (words: string) => void): Promise<Game & { reveal: () => void }> => {
   const reveal = ASKED.has("bare") ? () => {} : curtain(canvas);
   const gl = createContext(canvas);
-  const world = loadWorld((p) => say(p < 1 ? `Loading the mountain, ${Math.round(p * 100)}%` : "Building the mountain"), SHADE, SUN);
+  let over = false; // what is still coming in must not talk over the message of a failure
+  const world = loadWorld((p) => over || say(p < 1 ? `Loading the mountain, ${Math.round(p * 100)}%` : "Building the mountain"), SHADE, SUN);
   const { photo, ...rest } = world;
   const pieces = Object.entries({ ...rest, ...photo }) as [string, Promise<unknown>][];
   const tell = (words: string) => LOUD && console.log(`[step] ${performance.now().toFixed(0)} ms: ${words}`);
@@ -59,6 +60,6 @@ export const boot = async (canvas: HTMLCanvasElement, say: (words: string) => vo
   // one piece that fails ends the start at once, whatever step it is at
   const all = Promise.all(pieces.map(([, p]) => p));
   const game = run(steps(gl, world), (name, ms) => tell(`${name} took ${ms.toFixed(0)}`));
-  await Promise.race([all, game]);
+  await Promise.race([all, game]).finally(() => (over = true));
   return { ...(await game), reveal };
 };

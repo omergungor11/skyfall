@@ -6,7 +6,7 @@ import { STRIP } from "./terrain";
 import type { Crag } from "../scene/crags";
 import type { Vec3 } from "../math/vec";
 
-// The carved walls as a file: what `mesh` in cliff.ts works out in seven seconds, to the last bit, in a twentieth of its size.
+// The carved walls as a file: what `mesh` in cliff.ts works out in seven seconds, to the last bit, in an eighth of its size.
 // Told are only which lattice points are rock and what cannot be worked out from that. Which corners of a cell are rock fixes most of
 // where its vertex lies and all of which triangles there are; the means of the coarser levels follow from the vertices.
 // One walk, `chunk`, both writes and reads: whatever it asks for is known when writing, and told when reading.
@@ -438,7 +438,7 @@ export const packWalls = (list: { k: Chunk; raw: Raw }[], crags: Crag[], parts: 
 const CRAG = 20;
 export interface Part { n: number; bytes: Uint8Array }
 export const openWalls = (file: ArrayBuffer): { parts: Part[]; crags: Crag[] } => {
-  const [count, rocks] = new Uint32Array(file, 0, 2) as unknown as [number, number];
+  const [count = 0, rocks = 0] = new Uint32Array(file, 0, 2);
   const sizes = new Uint32Array(file, 8, count * 2);
   let at = 8 + count * 8;
   const d = new Float64Array(file.slice(at, (at += rocks * CRAG * 8)));
@@ -447,7 +447,11 @@ export const openWalls = (file: ArrayBuffer): { parts: Part[]; crags: Crag[] } =
     const three = (o: number): Vec3 => [v[o]!, v[o + 1]!, v[o + 2]!];
     return { shape: v[0]!, c: three(1), t: three(4), b: three(7), n: three(10), size: v[13]!, mirror: v[14] as 1 | -1, wide: v[15]!, deep: v[16]!, bend: three(17) };
   });
-  const parts = Array.from({ length: count }, (_, i) => ({ n: sizes[i * 2]!, bytes: new Uint8Array(file, at, sizes[i * 2 + 1]!).slice() , end: (at += sizes[i * 2 + 1]!) })).map(({ n, bytes }) => ({ n, bytes }));
+  const parts = Array.from({ length: count }, (_, i): Part => {
+    const size = sizes[i * 2 + 1]!;
+    at += size;
+    return { n: sizes[i * 2]!, bytes: new Uint8Array(file.slice(at - size, at)) };
+  });
   if (at !== file.byteLength) throw new Error("the walls' file has the wrong size");
   return { parts, crags };
 };

@@ -1,3 +1,4 @@
+import { Q } from "../gfx/quality";
 import type { Vec3 } from "../math/vec";
 import type { BodyMesh } from "../scene/body";
 import { carveCliffs } from "../scene/cliffs";
@@ -115,13 +116,18 @@ const carveWalls = async ({ terrain, flight, lay }: Ground, shapes: Shape[]) => 
 /** Sends for everything at once. `side` and `sun` are for the shade of the wood. */
 export const loadWorld = (progress: (share: number) => void, side: number, sun: Vec3): World => {
   const get = fetcher(progress);
-  const picture = async (name: Name) => createImageBitmap(await get(name), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const picture = async (name: Name) => {
+    const b = await get(name);
+    return createImageBitmap(b, { colorSpaceConversion: "none", premultiplyAlpha: "none" }).catch(() => {
+      throw new Error(`Could not open ${String(name)}. This browser may be too old for AVIF pictures.`);
+    });
+  };
   // in the order they stand in line: first whatever still takes long once it is here
   const files = Promise.all([get("base.bin"), get("strip.bin"), get("far.bin")]).then(([base, strip, far]): Heights => ({ base, strip, far }));
   const seeds = Promise.all([files, get("wood.bin")]).then(([heights, wood]): Seeds => ({ heights, wood, side, sun }));
   const shapes = get("crags.bin").then(open).then(parseShapes);
   const file = get("walls.bin");
-  const photo = { base: picture("base.avif"), strip: picture("strip.avif"), far: picture("far.avif") };
+  const photo = { base: picture(Q.coarse.photo ? "base-half.avif" : "base.avif"), strip: picture("strip.avif"), far: picture("far.avif") };
   const ground = files.then((f) => ask<Ground>("Laying the ground", helper.ground, f, () => layGround(f)));
   return {
     ground,
