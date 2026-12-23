@@ -198,8 +198,8 @@ const tuftShape = (blades: number): Float32Array => {
   }
   return new Float32Array(v);
 };
-/** A low, ragged cushion: hundreds of small leaves over a dark heart. */
-const shrubShape = (leaves: number): Float32Array => {
+/** A low, ragged cushion: hundreds of small leaves over a dark heart. Close by they are `pointed`, further off single triangles. */
+const shrubShape = (leaves: number, pointed = false): Float32Array => {
   const v: number[] = [];
   const r = rng(31);
   const dome = (a: number, e: number, k: number): Vec3 => [Math.cos(a) * Math.cos(e) * k, Math.sin(e) * 0.75 * k, Math.sin(a) * Math.cos(e) * k];
@@ -216,7 +216,9 @@ const shrubShape = (leaves: number): Float32Array => {
     const tint = 0.25 + 0.75 * clamp((c[1] + 0.05) / 0.3, 0, 1) * (0.6 + 0.4 * r());
     const u = norm([r() - 0.5, r() - 0.2, r() - 0.5]);
     const w = norm([r() - 0.5, r() - 0.5, r() - 0.5]);
-    for (const [s, q] of [[1, 0], [-0.6, 0.55], [-0.6, -0.55]] as const) v.push(...add(c, addScaled([u[0] * s * size, u[1] * s * size, u[2] * s * size], w, q * size)), tint);
+    // twice as long as wide, broadest before the middle; for the same cover as half as many triangles
+    const outline = pointed ? ([[-0.95, 0], [-0.15, 0.45], [0.95, 0], [-0.95, 0], [0.95, 0], [-0.15, -0.45]] as const) : ([[1, 0], [-0.6, 0.55], [-0.6, -0.55]] as const);
+    for (const [s, q] of outline) v.push(...add(c, addScaled([u[0] * s * size, u[1] * s * size, u[2] * s * size], w, q * size)), tint);
   }
   return new Float32Array(v);
 };
@@ -533,6 +535,7 @@ export class Scree {
       [{ kind: "stone", prog: stone, to: Infinity }, stoneShape(23, 0)],
       [{ kind: "tuft", prog: tuft, to: near(22) }, tuftShape(18)],
       [{ kind: "tuft", prog: tuft, to: Infinity }, tuftShape(7)],
+      [{ kind: "shrub", prog: shrub, to: near(5) }, shrubShape(4000, true)],
       [{ kind: "shrub", prog: shrub, to: near(14) }, shrubShape(2000)],
       [{ kind: "shrub", prog: shrub, to: near(34) }, shrubShape(380)],
       [{ kind: "shrub", prog: shrub, to: near(85) }, shrubShape(56)],
@@ -542,12 +545,14 @@ export class Scree {
     this.batches = all.map(([b]) => b);
     this.book = new Book(gl, 4, [...all.map(([, s]) => s), discShape()].map((s) => weld(s, 4)), 6);
     this.bins = new Bins(gl, FLOATS, all.length + 1);
+    const first = (kind: Kind) => all.findIndex(([b]) => b.kind === kind);
+    const [stones0, shrubs0, end] = [first("stone"), first("shrub"), all.length];
     this.under = [
-      { prog: program("screeShade", SHADE_VS(SPEC.stone.range, 1.3, 0.75), SHADE_FS), from: 2, to: 4 },
+      { prog: program("screeShade", SHADE_VS(SPEC.stone.range, 1.3, 0.75), SHADE_FS), from: stones0, to: stones0 + 2 },
       /* the rubble a fan of stones lies in: a grey streak down the slope */
-      { prog: program("spill", MAT_VS(SPEC.stone.range, 0.3, 3, 2.6), MAT_FS(".44,.43,.43", ".55,.50,.44")), from: 2, to: 5 },
-      { prog: program("mats", MAT_VS(SPEC.shrub.range, 0.42, 2.3, 1.4), MAT_FS(".50,.33,.23", ".40,.33,.22")), from: 7, to: 11 },
-      { prog: program("boulderShade", SHADE_VS(CAST, 1.25, 1.1), SHADE_FS), from: 12, to: 13 },
+      { prog: program("spill", MAT_VS(SPEC.stone.range, 0.3, 3, 2.6), MAT_FS(".44,.43,.43", ".55,.50,.44")), from: stones0, to: first("tuft") },
+      { prog: program("mats", MAT_VS(SPEC.shrub.range, 0.42, 2.3, 1.4), MAT_FS(".50,.33,.23", ".40,.33,.22")), from: shrubs0, to: first("drift") },
+      { prog: program("boulderShade", SHADE_VS(CAST, 1.25, 1.1), SHADE_FS), from: end, to: end + 1 },
     ];
     const big = stones.filter((q) => q.size >= SOLID);
     this.cast = new Float32Array(big.length * FLOATS);
