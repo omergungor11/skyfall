@@ -9,24 +9,18 @@
 Where water runs comes from the heights (every cell drains to its lowest neighbour); where it
 lies and how wide it is comes from the pale, colourless bed seen in the photograph.
 """
-import gzip, heapq, os, sys
+import heapq, os, sys
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd
+from heights import unpack
 
 Image.MAX_IMAGE_PIXELS = None
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")
 SIZE, N, SEA = 8192, 2048, 780
 CELL = SIZE / N
 
-def heights():
-    raw = np.frombuffer(gzip.decompress(open(f"{ROOT}/public/world/base.bin", "rb").read()), np.uint8).astype(np.int64)
-    z = (raw[:N*N] << 8) | raw[N*N:]
-    d = ((z >> 1) ^ -(z & 1)).reshape(N, N)
-    d[:, 0] = np.cumsum(d[:, 0])
-    return (np.cumsum(d, 1) & 0xffff) / 16 - 200
-
-H = heights()
+H = unpack(open(f"{ROOT}/public/world/base.bin", "rb").read(), N, N) / 16 - 200
 
 # priority flood: fill every pit, so that each cell has a way out of the map
 flat = H.ravel().tolist()

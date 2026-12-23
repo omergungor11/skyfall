@@ -9,11 +9,12 @@
 Heights: swissALTI3D (swisstopo), horizon: Copernicus GLO-30. Imagery: SWISSIMAGE (swisstopo).
 Engine axes: x runs west (the way the pilot flies), z runs north, y is altitude minus BASE.
 """
-import gzip, json, os, re, sys, urllib.request as web
+import json, os, re, sys, urllib.request as web
 from concurrent.futures import ThreadPoolExecutor as Pool
 import numpy as np, tifffile
 from PIL import Image
 from scipy import ndimage as nd
+from heights import pack
 
 CACHE = os.path.abspath(sys.argv[1]); OUT = os.path.join(os.path.dirname(__file__), "../../public/world")
 EC, NC, BASE = 2636340, 1154520, 780         # engine origin in LV95
@@ -70,9 +71,7 @@ def sample(src, E, N, blur=0):
 
 def write(name, H):
     q = np.clip(np.round((H - BASE + 200)*16), 0, 65535).astype(np.uint16)
-    d = q.copy(); d[:, 1:] -= q[:, :-1]; d[1:, 0] -= q[:-1, 0]       # wraps, undone the same way
-    z = ((d.astype(np.int16) << 1) ^ (d.astype(np.int16) >> 15)).astype(np.uint16)
-    b = gzip.compress((z >> 8).astype(np.uint8).tobytes() + (z & 255).astype(np.uint8).tobytes(), 9, mtime=0)
+    b = pack(q)
     open(f"{OUT}/{name}.bin", "wb").write(b); print(name, H.shape, len(b)//1024, "KB", H.min(), H.max())
 
 def shade(H, cell, wide, wcell, off):

@@ -38,21 +38,29 @@ export const couloir = (s: number) => {
   return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 };
 
-/** Undo the packing: high bytes, low bytes, zigzag, running difference; sixteenths of a metre. */
+const TAPS = 11;
+/** Undo scripts/world/heights.py: weights, high bytes, low bytes; what is told of a height is how far it lies from the weighted mean of those round it. */
 export const unpack = (raw: Uint8Array, w: number, d: number): Float32Array => {
   const n = w * d;
-  if (raw.length !== n * 2) throw new Error("terrain file has the wrong size");
+  if (raw.length !== n * 2 + TAPS * 2) throw new Error("terrain file has the wrong size");
+  const k = Array.from({ length: TAPS }, (_, i) => ((raw[i * 2]! | (raw[i * 2 + 1]! << 8)) << 16) >> 16);
+  const [a, b, c, e, f, g, h, i_, l, m, o] = k as [number, number, number, number, number, number, number, number, number, number, number];
+  const all = k.reduce((s, x) => s + x, 0);
+  const hi = raw.subarray(TAPS * 2), lo = raw.subarray(TAPS * 2 + n);
+  const q = new Uint16Array(n);
   const out = new Float32Array(n);
-  let first = 0;
-  for (let j = 0, k = 0; j < d; j++) {
-    let q = first;
-    for (let i = 0; i < w; i++, k++) {
-      const z = (raw[k]! << 8) | raw[n + k]!;
-      q = (q + ((z >> 1) ^ -(z & 1))) & 0xffff;
-      if (i === 0) first = q;
-      out[k] = q / 16 - 200;
+  for (let j = 0, p = 0; j < d; j++)
+    for (let i = 0; i < w; i++, p++) {
+      const z = (hi[p]! << 8) | lo[p]!;
+      const left = i ? q[p - 1]! : j ? q[p - w]! : 0;
+      let v = left + ((z >> 1) ^ -(z & 1));
+      if (j > 1 && i > 1 && i < w - 2) {
+        const r = p - w, s = r - w;
+        v += (a * q[s - 2]! + b * q[s - 1]! + c * q[s]! + e * q[s + 1]! + f * q[s + 2]! + g * q[r - 2]! + h * q[r - 1]! + i_ * q[r]! + l * q[r + 1]! + m * q[r + 2]! + o * q[p - 2]! - all * left + 2048) >> 12;
+      }
+      q[p] = v;
+      out[p] = q[p]! / 16 - 200;
     }
-  }
   return out;
 };
 
