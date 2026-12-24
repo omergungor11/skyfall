@@ -2,7 +2,7 @@ import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import {
   bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, keptProgram, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
-import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
+import { ATMOS, DEPTH, FAR_PLANE, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
 import { AMBIENT, groundGlow } from "../gfx/skylight";
 import { packHeights } from "../gfx/heights";
 import { Q } from "../gfx/quality";
@@ -275,6 +275,9 @@ export class Land {
     if (!chunks) {
       gl.deleteTexture((this.maps.uCarved as Tex).tex);
       this.maps.uCarved = texture2D(gl, 1, 1, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, new Uint8Array(1));
+      // a sheer face is triangles hundreds of metres tall now. With a corner behind the eye their depth cannot be told from
+      // the corners, and the part in view was cut away: here every pixel works out its own, which costs too much elsewhere
+      this.terrain = createProgram(gl, "terrain", "#define TALL\n" + TERRAIN_VS, "#define TALL\n" + TERRAIN_FS);
       return;
     }
     this.cliffs = new Cliffs(gl, chunks, TERRAIN_FS, ridges(this.strip));
@@ -335,6 +338,9 @@ float cloudShade(vec3 P){
 const TERRAIN_VS = `layout(location=0) in vec2 aG; uniform vec4 uLevel; uniform vec3 uExit;
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uRock, uCarved;
 out vec3 vRel; out float vHole;
+#ifdef TALL
+out float vAhead;
+#endif
 float carved(vec2 p){ vec2 q = (p-ST.xy)/ST.zw; return any(greaterThan(abs(q-.5),vec2(.5))) ? 0. : texture(uCarved, q).r; }
 void main(){
   float c = uLevel.x; vec2 g = aG;
@@ -358,10 +364,17 @@ void main(){
   }
   vRel = P - uCam;
   vHole = uLevel.w > .5 ? max(off.x,off.y) : 1e3;
+#ifdef TALL
+  gl_Position = uVP*vec4(vRel,1.); vAhead = gl_Position.w; gl_Position.z = 0.;
+#else
   gl_Position = logz(uVP*vec4(vRel,1.));
+#endif
 }`;
 
 const TERRAIN_FS = `in vec3 vRel; uniform sampler2D uCarved;
+#ifdef TALL
+in float vAhead;
+#endif
 #ifndef CARVED
 in float vHole;
 #else
@@ -635,4 +648,7 @@ void main(){
   float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(n,H)),60.);
   col += glint*SUNLIGHT*3.*cs;
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*cs, col));
+#ifdef TALL
+  gl_FragDepth = log2(max(0.,vAhead) + 1.)*${(1 / Math.log2(FAR_PLANE + 1)).toFixed(9)};
+#endif
 }`;
