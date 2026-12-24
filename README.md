@@ -149,7 +149,7 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - light that depends on where it comes from, shadows that stay when the camera turns, footprints on the ledge, thin mist in the valley
 - Turkish; a copy to keep offline; a page that behaves inside another page; the menu by keyboard alone; calmer cameras for whoever has asked their system for less motion
 - fixed: with no walls loaded, part of a sheer cliff could be missing under the pilot; hints ran into the flight data on small windows
-- the heaviest moment we time takes 12.3 ms on high, where v1.0 took 11.8, and 6.4 ms on low, where it took 5.9 (2160x1215, Apple M5); graphics memory is 317 and 157 MB, and the first visit still loads about 21 MB
+- faster than v1.0 for all that: clouds no longer look up detail where there is no cloud. The heaviest moment, film second 38, takes 9.8 ms on high, where v1.0 took 11.8, and 5.2 ms on low, where it took 5.9 (2160x1215, Apple M5); graphics memory is 317 and 157 MB, and the first visit still loads about 21 MB
 
 **v1.0** (not released yet)
 
