@@ -3,7 +3,7 @@ import {
   bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, keptProgram, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
-import { AMBIENT } from "../gfx/skylight";
+import { AMBIENT, groundGlow } from "../gfx/skylight";
 import { packHeights } from "../gfx/heights";
 import { Q } from "../gfx/quality";
 import { pairs, squeeze, warmPackers } from "../gfx/squeeze";
@@ -229,6 +229,8 @@ export function* prepare(gl: GL, world: World): Steps<Record<string, UniformValu
     maps[k] = squeeze(gl, plain, 0, k === "uPhotoS" && Q.coarse.strip === 0);
     yield k;
   }
+  maps.uGlow = groundGlow(gl, maps);
+  yield "glow";
   const scans = yield* take(world.scans);
   maps.uScan = layers(gl, scans);
   for (const b of scans) b.close();

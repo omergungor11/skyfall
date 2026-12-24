@@ -1,10 +1,14 @@
-// What the sky sends to a surface that the sun does not reach.
+// What the sky and the ground send to a surface that the sun does not reach.
 //
-// It is the drawn sky itself (ATMOS `sky` with the thin ice cloud of sky.ts), gathered over the whole dome once and kept
+// The sky's share is the drawn sky itself (ATMOS `sky` with the thin ice cloud of sky.ts), gathered over the whole dome once and kept
 // as nine numbers a colour: exact to about a percent for anything dull, and a few multiplications a pixel.
+// The ground's share is a picture of how brightly the land shines, blurred over a hundred metres, made once when the page opens.
+import { SIZE } from "../world/terrain";
 import { clamp, dot, norm, smoothstep } from "../math/vec";
 import type { Vec3 } from "../math/vec";
-import { SKYLIGHT, SUN } from "./glsl";
+import { ATMOS, HEIGHT, PHOTO, SKYLIGHT, SUN } from "./glsl";
+import type { GL, Tex, UniformValue } from "./gl";
+import { bind, createTarget, FULLSCREEN, fullscreen, hdr, keptProgram, use } from "./gl";
 
 /** `sky` of ATMOS, number for number. */
 export const skyAt = (dir: Vec3, h0: number): Vec3 => {
@@ -73,11 +77,40 @@ export const SKY: Vec3[] = (() => {
 
 const v3 = (c: Vec3, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(5)).join(",")})`;
 const [k0, k1, k2, k3, k4, k5, k6, k7, k8] = SKY as [Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3];
-/** `skylight`: from the sky alone, on a surface facing n. `ambient`: with a little that the land throws back. Both are to be multiplied by albedo/PI. */
+/** `skylight`: from the sky alone, on a surface facing n. `ambient`: with what the land throws back. Both are to be multiplied by albedo/PI. */
 export const AMBIENT = `
+uniform sampler2D uGlow;
 vec3 skylight(vec3 n){
   return max(vec3(0.), ${v3(k0, 0.282095)} + ${v3(k1, 0.488603)}*n.y + ${v3(k2, 0.488603)}*n.z + ${v3(k3, 0.488603)}*n.x
     + (${v3(k4, 1.092548)}*n.y + ${v3(k6, 1.092548)}*n.z)*n.x + ${v3(k5, 1.092548)}*(n.y*n.z) + ${v3(k7, 0.315392)}*(3.*n.z*n.z-1.) + ${v3(k8, 0.546274)}*(n.x*n.x-n.y*n.y));
 }
-vec3 ambient(vec3 P, vec3 n, float ao){ return skylight(n)*ao + SUNLIGHT*(.10*(1.-n.y)*ao); }
+// a face sees the land in front of it, not the land it stands on
+vec3 glow(vec3 P, vec3 n){
+  vec2 p = P.xz + n.xz*70., e = abs(p); // past the edge of the map: snow and rock, half of it in the sun
+  return mix(textureLod(uGlow, p/${SIZE.toFixed(1)} + .5, 0.).rgb, vec3(.62,.64,.68), smoothstep(${(SIZE / 2 - 400).toFixed(1)}, ${(SIZE / 2 - 40).toFixed(1)}, max(e.x,e.y)));
+}
+vec3 ambient(vec3 P, vec3 n, float ao){ return skylight(n)*ao + glow(P,n)*(1.5708*(1.-n.y)*(.4+.6*ao)); }
 `;
+
+const SIDE = 256;
+/** How brightly the land shines, near and far taken together: its colour in the photograph, snow by height, and the sun and sky that reach it. */
+export const groundGlow = (gl: GL, maps: Record<string, UniformValue>): Tex => {
+  const p = keptProgram(gl, "glow", FULLSCREEN, `in vec2 uv; out vec4 o; ${ATMOS}${HEIGHT}${PHOTO}${AMBIENT}
+vec3 shine(vec2 p){
+  vec2 q = p/SZ+.5; vec4 b = bakeAt(uBake, q, 3.); vec3 N = vec3(b.x, sqrt(max(.01,1.-dot(b.xy,b.xy))), b.y);
+  vec3 c = textureLod(uPhoto, q, log2(float(textureSize(uPhoto,0).x)/${SIDE}.)).rgb; float h = tapH(uH, q*vec2(textureSize(uH,0))-.5);
+  c = mix(max(c*.62, vec3(.020,.024,.018)), vec3(.17,.17,.165), smoothstep(.75,.5,N.y));
+  c = mix(c, vec3(.56,.60,.65), smoothstep(1100.,1600.,h)*smoothstep(.55,.85,N.y)*.9);
+  return c/PI*(SUNLIGHT*max(0.,dot(N,SUN))*b.z + skylight(N)*b.w);
+}
+void main(){ vec2 p = (uv-.5)*SZ; vec3 s = vec3(0.); float w = 0.;
+  for(int y=-3;y<=3;y++) for(int x=-3;x<=3;x++){ float k = exp(-float(x*x+y*y)*.16); s += shine(clamp(p+vec2(x,y)*32., -SZ*.5+16., SZ*.5-16.))*k; w += k; }
+  o = vec4(s/w,1.); }`);
+  const t = createTarget(gl, SIDE, SIDE, hdr(gl));
+  gl.disable(gl.DEPTH_TEST);
+  bind(gl, t);
+  use(gl, p, maps);
+  fullscreen(gl);
+  gl.deleteFramebuffer(t.fbo);
+  return t.color!;
+};
