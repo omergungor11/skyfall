@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Skyfall v1.1 planı</title>
+<style>
+:root{--bg:#f6f7f8;--card:#fff;--ink:#16202a;--soft:#566472;--line:#dde2e7;--bar:#2a78d6;--track:#e9edf1;--red:#c8321a;--ok:#2e7d52;--code:#eef1f4}
+@media(prefers-color-scheme:dark){:root{--bg:#10161c;--card:#18212a;--ink:#e8edf2;--soft:#9dabb8;--line:#2b3742;--bar:#3987e5;--track:#24303b;--red:#ff7a5c;--ok:#5bbd8a;--code:#111920}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"Segoe UI",sans-serif}
+.wrap{display:grid;grid-template-columns:210px minmax(0,900px);gap:48px;max-width:1220px;margin:auto;padding:40px 28px 100px}
+nav{position:sticky;top:32px;align-self:start;font-size:14px}
+nav b{display:block;margin-bottom:12px;font-size:16px}
+nav a{display:block;padding:5px 0;color:var(--soft);text-decoration:none}
+nav a:hover,nav a:focus-visible{color:var(--ink);text-decoration:underline}
+h1{font-size:40px;line-height:1.1;margin:0 0 14px;letter-spacing:-.02em}
+h2{font-size:26px;margin:60px 0 12px;letter-spacing:-.01em}
+h3{font-size:17px;margin:24px 0 8px}
+p{margin:0 0 14px;max-width:68ch}
+a{color:var(--bar)}
+.lead{font-size:19px;color:var(--soft)}
+.note{color:var(--soft);font-size:14px}
+code{font:13px/1.5 ui-monospace,Menlo,monospace;background:var(--code);padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:14.5px;margin:12px 0 18px}
+th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}
+th{color:var(--soft);font-weight:600}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:16px 0}
+.box h3{margin-top:0}
+.flow{display:flex;flex-wrap:wrap;gap:8px 0;margin:16px 0;font-size:14px}
+.flow div{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-right:26px;position:relative}
+.flow div:not(:last-child)::after{content:"→";position:absolute;right:-20px;top:50%;transform:translateY(-50%);color:var(--soft)}
+.flow small{display:block;color:var(--soft)}
+.flow .new{border:2px dashed var(--red)}
+details{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:12px 0}
+summary{cursor:pointer;padding:16px 20px;display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:baseline;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary b{font-size:17px}
+summary .n{color:var(--red);font-weight:700}
+summary .m{color:var(--soft);font-size:14px;white-space:nowrap}
+summary em{grid-column:2/4;font-style:normal;color:var(--soft);font-size:15px}
+summary:focus-visible{outline:2px solid var(--bar);border-radius:10px}
+.in{padding:4px 20px 18px 60px}
+.in ul,.box ul,section>ul{padding-left:19px;margin:6px 0 14px}
+li{margin:4px 0}
+.bar{display:grid;grid-template-columns:180px 1fr 96px;gap:12px;align-items:center;font-size:14px;padding:4px 0}
+.bar i{display:block;height:14px;background:var(--track);border-radius:0 4px 4px 0}
+.bar i u{display:block;height:100%;background:var(--bar);border-radius:0 4px 4px 0}
+.bar i u.over{background:var(--red)}
+.bar span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--soft)}
+.tag{font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:2px 9px;color:var(--soft);white-space:nowrap}
+button{font:inherit;font-size:14px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer}
+@media(max-width:900px){.wrap{display:block;padding:24px 16px 80px}nav{position:static;margin-bottom:28px}nav a{display:inline-block;margin-right:14px}.in{padding-left:20px}.bar{grid-template-columns:120px 1fr 80px}h1{font-size:32px}summary .m{white-space:normal}}
+@media print{details:not([open])>*{display:block}nav{display:none}.wrap{display:block}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+  <b>Skyfall v1.1</b>
+  <a href="#ozet">Özet</a>
+  <a href="#akis">Faz akışı</a>
+  <a href="#faz0">Faz 0: sözleşme</a>
+  <a href="#kollar">Beş kol</a>
+  <a href="#butce">Bütçe ve kesme</a>
+  <a href="#kapi">Kapı ve ölçüm</a>
+  <a href="#risk">Riskler</a>
+  <a href="#takvim">Takvim</a>
+</nav>
+<main>
+
+<h1>Skyfall v1.1 planı</h1>
+<p class="lead">Uçuş bir kez izlenen gösteri olmaktan çıkar: puanı olur, tekrarlanır, paylaşılır, ikinci bir
+çizgisi vardır ve yakından da inandırır.</p>
+<p class="note">24 Aralık 2026. Kanonik metin: <code>sky-plans/v1.1.md</code> — kollar onu okur, bu sayfa okumak içindir.
+Grafik paketlerinin ayrıntısı <a href="GRAFIK.html">GRAFIK.html</a>'de.</p>
+
+<section id="ozet">
+<h2>Özet</h2>
+<p>Dört eksen birden seçildi (oynanış döngüsü, ikinci rota, yakın plan görüntü, erişim) ve sürüm
+<b>beş kola</b> bölündü. Kollardan dördü paralel yürür; <b>ışık</b> paketi her kola dokunduğu için
+tek başına, en sonda.</p>
+
+<div class="box">
+<h3>Önkoşul: v1.0 yayında olmalı</h3>
+<p style="margin:0">v1.0'dan kalan iki madde: <b>gerçek telefonda deneme</b> (Ömer) ve <b>yayın onayı</b>
+(main'e birleştir, push, <code>v1.0</code> etiketi, Vercel). v1.1 kolları <code>main</code>'den dallanır;
+bütün ölçümlerin referansı yayınlanan sürümdür.</p>
+</div>
+
+<table>
+<tr><th>Eksen</th><th>v1.1'de ne oluyor</th><th>Nereden geliyor</th></tr>
+<tr><td>Oynanış döngüsü</td><td>Kapılar, puan, rekor, hayalet, paylaşılan koşu</td><td>Yeni: <code>player.verdict</code> ve <code>minClearance</code> üstüne</td></tr>
+<tr><td>İkinci rota</td><td>İkinci uçurumdan kısa ve hızlı bir atlayış, menüden seçilir</td><td>Yeni</td></tr>
+<tr><td>Yakın plan görüntü</td><td>Orman ve çayır (paket 4), ışık (paket 5)</td><td>GRAFIK.html, README "Next"</td></tr>
+<tr><td>Erişim</td><td>Gerçek cihaz, gömme, TR/EN, erişilebilirlik, çevrimdışı</td><td>v0.9'dan açık duran doğrulama</td></tr>
+</table>
+</section>
+
+<section id="akis">
+<h2>Faz akışı</h2>
+<div class="flow">
+  <div><b>v1.0 yayın</b><small>telefon + onay</small></div>
+  <div class="new"><b>Faz 0</b><small>sözleşme commit'i</small></div>
+  <div><b>Faz 1</b><small>dört kol paralel</small></div>
+  <div><b>1b</b><small>sıralı birleştirme</small></div>
+  <div class="new"><b>Faz 2</b><small>ışık, tek başına</small></div>
+  <div><b>v1.1</b><small>etiket + Vercel</small></div>
+</div>
+<p class="note">Birleştirme sırası: Oyun → Rota → Orman → Erişim → (Işık). Her merge'den sonra
+<code>pnpm typecheck</code>: iki kol aynı dosyaya aynı adı eklerse git çakışma demeden birleştirir.</p>
+</section>
+
+<section id="faz0">
+<h2>Faz 0: sözleşme commit'i</h2>
+<p>v0.9'da <code>gfx/quality.ts</code> neyse burada da aynı iş: beş kolun ortak dokunduğu yerler tek commit'te,
+baştan açılır. Bu commit olmadan kol açma — yoksa dört kol aynı satırları ayrı yazar ve birleştirme
+<code>index.html</code>'de boğulur.</p>
+<table>
+<tr><th>Dosya</th><th>Ne konur</th><th>Kimin işine yarar</th></tr>
+<tr><td><code>world/routes.ts</code> <span class="tag">yeni</span></td><td>Rota tablosu: atlayış noktası ve yönü, uçuş çizgisi, iniş hedefi, dosyalar. A bugünkü değerlerle.</td><td>Rota, Oyun, Erişim</td></tr>
+<tr><td><code>terrain.ts</code>, <code>flight.ts</code>, <code>stones.ts</code>, <code>scree.ts</code>, <code>wood.ts</code></td><td>Rota bugün bu dosyalarda sabit yazılı; tablodan okunur hâle gelir. Faz 0'ın asıl işi budur.</td><td>Rota</td></tr>
+<tr><td><code>play/mode.ts</code> <span class="tag">yeni</span></td><td>Koşu sözleşmesi: <code>Run</code>, <code>Score</code>, <code>Gate</code> tipleri. Gövde boş.</td><td>Oyun, Erişim</td></tr>
+<tr><td><code>ui/text.ts</code> <span class="tag">yeni</span></td><td>Bütün UI metinleri tek tabloda, TR/EN anahtarlı.</td><td>Erişim, Oyun, Rota</td></tr>
+<tr><td><code>index.html</code></td><td>Üç boş kapsayıcı: <code>#score</code>, <code>#pick</code>, <code>#embed</code>.</td><td>Hepsi</td></tr>
+<tr><td><code>main.ts</code></td><td>Üç satırlık bağlantı: kapsayıcıları modüllere veren çağrılar.</td><td>Hepsi</td></tr>
+</table>
+<p><b>Bitti sayılır:</b> typecheck ve test geçer (<code>pin.test.ts</code> A'nın uçuşunu korur); 12 sabit kare öncekiyle bire bir aynıdır.</p>
+</section>
+
+<section id="kollar">
+<h2>Beş kol</h2>
+<p class="note">Her kol kendi dalında ve kendi portunda çalışır, yalnız sahibi olduğu dosyalara yazar.
+<code>main.ts</code> ve <code>index.html</code>'de yapı değişikliğini yalnız Erişim kolu yapar.
+<button id="all">Hepsini aç</button></p>
+
+<details>
+<summary><span class="n">A</span><b>Oyun: skorlanan uçuş</b><span class="m">feat/v1.1-game · 4191 · +0,3 ms</span>
+<em>Sunucu yok, hesap yok, maliyet yok: rekor <code>localStorage</code>'da, paylaşım URL'de.</em></summary>
+<div class="in">
+<table>
+<tr><th>Adım</th><th>Çıktı</th></tr>
+<tr><td>1. Koşu kaydı (<code>record.ts</code>): 240 Hz adım numarasıyla girdiler + rota + sürüm</td><td>Aynı dize üç tarayıcıda oynatılıyor, sapma metre olarak yazılı</td></tr>
+<tr><td>2. Puan (<code>score.ts</code>): yalnız kayıtlı uçuştan — en yakın kaya, kapı, en yüksek hız, iniş hızı, hedefe uzaklık</td><td>Uçuş bitince beş satırlık puan kartı</td></tr>
+<tr><td>3. Kapılar: rota boyunca halkalar (A'da 8, B'de 3-4), yalnız oyunda</td><td>HUD "3/8"; testteki bot hepsinden geçebiliyor</td></tr>
+<tr><td>4. Rekor: rota başına en iyi 5 koşu, kartta sıralama</td><td>"Kendi rekorunu 1,2 sn geçtin"</td></tr>
+<tr><td>5. Hayalet: en iyi koşunun saklanan yolu, saydam pilot olarak</td><td>Yan yana uçuş <span class="tag">ilk kesilecek madde</span></td></tr>
+<tr><td>6. Paylaşım: <code>?run=&lt;base64&gt;</code></td><td>Bağlantı başkasında aynı uçuşu açıyor</td></tr>
+</table>
+<h3>Tuzaklar</h3>
+<ul>
+<li>Halkalar kayanın içinde kalmamalı; hareket eden hayalet hız geçişine yazmalı, yoksa TAA'da iz bırakır.</li>
+<li>Paylaşılan koşu tarayıcılar arasında sapabilir. Sapma 1 m'yi aşarsa bağlantı girdiler yerine yolu taşır.</li>
+<li>Fizik değişmez; puan kayıttan hesaplanır (D-010).</li>
+</ul>
+<p><b>Bitti sayılır:</b> aynı kayıt her zaman aynı puanı veriyor; paylaşılan koşu üç tarayıcıda aynı sonuçla bitiyor;
+kart telefonda tek ekrana sığıyor; ek süre 0,3 ms altında.</p>
+</div>
+</details>
+
+<details>
+<summary><span class="n">B</span><b>Rota: ikinci uçurum</b><span class="m">feat/v1.1-route · 4192 · +4 MB (geç inen)</span>
+<em>Uzun uçuşun yanına kısa ve hızlı bir atlayış: ~1.700 m'den, paraşüte kadar 14-26 saniye.</em></summary>
+<div class="in">
+<p><b>24 Aralık'ta ölçüldü:</b> şeritte atlamaya uygun, birbirinden ayrı 22 çıkış var; en iyi 14'ü kaba uçuşla denendi. Üst duvardakilerin çoğu
+1-10 saniyede kayaya çarpıyor. Paraşüt yüksekliğine havada varan üç iyi aday ikinci uçurumda:</p>
+<table>
+<tr><th>Aday (x, z)</th><th>Yükseklik</th><th>Paraşüte kadar</th><th>En yakın kaya</th></tr>
+<tr><td class="num">-230, -325</td><td class="num">1.749 m</td><td class="num">26 sn</td><td class="num">5 m</td></tr>
+<tr><td class="num">-165, -200</td><td class="num">1.679 m</td><td class="num">15 sn</td><td class="num">54 m</td></tr>
+<tr><td class="num">-105, -85</td><td class="num">1.651 m</td><td class="num">14 sn</td><td class="num">17 m</td></tr>
+</table>
+<table>
+<tr><th>Adım</th><th>Çıktı</th></tr>
+<tr><td>1. Üç adayı çek ve elle uç</td><td>Üç kare; <b>seçimi Ömer yapar</b></td></tr>
+<tr><td>2. Çizgiyi rota tablosuna yaz, iniş yerini belirle</td><td>B baştan sona uçuluyor</td></tr>
+<tr><td>3. Duvarları oy, A ile örtüşmeyi ölç</td><td>"B rotası +X MB" satırı; sınır 4 MB</td></tr>
+<tr><td>4. Seçim ekranı; B dosyaları yalnız B seçilince iner</td><td>Menüde iki rota</td></tr>
+<tr><td>5. Görev 18: kar piramidi, duvar dibi şerit, atlayış altı kıvrımlar</td><td>Üç kare önce/sonra</td></tr>
+</table>
+<p><b>Kapsam dışı:</b> B'nin filmi, yeni dağ, yeni ölçüm verisi.</p>
+<p><b>Bitti sayılır:</b> B'de atlanıp inilebiliyor; A'nın uçuşu bit bit aynı, görüntüsü yalnız görev 18'in üç yerinde değişmiş;
+ilk ziyaret indirmesi en çok 0,3 MB artmış; <code>routes.test.ts</code> B'yi sabitliyor.</p>
+</div>
+</details>
+
+<details>
+<summary><span class="n">C</span><b>Orman ve çayır</b><span class="m">feat/v1.1-trees · 4193 · +1,0 ms</span>
+<em>İnişin tamamı bu sahnede geçiyor. GRAFIK paket 4; ilk çıktı v1.0 karelerinde neyin hâlâ kötü olduğunun listesi.</em></summary>
+<div class="in">
+<table>
+<tr><th>Uzaklık</th><th>Hedef</th></tr>
+<tr><td class="num">0–40 m</td><td>Gerçek dal mesh'i, iğne dokulu küçük kartlar, tür başına 3 varyant, 8–15 bin üçgen</td></tr>
+<tr><td class="num">40–150 m</td><td>Sadeleştirilmiş mesh</td></tr>
+<tr><td class="num">150 m +</td><td>Oktahedral impostor: 8×8 açıdan renk, normal, derinlik atlası — açılışta GPU'da çizilir, dosya inmez</td></tr>
+</table>
+<ul>
+<li>Yaprak normali taç küresine yatırılır; güneşe karşı geçirgenlik; siyah gölge tarafı kalkar.</li>
+<li>Rüzgâr üç ölçekte (gövde, dal, yaprak) ve hız geçişine de yazılır.</li>
+<li>LOD geçişi noktalı erimeyle; çim öbekleri ve inişte ayak altında yatan çayır.</li>
+<li>Görev 20 burada kapanır: Düşük'te şişman sonbahar ağaçları, <code>Trees.draw</code>'ın ölü <code>see</code> parametresi.</li>
+</ul>
+<h3>Tuzaklar</h3>
+<ul>
+<li>Ağaç yerleştirme kuralına dokunma: <code>plant()</code> içindeki <code>rand()</code> sırası değişirse bütün ağaçlar kayar ve <code>scripts/world/wood.ts</code> yeniden koşmak gerekir — o betik Rota kolunun.</li>
+<li>4x MSAA'da çok küçük üçgen pahalıdır; uzak instance'lara kaba biçim ver. Seyreltme instance'taki rastgele sayıyla, alt seviyeler Yüksek'in alt kümesi.</li>
+</ul>
+<p><b>Bitti sayılır:</b> 5 m'den bakılan ladinde düz kart yok; 150 m geçişinde sıçrama yok; film 97. sn ek süre
+1,0 ms altında; Düşük'te çim var; bellek seviye sınırının içinde; <code>shimmer</code> kötüleşmiyor.</p>
+</div>
+</details>
+
+<details>
+<summary><span class="n">D</span><b>Erişim ve sağlamlık</b><span class="m">feat/v1.1-reach · 4195 · 0 ms</span>
+<em>v0.9'dan beri açık duran tek doğrulama: gerçek telefon ve zayıf laptop.</em></summary>
+<div class="in">
+<table>
+<tr><th>Adım</th><th>Çıktı</th></tr>
+<tr><td>1. Gerçek cihaz matrisi: telefon + zayıf laptop, elle uçuş</td><td>Plana işlenen cihaz, seviye ve fps tablosu</td></tr>
+<tr><td>2. iframe'e gömme: klavye odağı, tam ekran, görünmezken duraklama</td><td>Üç tarayıcıda çalışan <code>embed.html</code></td></tr>
+<tr><td>3. TR/EN: metinler tek modülde, <code>?lang</code> ve tarayıcı dili</td><td>Başlık ekranı iki dilde</td></tr>
+<tr><td>4. Erişilebilirlik: odak halkaları, azaltılmış hareket, HUD kontrastı</td><td><code>pnpm menu</code> yalnız klavyeyle geçiyor</td></tr>
+<tr><td>5. Çevrimdışı (isteğe bağlı): "çevrimdışı sakla" düğmesi + service worker</td><td>İkinci ziyaret ağ kapalıyken açılıyor</td></tr>
+<tr><td>6. Paylaşım: rota başına <code>og:image</code>, kart, README "Versions", docs/ görselleri</td><td>Güncel kart ve sürüm notu</td></tr>
+</table>
+<p><b>Tuzaklar:</b> <code>world/early.ts</code> <code>main.ts</code>'in ilk import'u kalmalı; <code>early.ts</code> ve
+<code>fetch.ts</code> <code>quality.ts</code>'i import etmemeli, yoksa indirme seviye testini bekler.
+Service worker 21 MB'ı kendiliğinden saklamaz: kullanıcı ister.</p>
+<p><b>Bitti sayılır:</b> telefon ve zayıf laptop sayıları yazılı; gömme üç motorda çalışıyor; iki dil tam;
+<code>menu</code> ve <code>browsers.ts firefox|webkit</code> geçiyor; ilk ziyaret indirmesi bütçenin içinde.</p>
+</div>
+</details>
+
+<details>
+<summary><span class="n">E</span><b>Işık — tek başına, Faz 2</b><span class="m">feat/v1.1-light · 4196 · +2,0 ms</span>
+<em>GRAFIK'in kendi kuralı: paket 5 her kola dokunur, tek başına yapılmalı.</em></summary>
+<div class="in">
+<ul>
+<li><b>Yöne bağlı gökyüzü ışığı:</b> <code>SKYLIGHT</code> tek sabit; gökyüzü kendi formülünden 2. derece küresel harmoniğe (9 katsayı) indirgenir. Güneş tarafı sıcak, kuzey tarafı mavi.</li>
+<li><b>Yerden yansıma:</b> çevre zeminin geniş alan rengi (fotoğraf mip 7) ve kar payı alttan gelen ışığı boyar.</li>
+<li><b>Kademeli gölge haritası:</b> iki kademe (0–60 m, 60–300 m); bugün ağaç kadrajdan çıkınca gölgesi siliniyor.</li>
+<li><b>Temas:</b> pilotta AO yarıçapı küçülür, karda ayak izi ve sıkışma koyuluğu.</li>
+<li><b>Vadi pusu:</b> yüksekliğe bağlı ince sabah pusu, mevcut ışık huzmesi yürüyüşünü kullanır.</li>
+</ul>
+<p><b>Tuzaklar:</b> <code>sunShare</code> sözleşmesi — yeni malzemede alfayı 1 bırakma. Gölge geçişinin shader'ı
+<code>uShadow</code> okumamalı. Ekran gölgesi eşikleri <code>uCoarse</code>'a bağlı.</p>
+<p><b>Bitti sayılır:</b> kamera dönerken gölge kaybolmuyor; 100. karede ağaçların gölge tarafında biçim okunuyor;
+ek süre Yüksek'te 2,0, Düşük'te 0,8 ms altında; <code>pure</code> ve <code>motion</code> geçiyor.</p>
+</div>
+</details>
+</section>
+
+<section id="butce">
+<h2>Bütçe ve kesme sırası</h2>
+<p>Referans v0.9 ölçümü: production build, 1920x1080, Apple M5, film 38. saniye. Faz 0'dan önce v1.0 üstünde yeniden ölçülür. Kol payları hedeftir, ölçüm değil.</p>
+<h3>En ağır kare (film 38. sn), Yüksek — sınır 13,5 ms</h3>
+<div class="bar"><span>v0.9 bugün</span><i><u style="width:70%"></u></i><span>10,5 ms</span></div>
+<div class="bar"><span>+ Oyun 0,3</span><i><u style="width:72%"></u></i><span>10,8 ms</span></div>
+<div class="bar"><span>+ Orman 1,0</span><i><u style="width:79%"></u></i><span>11,8 ms</span></div>
+<div class="bar"><span>+ Işık 2,0</span><i><u class="over" style="width:92%"></u></i><span>13,8 ms</span></div>
+<p class="note">Toplam pay 3,3 ms, sınır 3,0 ms: birleştirmede yaklaşık 0,3 ms geri kazanmak ya da kesme
+listesinden bir madde düşürmek gerekiyor. Bütçe bilerek sıkı tutuluyor; Işık kolu en sonda olduğu için
+kalan payı görerek çalışır.</p>
+
+<table>
+<tr><th>Ne</th><th>Bugün (Yüksek)</th><th>v1.1 sınırı</th><th>Bugün (Düşük)</th><th>v1.1 sınırı</th></tr>
+<tr><td>En ağır kare</td><td class="num">10,5 ms</td><td class="num">13,5 ms</td><td class="num">5,8 ms</td><td class="num">7,0 ms</td></tr>
+<tr><td>Ekran belleği</td><td class="num">288 MB</td><td class="num">330 MB</td><td class="num">149 MB</td><td class="num">170 MB</td></tr>
+<tr><td>İlk ziyaret indirmesi</td><td class="num">21,2 MB</td><td class="num">21,5 MB</td><td class="num">18,1 MB</td><td class="num">18,4 MB</td></tr>
+<tr><td>B rotası seçilince</td><td class="num">—</td><td class="num">+4 MB</td><td class="num">—</td><td class="num">+4 MB</td></tr>
+<tr><td>Menüye kadar, 50 Mbit</td><td class="num">4,3-6,3 sn</td><td class="num">6,5 sn</td><td class="num">4,3-5,4 sn</td><td class="num">6,5 sn</td></tr>
+</table>
+
+<div class="box">
+<h3>Kesme sırası</h3>
+<p style="margin:0">Bütçe tutmazsa bu sırayla düşer: <b>hayalet pilot</b> → <b>vadi pusu</b> →
+<b>Orta seviyede dal mesh'i</b> → <b>B rotasının kaya parçaları</b> → <b>çevrimdışı saklama</b>.</p>
+</div>
+</section>
+
+<section id="kapi">
+<h2>Kapı ve ölçüm</h2>
+<p>Her kolda ve her merge'den sonra: <code>pnpm typecheck</code>, <code>pnpm test</code>
+(yüklü makinede <code>--maxWorkers=3</code>), <code>pnpm pure</code>, <code>pnpm play</code>, <code>pnpm menu</code>.</p>
+<p>Görsel kollar (Orman, Işık) ek olarak: işin başında ve sonunda 12 sabit kare (<code>pnpm shots</code>),
+<code>pnpm shimmer</code>, <code>pnpm motion</code>, eski sürümle dönüşümlü <code>pnpm perf</code> ve
+<code>pnpm exec tsx scripts/weight.ts --query "level=high"</code>.</p>
+<h3>Değişmeyecekler</h3>
+<ul>
+<li>Film uçuşu <code>simulate(terrain)</code> çıktısı bit bit aynı (D-008, <code>pin.test.ts</code>); <code>heightAt</code> değişmez.</li>
+<li>A'nın görüntüsü yalnız Orman, Işık ve görev 18'in dokunduğu yerlerde değişir (12 sabit kare).</li>
+<li>Kare zamanın saf fonksiyonudur: puan ve kapılar kayıttan hesaplanır (D-010).</li>
+<li>Üç seviye tek tabloda (D-012); uçuş, çarpışma ve ağaç yerleri seviyeye göre değişmez.</li>
+<li>Runtime bağımlılığı yok; sunucu, hesap, veritabanı yok. Commit'lerde attribution satırı yok.</li>
+</ul>
+</section>
+
+<section id="risk">
+<h2>Riskler</h2>
+<table>
+<tr><th>Risk</th><th>Erken uyarı</th><th>Karşılık</th></tr>
+<tr><td>Üç kolun süre payı bütçeyi aşıyor</td><td>İlk merge'den sonraki <code>perf</code></td><td>Kesme listesi; Işık son sırada çalışır</td></tr>
+<tr><td>B rotası <code>walls.bin</code>'i şişiriyor</td><td>Kol B adım 3</td><td>Çizgiyi A'ya yaklaştır ya da B'yi tarayıcıda oydur</td></tr>
+<tr><td>Dal mesh'i + MSAA küçük üçgen maliyeti</td><td>Orman kolunda 100. kare</td><td>Yakın mesh sınırını 40 m'den 25 m'ye çek</td></tr>
+<tr><td>Paylaşılan koşu tarayıcılar arasında ayrışıyor</td><td>Kol A adım 1</td><td>Bağlantı girdiler yerine yolu taşır</td></tr>
+<tr><td>B kısa geldiği için sönük kalıyor</td><td>Kol B adım 1, elle uçuş</td><td>B bırakılır, kol yalnız görev 18'i bitirir</td></tr>
+<tr><td>Gerçek cihazda Düşük 30 fps tutmuyor</td><td>Kol D adım 1</td><td>Dördüncü seviye v1.2 işi</td></tr>
+<tr><td>Beş kol token ve limit yiyor</td><td>Limit uyarısı</td><td>Limit azaldığında en çok 3 kol; Faz 2 zaten tek kol</td></tr>
+</table>
+</section>
+
+<section id="takvim">
+<h2>Takvim</h2>
+<p>Dayanak git geçmişi: beş kollu v0.9 yaklaşık 3,5 saat, üç kollu v0.7 yaklaşık 2 saat sürdü.</p>
+<table>
+<tr><th>Faz</th><th>İş</th><th>Kabaca</th></tr>
+<tr><td>0</td><td>v1.0 ölçümü, sözleşme commit'i</td><td>1 saat</td></tr>
+<tr><td>1</td><td>Dört kol paralel, sıralı birleştirme, ölçüm</td><td>3-5 saat</td></tr>
+<tr><td>2</td><td>Işık, tek başına</td><td>1-2 saat</td></tr>
+<tr><td>3</td><td>Sürüm notu, README, docs/ görselleri, etiket</td><td>yarım saat</td></tr>
+</table>
+<div class="box"><h3>Ömer'i bekleyenler</h3><p style="margin:0">v1.0 yayın onayı · telefon ve zayıf laptop denemesi · B çıkışının seçimi · v1.1 yayın onayı</p></div>
+</section>
+
+</main>
+</div>
+<script>
+const all = document.getElementById("all"), ds = [...document.querySelectorAll("details")];
+all.onclick = () => { const o = ds.some((d) => !d.open); ds.forEach((d) => (d.open = o)); all.textContent = o ? "Hepsini kapat" : "Hepsini aç"; };
+</script>
+</body>
+</html>
