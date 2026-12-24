@@ -41,6 +41,9 @@ export interface Wood { trees: Float64Array<ArrayBuffer>; shade: Uint8Array<Arra
 export const plantWood = async (f: Seeds): Promise<Wood> => {
   const t = await heights(f.heights);
   const flight = simulate(t);
-  const trees = plant(t, readWood(new Uint8Array(await f.wood.arrayBuffer()), LATTICE), flight.samples.at(-1)!.p) as Float64Array<ArrayBuffer>;
+  // one wood for every route: it was fitted to the film's ground and landing, and one tree more or less would shift all that follow
+  const old = t.route === ROUTES.a ? t : await heights({ ...f.heights, route: "a" });
+  const glade = (old === t ? flight : simulate(old)).samples.at(-1)!.p;
+  const trees = plant(old, readWood(new Uint8Array(await f.wood.arrayBuffer()), LATTICE), glade) as Float64Array<ArrayBuffer>;
   return { trees, shade: shadeOf(trees, f.sun, f.side) as Uint8Array<ArrayBuffer>, stones: packStones(placeStones(t, flight)), water: drape(t) };
 };

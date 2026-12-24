@@ -21,6 +21,9 @@ body:has(#end:not([hidden])) :is(#hud, #hint) { display: none; } /* the card say
 @media (min-width: 600px) { #score { width: min(760px, 100vw - 60px); grid-template-columns: 1fr 1fr; } }
 /* a phone held sideways: the whole card without scrolling */
 @media (max-height: 480px) {
+  .touch #menu:has(#sent) { grid-template-columns: auto auto auto; } /* the flight that was sent, one's own and the film in one row */
+  .touch #menu #sent, .touch #menu #sent ~ #fly { grid-column: auto; }
+  .touch #menu:has(#sent) > button { padding: 12px 18px; font-size: 17px; }
   #end { gap: 6px 12px; }
   #end h2 { font-size: 32px; }
   #end p { font-size: 16px; margin: 0 0 4px; }

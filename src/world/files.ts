@@ -17,6 +17,7 @@ export const FILES = {
   "scan4.avif": [406665, "7e32cb50"],
   "strip.avif": [2448072, "a1f7c01d"],
   "strip.bin": [1280656, "9ac37c37"],
+  "walls-b.bin": [1493829, "8f333aae"],
   "walls.bin": [4225612, "3617eb4e"],
   "wood.bin": [57764, "c3c91801"],
 } as const;

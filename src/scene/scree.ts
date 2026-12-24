@@ -95,9 +95,9 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
   const none = { data: new Float32Array(0), lo: 0, hi: 0 };
   const x0 = i * TILE;
   const z0 = k * TILE;
-  const { from: EDGE_X, line } = t.route;
+  const { from: EDGE_X, line, rubble } = t.route;
   const s0 = x0 - EDGE_X;
-  if (s0 < -TILE - 20 || s0 > 2600 || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2), line)) > WIDE + TILE) return none;
+  if (s0 < -TILE - 20 || s0 > rubble.small || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2), line)) > WIDE + TILE) return none;
   // how steep, how hollow, and whether a wall stands above
   const h = lie(t, i, k);
   const H = (x: number, z: number) => {
@@ -120,7 +120,7 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
       const z = z0 + ((b + rand()) / n) * TILE;
       const [keep, big, r1, r2] = [rand(), rand(), rand(), rand()];
       const s = x - EDGE_X;
-      if (s < -20 || s > 2600) continue;
+      if (s < -20 || s > rubble.small) continue;
       const aside = Math.abs(z - couloir(Math.max(0, s), line));
       if (aside > WIDE) continue;
       const gx = (H(x + 2, z) - H(x - 2, z)) / 4;
@@ -297,6 +297,7 @@ void main(){
   float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
   float forest = green*smoothstep(.085,.045,lum);
   float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep)*smoothstep(150.,450.,at.y);
+  white *= 1.-strip*(1.-green)*smoothstep(.13,.24,fl)*smoothstep(.55,.25,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*smoothstep(1180.,1040.,at.y)*smoothstep(420.,560.,at.y)*smoothstep(1100.,700.,dist);
   float n0 = textureLod(uDetail,at.xz/310.,0.).b, n1 = textureLod(uDetail,at.xz/47.,0.).b, n2 = textureLod(uDetail,at.xz/7.3,0.).b;
   float line = smoothstep(1050., 2050., at.y + 260.*(n0-.5) + 70.*(n1-.5));
   float lit = clamp(fl/max(.03,gray)-1., -.7, .7), lean = dot(N.xz, vec2(.944,-.330));

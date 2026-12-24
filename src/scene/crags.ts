@@ -357,6 +357,7 @@ export const blocks = (k: Crag, b: { mid: Vec3; e: Vec3; r: number }, from: Vec3
 
 /** Every line of sight of the film: the camera and the face it is framed on. */
 const sightlines = (t: Terrain, f: Flight): [Vec3, Vec3][] => {
+  if (!t.route.film) return [];
   const film = new Director(f, t);
   const out: [Vec3, Vec3][] = [];
   for (let s = 0; s < film.length; s += 1 / 12) {

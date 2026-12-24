@@ -93,7 +93,7 @@ export const scoring = (el: HTMLElement, player: Player) => {
   share.onclick = async () => {
     const url = address(done!.run);
     try {
-      if (touchOnly() && navigator.share) return await navigator.share({ title: "Skyfall", text: W.sentText(many(done!.score.total)), url });
+      if (touchOnly() && navigator.share) return await navigator.share({ title: "Skyfall", text: W.sentText(many(done!.score.total), T.route[route].down), url });
       await navigator.clipboard.writeText(url);
       put(note, W.copied);
     } catch (e) {

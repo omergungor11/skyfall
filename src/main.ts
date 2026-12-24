@@ -24,6 +24,7 @@ import { focus, framed, host } from "./ui/host";
 import { meter } from "./ui/meter";
 import { offline } from "./ui/offline";
 import { routeOf } from "./world/routes";
+import type { RouteId } from "./world/routes";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
@@ -203,11 +204,12 @@ const start = async () => {
     return;
   }
 
-  $("sub").textContent = T.title;
-  pick($("routes"), routeOf(location.search));
-  offline(routeOf(location.search));
+  $("sub").textContent = T.route[terrain.route.id as RouteId].title;
+  $("play").hidden = !terrain.route.film;
+  offline(terrain.route.id as RouteId);
   const score = scoring($("score"), player);
   $("menu").hidden = false;
+  pick($("routes"), routeOf(location.search));
   film = 1.7;
   backdrop();
   reveal();

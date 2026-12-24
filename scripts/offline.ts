@@ -1,4 +1,4 @@
-// "Save for offline" as a person meets it, on the built page: pnpm build, then PORT=... tsx scripts/offline.ts [chrome|firefox|webkit]
+// "Save for offline" as a person meets it, on the built page: pnpm build, then PORT=... tsx scripts/offline.ts [chrome|firefox|webkit] [a|b]
 // Saves, takes the server away, opens again, flies; then a new version, a broken download, a full device, and taking it off.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +9,8 @@ import { preview } from "vite";
 
 const name = process.argv[2] ?? "chrome";
 const port = Number(process.env.PORT ?? 4181);
-const url = `http://localhost:${port}/?level=low`;
+const route = process.argv[3] ?? "a";
+const url = `http://localhost:${port}/?level=low&route=${route}`;
 const check = (what: string, ok: boolean, seen?: unknown) => {
   console.log(name, ok ? "ok  " : "BAD ", what, ok ? "" : JSON.stringify(seen));
   if (!ok) process.exitCode = 1;
@@ -49,6 +50,7 @@ const corner = (p: Page) =>
     drop: !document.getElementById("drop")!.hidden,
     word: document.getElementById("kept")!.textContent,
     workers: (await navigator.serviceWorker.getRegistrations()).length,
+    walls: (await caches.has("skyfall-offline")) ? (await (await caches.open("skyfall-offline")).keys()).map((k) => new URL(k.url).pathname).filter((n) => n.includes("walls") && n.endsWith(".bin")).join() : "",
     files: (await caches.has("skyfall-offline")) ? (await (await caches.open("skyfall-offline")).keys()).length : 0,
   }));
 const settle = (p: Page, words: RegExp) => p.waitForFunction((w) => new RegExp(w).test(document.getElementById("kept")!.textContent! + document.getElementById("keep")!.textContent), words.source, { timeout: 120000 });
@@ -65,6 +67,7 @@ try {
   s = await corner(p);
   check("saved, with a way to take it off", s.keep === null && s.drop && s.workers === 1 && s.files > 25, s);
   console.log(name, "    ", s.files, "files kept");
+  check("of the walls only those of the chosen cliff", s.walls === `/world/${route === "a" ? "walls" : `walls-${route}`}.bin`, s.walls);
   await shut(c);
 
   await stop();
