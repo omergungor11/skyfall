@@ -6,6 +6,7 @@ import { full } from "../test/full";
 import { Course, gatesOf } from "../src/play/gates";
 import { write } from "../src/play/record";
 import type { Player } from "../src/play/player";
+import { scoreOf } from "../src/play/score";
 import { heightAt } from "../src/world/terrain";
 const w = full();
 const course = new Course(gatesOf(w.film, w.terrain, w.solids));
@@ -39,7 +40,7 @@ const flown = flights.map(([name, steer, wait]) => {
   const p = fly(w.player(), steer, wait);
   const text = write(p.run);
   console.log(name.padEnd(20), p.sim.outcome, p.sim.struck ?? "", "after", p.clock.toFixed(1), "s,", p.run.keys.length, "changes,", text.length, "characters");
-  return { name, run: p.run, p };
+  return { name, text, p, total: scoreOf(p, course, w.terrain.route.target).total };
 });
 const names = process.argv.slice(2);
 let worst = 0;
@@ -50,21 +51,22 @@ await Promise.all((names.length ? names : ["chrome", "firefox", "webkit"]).map(a
   await page.addInitScript("globalThis.__name = (f) => f");
   await page.goto(`http://localhost:${process.env.PORT ?? 4181}/?bare&level=low&size=320x180`);
   await page.waitForFunction(() => "skyfall" in window || "skyfallError" in window, null, { timeout: 120000 });
-  for (const { name, run, p } of flown) {
-    const got = await page.evaluate((r) => {
+  for (const { name, text, p, total } of flown) {
+    const got = await page.evaluate(async (r) => {
+      const [{ read }, { scoreOf }] = await Promise.all([import("/src/play/record.ts" as string), import("/src/play/score.ts" as string)]);
       const q = (window as any).skyfall.player;
-      q.cue = r;
+      q.cue = read(r);
       q.restart();
       q.advance(1000);
       const f = q.flight;
-      return { at: f.samples.map((s: any) => s.p) as number[][], end: q.sim.outcome + (q.sim.struck ?? ""), touch: q.sim.touch as number };
-    }, run);
+      return { at: f.samples.map((s: any) => s.p) as number[][], end: q.sim.outcome + (q.sim.struck ?? ""), total: scoreOf(q, q.course, q.terrain.route.target).total as number };
+    }, text);
     const mine = p.flight.samples;
     let off = 0;
     for (let i = 0; i < Math.min(got.at.length, mine.length); i++) off = Math.max(off, Math.hypot(...got.at[i]!.map((v, k) => v - mine[i]!.p[k]!)));
-    const same = got.end === p.sim.outcome + (p.sim.struck ?? "") && (p.over && p.sim.outcome === "rock" ? got.at.length === mine.length : got.at.length >= mine.length);
+    const same = got.total === total && got.end === p.sim.outcome + (p.sim.struck ?? "") && (p.over && p.sim.outcome === "rock" ? got.at.length === mine.length : got.at.length >= mine.length);
     worst = Math.max(worst, same ? off : Infinity);
-    console.log(engine.padEnd(8), name.padEnd(20), `${off.toExponential(1)} m at most,`, same ? "same end" : `ANOTHER END: ${got.end} after ${got.at.length} samples, not ${mine.length}`);
+    console.log(engine.padEnd(8), name.padEnd(20), `${off.toExponential(1)} m at most,`, same ? `same end, ${total} points` : `ANOTHER END: ${got.end}, ${got.total} points for ${total}, after ${got.at.length} samples, not ${mine.length}`);
   }
   await b.close();
 }));
