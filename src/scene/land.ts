@@ -457,6 +457,9 @@ void main(){
   white *= smoothstep(.55,.85,mapped)*smoothstep(.90,.97,smooth_); // among ledges the photograph's snow is a blur of several, and lay on them like puddles
 #endif
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
+  // under a wall the photograph is a pale blur of the wall itself: below the snow that ground is slabs too
+  float blur = strip*(1.-green)*smoothstep(.13,.24,fl)*smoothstep(.55,.25,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*smoothstep(1180.,1040.,P.y)*smoothstep(420.,560.,P.y)*smoothstep(1100.,700.,dist);
+  white *= 1.-blur;
   float bare = max(steep, (1.-green)*.75);
 
   // the rock. A wall is hung with faces, corners and beds; anything a man could walk up is broken slabs seen from above.
@@ -467,20 +470,24 @@ void main(){
 #endif
   float hang = smoothstep(.62,.50, lies + .10*(n1.b-.5)), sheer = smoothstep(.62,.50, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
 #ifdef CARVED
-  float blocky = 0.;
+  float blocky = 0., tall = 0.; // tall: where a wall is seen down its own fall line
   // seen from above, down the fall line, a wall's beds close up into contour lines round every bulge and it looks like wax.
   // What is drawn from above is stretched there, but the eye does not see it: take the one that is less out of shape on the screen
   if (steep > 0. && dist < 400. && V.y > .3) {
     float up = sqrt(max(.0025,1.-F.y*F.y)), down = (V.y - dot(V,F)*F.y)/up; // up: also how much of the fall line is height
     float r = sqrt((1.-min(1.,down*down))/(max(.02,F.y)*up)), k = smoothstep(400.,200.,dist)*smoothstep(.3,.65,V.y);
-    hang *= mix(1., smoothstep(1.2,1.6,r), k); blocky = steep*smoothstep(1.7,1.3,r)*k;
+    tall = smoothstep(.70,.40, sqrt(1.-min(1.,down*down)))*k; hang *= mix(1., smoothstep(1.2,1.6,r), k); blocky = steep*smoothstep(1.7,1.3,r)*k;
   }
 #endif
   vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
-  float bed = steep > 0. ? bedAt(P) : 0.;
-  if (steep > 0.) {
+  float bed = max(steep,blur) > 0. ? bedAt(P) : 0.;
+  if (max(steep,blur) > 0.) {
     float tone = mix(1., clamp(gray/.12, .8, 1.2), .8);
+#ifdef CARVED
+    rock = limestone(P, bed, vec3(F.x,lies+.5*tall,F.z))*tone;
+#else
     rock = limestone(P, bed, vec3(F.x,lies,F.z))*tone;
+#endif
 #ifdef CARVED
     rock *= mix(.34, 1.12, vLight.y); // dirt and damp gather in corners
 #endif
@@ -499,13 +506,26 @@ void main(){
     }
     if (big < 1.) { t = faces(q, dx, dy, 128.); if (out_ > 0. && dist < 500.) s = thrown(q, toSun, t.z, 128., max(1.,lod))*smoothstep(500.,300.,dist); }
     if (big > 0.) { q += vec2(171.,63.); u = faces(q, dx, dy, 531.); if (out_ > 0.) s = max(s, big*thrown(q, toSun, u.z, 531., max(1.,lod-2.))); }
+#ifdef CARVED
+    // looking down it the beds are packed five to one: there the pattern is drawn as much taller, so that on the screen it keeps its shape
+    const float K = .2;
+    if (tall > 0.) { vec4 w = faces(vec2(a+37., bed*K), vec2(dx.x, dx.y*K), vec2(dy.x, dy.y*K), 61.); t = mix(t, vec4(w.x*1.4, w.y*K, w.z, w.w), tall); s *= 1.-tall; }
+#endif
     vec2 g = t.xy*(1.-big*.6) + u.xy*big*.9; float tn = mix(t.w, u.w, big*.6);
     cast_ = s*hang; ragged = 1.3*(textureLod(uDetail, q*vec2(1./83.,1./29.), max(0.,lod-1.)).b - .42);
     vec3 rg = vec3(wx > .5 ? 0. : g.x, g.y, wx > .5 ? g.x : 0.);
     float shade_ = mix(.52,1.5,smoothstep(.12,.88,tn));
     cave = mix(1., mix(.55,1.12,smoothstep(.15,.75, mix(t.z/8., u.z/33., big))), hang);
-    if (mid > .03) { vec4 r = wallScan(P, bed, bd, wx, 19., 0.); float m = smoothstep(700.,250.,dist); shade_ *= mix(1., clamp(r.w,.3,1.7), .7*m); rg -= r.xyz*.75*m; }
-    if (dist < 130.) { vec4 r = wallScan(P, bed, bd, wx, 4.3, 1.); float m = smoothstep(130.,40.,dist); shade_ *= mix(1., clamp(r.w,.4,1.6), .7*m); rg -= r.xyz*.7*m; }
+    if (mid > .03) { vec4 r = wallScan(P, bed, bd, wx, 19., 0.);
+#ifdef CARVED
+      if (tall > 0.) r = mix(r, wallScan(P, bed*K, bd*K, wx, 19., 0.)*vec4(1.,K,1.,1.), tall);
+#endif
+      float m = smoothstep(700.,250.,dist); shade_ *= mix(1., clamp(r.w,.3,1.7), .7*m); rg -= r.xyz*.75*m; }
+    if (dist < 130.) { vec4 r = wallScan(P, bed, bd, wx, 4.3, 1.);
+#ifdef CARVED
+      if (tall > 0.) r = mix(r, wallScan(P, bed*K, bd*K, wx, 4.3, 1.)*vec4(1.,K,1.,1.), tall);
+#endif
+      float m = smoothstep(130.,40.,dist); shade_ *= mix(1., clamp(r.w,.4,1.6), .7*m); rg -= r.xyz*.7*m; }
     rock *= mix(1., shade_, hang); RG += rg*hang;
   }
   if (hang < 1. && bare > .05 && smooth_ < .97) { // flatter than this the snow or the turf covers it
@@ -524,6 +544,7 @@ void main(){
 #ifdef CARVED
   stone = mix(steep, smoothstep(0.,.35,steep), 1.-green); // on ledges too: there the photograph is a pale blur
 #endif
+  stone = max(stone, blur*smoothstep(.30,.55,.5+blur-.5*n2.b));
   vec3 alb = mix(open*.62, rock, stone);
 
   // turf: scans for the blades, and what a slope of it does over a few metres
@@ -557,6 +578,16 @@ void main(){
   float shelf = mix(mix(F.y, smooth_, .65), normalize(F - RG).y*.92 - ragged, sheer);
   float hold = shelf - .5*smoothstep(.50,.28,drawn.y)*smoothstep(600.,300.,dist)*(1.-sheer) - .06*lean - .16*abs(lit) + .12*lit + .22*(n1.b-.5) + .16*(n0.b-.5) + .05*(n2.b-.5);
   hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.55,.80,min(F.y,drawn.y)); // rime over the lip, not on the flanks below it
+#ifndef CARVED
+  // the wind keeps the rim of a drop bare. The drop is what falls away beyond the slope the place itself has
+  if (strip > .9 && dist < 700. && line > 0. && F.y > .5) {
+    vec2 a = vec2(17.,9.), b = vec2(-9.,17.);
+    float low = min(min(heightAt(P.xz+a,false), heightAt(P.xz-a,false)), min(heightAt(P.xz+b,false), heightAt(P.xz-b,false)));
+    float drop = P.y - low - 25.*sqrt(max(0.,1.-smooth_*smooth_))/max(.3,smooth_);
+    float rim = smoothstep(9.,18., drop + 16.*(n1.b-.5) + 10.*(n2.b-.5))*smoothstep(700.,450.,dist), swept = rim*smoothstep(.38,.52, n1.b*.25+n2.b*.5+slab*.25);
+    white *= 1.-swept; hold -= .34*swept; alb *= mix(1., .62+.5*smoothstep(.3,.7,slab), rim*(1.-steep));
+  }
+#endif
   float deep = (hold - mix(1.04, .67, line))*mix(6.,3.,sheer) - (slab-.42)*mix(.5,4.,apart)*bare*(1.-sheer)*smoothstep(.95,.78,smooth_);
   deep = mix(deep - 1.2*forest, 1., white);
   float soft_ = min(1.4, fwidth(deep)*.7); float snow = smoothstep(-.05-soft_,.08+soft_,deep)*smoothstep(0.,.12,line); snow = max(snow, white);

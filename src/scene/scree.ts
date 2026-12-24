@@ -297,6 +297,7 @@ void main(){
   float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
   float forest = green*smoothstep(.085,.045,lum);
   float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep)*smoothstep(150.,450.,at.y);
+  white *= 1.-strip*(1.-green)*smoothstep(.13,.24,fl)*smoothstep(.55,.25,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*smoothstep(1180.,1040.,at.y)*smoothstep(420.,560.,at.y)*smoothstep(1100.,700.,dist);
   float n0 = textureLod(uDetail,at.xz/310.,0.).b, n1 = textureLod(uDetail,at.xz/47.,0.).b, n2 = textureLod(uDetail,at.xz/7.3,0.).b;
   float line = smoothstep(1050., 2050., at.y + 260.*(n0-.5) + 70.*(n1-.5));
   float lit = clamp(fl/max(.03,gray)-1., -.7, .7), lean = dot(N.xz, vec2(.944,-.330));
