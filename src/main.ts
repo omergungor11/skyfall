@@ -19,6 +19,7 @@ import { pick } from "./ui/pick";
 import { scoring } from "./ui/score";
 import { T } from "./ui/text";
 import { routeOf } from "./world/routes";
+import type { RouteId } from "./world/routes";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
@@ -197,7 +198,8 @@ const start = async () => {
     return;
   }
 
-  $("sub").textContent = T.title;
+  $("sub").textContent = T.route[terrain.route.id as RouteId].title;
+  $("play").hidden = !terrain.route.film;
   pick($("routes"), routeOf(location.search));
   const score = scoring($("score"), player);
   $("menu").hidden = false;

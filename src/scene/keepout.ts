@@ -14,6 +14,8 @@ export const keepOut = (t: Terrain, f: Flight) => {
   if (!known) made.set(f, (known = read(t, f)));
   return known;
 };
+const clear = (cells: Map<number, [number, number, number, number][]>, key: (x: number, z: number) => number) =>
+  (x: number, y: number, z: number): boolean => !!cells.get(key(x, z))?.some(([a, b, c, r]) => Math.hypot(x - a, z - c) < r && y + 1 > b - r);
 const read = (t: Terrain, f: Flight) => {
   const cells = new Map<number, [number, number, number, number][]>(); // x, y, z, radius
   const key = (x: number, z: number) => (Math.floor(x / 8) + 4096) * 8192 + Math.floor(z / 8) + 4096;
@@ -29,6 +31,7 @@ const read = (t: Terrain, f: Flight) => {
       }
   };
   for (let i = 0; i < f.samples.length; i += 3) put(f.samples[i]!.p, 3);
+  if (!t.route.film) return clear(cells, key);
   const film = new Director(f, t);
   for (let s = 0; s < film.length; s += 1 / 12) {
     const at = film.at(s);
@@ -40,6 +43,6 @@ const read = (t: Terrain, f: Flight) => {
     const n = Math.ceil(len(d) / 1.5);
     for (let k = 1; k <= n; k++) put(addScaled(eye, d, k / n), 1.6);
   }
-  return (x: number, y: number, z: number): boolean => !!cells.get(key(x, z))?.some(([a, b, c, r]) => Math.hypot(x - a, z - c) < r && y + 1 > b - r);
+  return clear(cells, key);
 };
 

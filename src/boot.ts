@@ -10,7 +10,7 @@ import { SHADE } from "./scene/things";
 import { run, take } from "./steps";
 import type { Steps } from "./steps";
 import { loadWorld } from "./world/load";
-import { routeOf } from "./world/routes";
+import { routeOf, ROUTES } from "./world/routes";
 import { T } from "./ui/text";
 import type { World } from "./world/load";
 import type { Terrain } from "./world/terrain";
@@ -51,10 +51,11 @@ const ASKED = new URLSearchParams(location.search);
 const LOUD = ASKED.has("steps");
 
 export const boot = async (canvas: HTMLCanvasElement, say: (words: string) => void): Promise<Game & { reveal: () => void }> => {
-  const reveal = ASKED.has("bare") ? () => {} : curtain(canvas);
+  const route = routeOf(location.search);
+  const reveal = ASKED.has("bare") || !ROUTES[route].film ? () => {} : curtain(canvas); // the picture is of the film's cliff
   const gl = createContext(canvas);
   let over = false; // what is still coming in must not talk over the message of a failure
-  const world = loadWorld((p) => over || say(p < 1 ? T.loading(Math.round(p * 100)) : T.building), SHADE, SUN, routeOf(location.search));
+  const world = loadWorld((p) => over || say(p < 1 ? T.loading(Math.round(p * 100)) : T.building), SHADE, SUN, route);
   const { photo, ...rest } = world;
   const pieces = Object.entries({ ...rest, ...photo }) as [string, Promise<unknown>][];
   const tell = (words: string) => LOUD && console.log(`[step] ${performance.now().toFixed(0)} ms: ${words}`);

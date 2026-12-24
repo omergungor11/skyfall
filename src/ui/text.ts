@@ -2,7 +2,6 @@
 const en = {
   loading: (percent: number) => `Loading the mountain, ${percent}%`,
   building: "Building the mountain",
-  title: "2,300 metres to the meadow",
   play: "Play",
   pause: "Pause",
   paused: "Paused. P to go on",
@@ -24,6 +23,13 @@ const en = {
     high: "Space opens the parachute",
     flare: ["Hold S to flare", "Pull down to flare"],
     canopy: ["A and D steer, W speeds up, S brakes", "Drag to steer: up speeds up, down brakes"],
+  },
+  route: {
+    name: "Cliff",
+    a: { title: "2,300 metres to the meadow", pick: "The long flight", more: "top of the face, a minute in the suit" },
+    b: { title: "730 metres to the meadow", pick: "The short drop", more: "lower cliff, 15 seconds in the suit" },
+    reload: "Changing it opens the page again",
+    reopen: (pick: string) => `Opening again on the other cliff: ${pick.toLowerCase()}`,
   },
   next: { jump: "Jump", open: "Open" },
   end: {

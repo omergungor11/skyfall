@@ -4,7 +4,7 @@ import { noise2 } from "../math/noise";
 import { Phase } from "../physics/flight";
 import type { Flight, Sample } from "../physics/flight";
 import type { Camera } from "../gfx/renderer";
-import { heightAt, LEAP } from "../world/terrain";
+import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 
 export interface Shot {
@@ -146,7 +146,7 @@ export class Director {
   private script(): Shot[] {
     const f = this.f;
     const ev = f.events;
-    const x0 = f.exit;
+    const [x0, LEAP] = [f.exit, f.leap];
     const P = (t: number) => sampleFlight(f, t);
     const stand: Vec3 = [x0[0], x0[1] + 1.1, x0[2]];
     /** ahead of the jumper, up, to their right */
@@ -173,7 +173,7 @@ export class Director {
       const eye = add(add(addScaled(smoothPath(f, t, 0.1), dir, dist), scale(right, mix(-1.4, 1.2, x))), [0, -0.5, 0]);
       return this.rig({ eye, target: s.p, fov: 50, blur: 0.5, roll: -s.bank * 0.3 }, t, 0.5);
     };
-    return [
+    const shots: Shot[] = [
       { name: "range", from: 0, dur: 6.5, rate: 0.3, cam: (t, x) => {
         // rise past the lip: wall and sky first, then the figure on top of it
         const k = smoothstep(0, 1, x);
@@ -234,6 +234,7 @@ export class Director {
         return this.rig({ eye: add(end, [Math.cos(a) * d, mix(1.2, 5, k), Math.sin(a) * d]), target: add(end, [mix(0, -14, k * k), mix(0.6, 5.5, k * k), 0]), fov: mix(42, 52, k) }, t, 0.3);
       } },
     ];
+    return this.terrain.route.film ? shots : shots.slice(0, 1); // without a film, the view behind the menu
   }
 }
 

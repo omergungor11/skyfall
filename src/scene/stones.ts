@@ -68,7 +68,7 @@ export const placeStone = (s: Stone, x: number, y: number, z: number): Vec3 => {
 export const placeStones = (t: Terrain, f: Flight): Stone[] => {
   const out: Stone[] = [];
   const rand = rng(17);
-  const { from: EDGE_X, line } = t.route;
+  const { from: EDGE_X, line, rubble } = t.route;
   const put = (x: number, z: number, size: number, steepest: number, rand: () => number) => {
     const n = normalAt(t, x, z, 5);
     if (n[1] < steepest || Math.hypot(x - f.exit[0], z - f.exit[2]) < 7) return;
@@ -79,12 +79,12 @@ export const placeStones = (t: Terrain, f: Flight): Stone[] => {
     const F = Math.fround;
     out.push({ x: F(x), y: F(h - size * sunk), z: F(z), size: F(size), turn: F(rand()), tip: F(rand()), sunk: F(sunk), shape });
   };
-  for (let i = 0; i < 90000; i++) {
+  for (let i = 0; i < 30 * rubble.reach; i++) {
     // most lie in the couloir and at the foot of its walls, in drifts
-    const s = -60 + 3000 * rand();
+    const s = -60 + rubble.reach * rand();
     const off = (rand() - 0.5) * 2;
     const x = EDGE_X + s;
-    if (s > 2350 && rand() < 0.8) continue;
+    if (s > rubble.foot && rand() < 0.8) continue;
     const z = couloir(Math.max(0, s), line) + Math.sign(off) * Math.pow(Math.abs(off), 1.3) * 190;
     const drift = fbm(x / 38, z / 38, 3) + 0.25 * noise2(x / 9, z / 9);
     if (drift + 0.35 * rand() < 0.16) continue;
@@ -99,8 +99,9 @@ export const placeStones = (t: Terrain, f: Flight): Stone[] => {
   // stay where they were. Never nearer the low line than a few metres: no wall across it
   const more = rng(29);
   const clear = keepOut(t, f);
-  for (let i = 0; i < 170; i++) {
-    const s = 450 + 1900 * more();
+  const [near, far] = rubble.blocks;
+  for (let i = 0; i < Math.round((far - near) * (17 / 190)); i++) {
+    const s = near + (far - near) * more();
     const off = (more() < 0.5 ? -1 : 1) * (6 + 32 * more() ** 1.3);
     const [x, z] = [EDGE_X + s, couloir(s, line) + off];
     for (let n = 4 + Math.floor(5 * more()), lead = true; n > 0; n--, lead = false) {

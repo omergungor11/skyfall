@@ -15,6 +15,10 @@ export interface Route {
   line: readonly number[];
   /** Where the parachute heads for: x and z. */
   target: [number, number];
+  /** Metres past `from` that loose rock reaches, where the slope runs out into the meadow, and between which its large blocks stand. */
+  rubble: { reach: number; foot: number; blocks: [number, number]; small: number };
+  /** Metres above the meadow at which the parachute is due, and at which it is if the ground is already near. */
+  pull: [number, number];
   /** The walls carved round this line. */
   walls: Name;
   /** Whether there is a film of it. */
@@ -30,11 +34,28 @@ const a: Route = {
   seek: [-2050, -2010, 115, 155],
   line: [0, 0, 0, 2, 4, 5, -4, -20, -36, -45, -49, -50, -50, -50, -50, -50, -51, -52, -56, -59, -60, -58, -51, -38, -22, -8, 0, 8, 17, 24, 21, 8, -10, -28, -41, -48, -50, -50, -50, -50, -50, -50, -51, -52, -56, -59, -60, -60, -60, -60, -60, -58, -55, -51, -49, -51, -54, -64, -79, -91, -91, -78, -60, -40, -20, 0, 20, 40, 58, 71, 78, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80],
   target: [450, -308],
+  rubble: { reach: 3000, foot: 2350, blocks: [450, 2350], small: 2600 },
+  pull: [330, 620],
   walls: "walls.bin",
   film: true,
 };
 
-export const ROUTES = { a } as const satisfies Record<string, Route>;
+/** From the lip of the lower cliff, which the long way passes over: a short, steep drop to the same meadow. */
+const b: Route = {
+  id: "b",
+  from: -230,
+  end: 60,
+  leap: [Math.cos(0.4), 0, Math.sin(0.4)], // to the right of the rib below, which a glide straight ahead then clears by 13 m
+  seek: [-236, -224, -331, -319],
+  line: [-325, -315, -300, -288, -280, -278, -280, -284, -288, -292, -296, -300, -303, -306, -308, -308, -308, -308, -308, -308, -308, -308],
+  target: [450, -308],
+  rubble: { reach: 730, foot: 420, blocks: [140, 420], small: 760 },
+  pull: [330, 330],
+  walls: "walls-b.bin",
+  film: false,
+};
+
+export const ROUTES = { a, b } as const satisfies Record<string, Route>;
 export type RouteId = keyof typeof ROUTES;
 /** The route a page address asks for, `?route=`; another one opens the page again, as another level does (D-012). */
 export const routeOf = (search: string): RouteId => {

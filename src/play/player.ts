@@ -101,12 +101,13 @@ export class Player {
     const e = this.flight.events;
     const s = this.flight.samples.at(-1)!;
     const by = thumb ? 1 : 0;
+    const [due, soon] = this.terrain.route.pull;
     switch (this.sim.phase) {
       case Phase.Ready: return e.exit === NEVER && !thumb ? T.hint.jump : "";
       case Phase.Exit: return T.hint.fall;
       case Phase.Flight:
         if (e.deploy !== NEVER) return "";
-        if (s.p[1] - floor < 330 || (s.p[1] - floor < 620 && s.agl < 240)) return T.hint.open[by]!;
+        if (s.p[1] - floor < due || (s.p[1] - floor < soon && s.agl < 240)) return T.hint.open[by]!;
         if (this.clock < e.flying + 7) return T.hint.fly[by]!;
         return s.agl > 250 && !thumb ? T.hint.high : "";
       case Phase.Canopy:

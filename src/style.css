@@ -12,16 +12,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #menu button, #end button { pointer-events: auto; padding: 14px 34px; font-size: 20px; font-weight: 600; background: #f0480f; color: #fff; border-radius: 2px; }
 #menu button:hover, #end button:hover { background: #ff5a1f; }
 #menu #play, #end #home { background: #10151cb8; }
+#fly { justify-self: end; }
+#play { justify-self: start; }
+#fly:has(+ [hidden]) { grid-column: 1 / -1; justify-self: center; }
 #menu #play:hover, #end #home:hover { background: #10151ce6; }
 .pick { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 1px 3px #000c; }
 .pick + .pick { margin-top: 0; }
 .pick b { font-weight: inherit; padding: 0 12px 0 0; }
 .pick input { position: absolute; opacity: 0; }
 .pick span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
+.pick span small { display: block; font-size: 14px; opacity: 0.8; }
 .pick input:checked + span { background: #10151ce6; border-color: #f0480f; }
 .pick input:focus-visible + span { outline: 2px solid #ff6a2b; outline-offset: 2px; }
 #now { font-style: normal; opacity: 0.75; }
-#reload { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#reload, #routes-reload { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #title #note { grid-column: 1 / -1; margin: 0; font-size: 16px; font-weight: 500; }
 #title #note:not(:empty) + #keys, #title #note:empty, #back, #title #nokeys { display: none; }
 #menu #note button { padding: 4px 10px; margin-left: 10px; font-size: 16px; background: #10151cb8; }
@@ -45,8 +49,8 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 /* its middle is where the thumb came down */
 #stick { position: fixed; left: -58px; top: -58px; width: 116px; height: 116px; border: 2px solid #fff6; border-radius: 50%; pointer-events: none; }
 #stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: #fff9; }
-@media (max-height: 480px) { .touch #title h1 { font-size: 64px; } .touch #title p { margin-top: 8px; } .touch #menu { margin-top: 14px; gap: 8px; } }
-@media (max-width: 480px) { .touch #menu { grid-template-columns: auto; } .touch #menu > button { width: 230px; } }
+@media (max-height: 480px) { .touch #title h1 { font-size: 64px; } .touch #title p { margin-top: 8px; } .touch #menu { margin-top: 14px; gap: 8px; } .touch .pick span small { display: none; } }
+@media (max-width: 480px) { .touch #menu { grid-template-columns: auto; } .touch #menu > button { width: 230px; justify-self: center; } }
 .touch #hint { bottom: auto; top: calc(16vh + env(safe-area-inset-top)); padding: 0 16px; font-size: 22px; text-wrap: balance; }
 .touch #back { display: block; }
 #hint { position: fixed; left: 0; right: 0; bottom: 19vh; margin: 0; text-align: center; font-size: 26px; font-weight: 600; text-shadow: 0 1px 3px #000c, 0 0 22px #000c; pointer-events: none; }
