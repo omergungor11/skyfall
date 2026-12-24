@@ -76,3 +76,5 @@
 - Köşesi kameranın arkasında kalan upuzun üçgenin derinliği köşelerden bulunamaz (`logz`), görünen kısmı kırpılır: duvarsız zeminde bu yüzden `TALL` ile piksel başına derinlik yazılır (`land.ts`).
 - Firefox ve WebKit denetimleri sesi hoparlöre verir (Playwright yalnız Chrome'u susturur): yeni betikte `scripts/quiet.ts` `QUIET`'i init script yap.
 - Denetim olağandan çok uzarsa önce `pmset -g log`'a bak: kapağı kapalı Mac uyur ve testler zaman aşımına düşer.
+- Yayın: `main`'de `vercel deploy --prod --yes --scope pitonworks-projects` (push yayınlamaz). Gidecek dosyalar `.vercelignore`'da izin listesidir; o yokken `.gitignore`'a rağmen `out/` da (691 MB) yüklendi. Derlemeye yeni bir kök dosya gerekirse listeye ekle.
+- `clouds.ts` `dens()`: yoğunluk sıfırsa hemen çık. Sonrası yalnız eksiltir; eşik -.04 iken aynı kare 1-2,4 ms uzun sürüyordu.

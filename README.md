@@ -142,7 +142,7 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 
 ## Versions
 
-**v1.1**
+**v1.1** (25 December 2026)
 
 - a score: gates to fly through, points for closeness, speed and landing, your five best flights, and the best of them beside you as a ghost
 - a link that lets somebody else watch your flight

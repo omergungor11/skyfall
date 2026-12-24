@@ -20,6 +20,6 @@
 | 16 | v0.7: pilot, dalış hissi, yakın uçuş hissi (`sky-plans/v1.md`) | DONE |
 | 17 | v0.8: arazi, görünen kayaya çarpma (8 ile birlikte) | DONE |
 | 18 | v0.8'den kalan: kar piramidi (chase 22 sn), duvar dibinde soluk şerit (chase 55 sn), atlayış altında kalan yumuşak kıvrımlar (chase 9 ve 12 sn; duvarı yeniden oymak gerekir). Kontur çizgileri ve film 5. sn'deki düz çizgiler v1.0'da düzeldi | BACKLOG |
-| 19 | v1.0: herkese açık demo (`sky-plans/v1.md`). Kalan: gerçek telefon ve zayıf laptopta deneme, yayın onayı | IN PROGRESS |
+| 19 | v1.0: herkese açık demo (`sky-plans/v1.md`). v1.1 ile yayınlandı. Kalan: gerçek telefon ve zayıf laptopta deneme | IN PROGRESS |
 | 20 | v0.9'dan kalan: Düşük'te şişman sonbahar ağaçları, kaya ve taş biçimi değişirken sıçrama var mı (videoda bakılmadı), `Trees.draw` kullanılmayan `see` alıyor | BACKLOG |
-| 21 | v1.1: skorlanan uçuş, ikinci uçurum rotası, orman, erişim, ışık (`sky-plans/v1.1.md`, okumak için `sky-docs/V11.html`). 18 ve 20 buraya dahil; bütün fazlar bitti; telefon denemesi ve yayın onayı bekliyor | IN PROGRESS |
+| 21 | v1.1: skorlanan uçuş, ikinci uçurum rotası, orman, erişim, ışık (`sky-plans/v1.1.md`, okumak için `sky-docs/V11.html`). 18 ve 20 buraya dahil; 25 Aralık 2026'da yayınlandı (https://skyfall-wingsuit.vercel.app); gerçek telefon denemesi 19'da | DONE |
