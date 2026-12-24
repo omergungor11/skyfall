@@ -50,8 +50,9 @@ if (await p.isVisible("#fly")) {
   say("flying:", await p.textContent("#spd"), "km/h | fps", await fps());
   await p.screenshot({ path: `${out}/${name}-fly.png` });
   await p.keyboard.press("Escape");
-  await p.click("#play");
-  for (const at of [0.41, 0.87]) {
+  const film = await p.isVisible("#play"); // only the first cliff has one
+  if (film) await p.click("#play");
+  for (const at of film ? [0.41, 0.87] : []) {
     await p.evaluate((v) => { const s = document.getElementById("seek") as HTMLInputElement; s.value = String(v); s.dispatchEvent(new Event("input")); }, at);
     say("film at", at, "fps", await fps());
     await p.screenshot({ path: `${out}/${name}-film${at}.png` });
