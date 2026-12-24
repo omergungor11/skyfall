@@ -2,12 +2,17 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { fly, ringer } from "./bot";
+import { full } from "./full";
 import { world } from "./world";
 import { Director } from "../src/film/director";
 import { NEVER, Phase, simulate } from "../src/physics/flight";
 import type { Sample } from "../src/physics/flight";
+import { Course, gatesOf } from "../src/play/gates";
 import { Solids } from "../src/play/hit";
 import { Player } from "../src/play/player";
+import { read, VERSION, write } from "../src/play/record";
+import { scoreOf } from "../src/play/score";
 import { Walls } from "../src/play/walls";
 import { bounds, parseShapes, placeCrags } from "../src/scene/crags";
 import { packStones, placeStones } from "../src/scene/stones";
@@ -55,7 +60,7 @@ describe("the lower cliff", () => {
   it("changes the ground only where its own pilot stands, and the film's keeps no trace of it", () => {
     const [ex, , ez] = b.exit;
     expect([ex, ez]).toEqual([-224, -319]);
-    expect(b.exit[1] + SEA).toBeCloseTo(1735.3, 1);
+    expect(b.exit[1] + SEA).toBeCloseTo(1735.35, 1);
     expect(sha(b.h)).toBe(sha(a.h));
     for (let k = 0; k < a.strip.length; k++) {
       if (a.strip[k] === b.strip[k]) continue;
@@ -74,7 +79,7 @@ describe("the lower cliff", () => {
     }
     const end = film.samples.at(-1)!;
     expect(e.end).toBeLessThan(NEVER);
-    expect(Math.hypot(end.p[0] - 454, end.p[2] + 267)).toBeLessThan(3);
+    expect(Math.hypot(end.p[0] - 474, end.p[2] + 146)).toBeLessThan(3);
     expect(Math.abs(heightAt(b, end.p[0], end.p[2]) - heightAt(b, ...ROUTES.b.target))).toBeLessThan(12);
   });
   it("has no film, only the view behind the menu", () => {
@@ -152,3 +157,45 @@ it("the lower cliff can be jumped and landed from by hand, with everything there
     expect(e.deploy - e.exit).toBeLessThan(16);
   }
 }, 120_000);
+
+describe("a scored flight off the lower cliff", () => {
+  const w = full(b);
+  const { target } = ROUTES.b;
+  const course = new Course(gatesOf(w.film, b, w.solids));
+  const flown = (wait: number) => fly(w.player(), ringer(course, target, heightAt(b, ...target)), wait);
+  it("has three gates, the same ones on a computer without walls, and the pilot by itself goes through them", () => {
+    expect(course.gates.length).toBe(3);
+    expect(gatesOf(w.film, b)).toEqual(course.gates);
+    expect(course.passes(w.film).every((t) => t !== null)).toBe(true);
+    expect(course.gates.every((g, i) => i === 0 || g.p[0] - course.gates[i - 1]!.p[0] > 100)).toBe(true);
+  });
+  it("goes through all of them with four keys and ends on its feet near the circle", () => {
+    for (const wait of [1, 2.3, 4, 9, 12]) {
+      const p = flown(wait);
+      const s = scoreOf(p, course, target);
+      expect(s.gates, `after ${wait} s on the edge`).toBe(3);
+      expect(["landed", "hard"], `after ${wait} s: hit ${p.sim.struck}`).toContain(p.sim.outcome);
+      expect(s.off).toBeLessThan(90);
+    }
+  }, 60_000);
+  it("has its circle on open meadow", () => {
+    const wood = plant(a, readWood(file("wood.bin"), LATTICE), long.samples.at(-1)!.p);
+    let near = Infinity;
+    for (let i = 0; i < wood.length; i += TREE) near = Math.min(near, Math.hypot(wood[i]! - target[0], wood[i + 2]! - target[1]));
+    expect(near).toBeGreaterThan(25);
+    for (let r = 0; r < 6.28; r += 0.4) expect(Math.abs(heightAt(b, target[0] + 10 * Math.cos(r), target[1] + 10 * Math.sin(r)) - heightAt(b, ...target))).toBeLessThan(2);
+  });
+  it("still flies where it flew when links of this version were first made: raise VERSION in record.ts when this fails", () => {
+    const p = w.player();
+    p.cue = read(KEPT)!;
+    expect(p.cue.route).toBe("b");
+    p.restart();
+    while (!p.over && p.clock < 400) p.advance(1 / 60);
+    const s = p.flight.samples.at(-1)!;
+    expect([VERSION, p.sim.outcome, p.flight.samples.length, ...s.p.map((v) => Math.round(v * 100))]).toEqual(KEPT_END);
+    expect(read(write(p.run))).toEqual(p.run);
+  });
+});
+
+const KEPT = "AQFi9QGEHvy5A_3ABvrIAfeYA_Yg9TD4DPVQ9zD2BPUE9yj6bP0o_Dj7RPgk-hD5CPgo9TD2KPlU-iz5DPww-zj9HPsE-jj3OPp4_VT8MPks-KwB-Uj2jCf5XPaUBfmUAfbwAvm8D_z4Afm8Efwk-bwN9tgC-YAE-rAGGyA";
+const KEPT_END: unknown[] = [1, "landed", 5390, 45630, 23211, -31987];

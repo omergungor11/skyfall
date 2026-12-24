@@ -45,10 +45,10 @@ const b: Route = {
   id: "b",
   from: -230,
   end: 60,
-  leap: [Math.cos(0.4), 0, Math.sin(0.4)], // to the right of the rib below, which a glide straight ahead then clears by 13 m
+  leap: [Math.cos(0.24), 0, Math.sin(0.24)], // of 92 who only glide, 88 get past the rib below: a few degrees either way and more of them do not
   seek: [-236, -224, -331, -319],
-  line: [-325, -315, -300, -288, -280, -278, -280, -284, -288, -292, -296, -300, -303, -306, -308, -308, -308, -308, -308, -308, -308, -308],
-  target: [450, -308],
+  line: [-325, -315, -300, -288, -280, -278, -280, -284, -288, -292, -296, -300, -296, -290, -282, -274, -268, -262, -262, -262, -262, -262],
+  target: [460, -262], // no tree within 29 m
   rubble: { reach: 730, foot: 420, blocks: [140, 420], small: 760 },
   pull: [330, 330],
   walls: "walls-b.bin",
