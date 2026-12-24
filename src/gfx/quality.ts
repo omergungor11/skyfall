@@ -18,10 +18,10 @@ export interface Quality {
   sunSteps: number;
   /** side of the pilot's shadow map */
   shadow: number;
-  /** metres to which a tree is drawn with all its branches, then with fewer; then as crossed cards, past `lone` as a single one, past `gone` not at all */
-  trees: { near: number; mid: number; lone: number; gone: number };
-  /** grass blades along one side of the lattice round the camera */
-  blades: number;
+  /** metres to which a tree is drawn with all its branches, then with fewer; then as a card, past `gone` not at all */
+  trees: { near: number; mid: number; gone: number };
+  /** tufts of grass along one side of the lattice round the camera, and blades in each */
+  grass: { side: number; blades: number };
   /** share of the ground's small stuff that is laid out, and of the distance it is seen from */
   scree: { share: number; reach: number };
   /** boulders and crags: how much larger on screen than on "high" one is before it takes a finer shape, and of the boulders too
@@ -61,9 +61,9 @@ const SCREEN: Record<Level, Screen> = {
 };
 
 const TABLE: Record<Level, Omit<Quality, "level" | keyof Screen>> = {
-  low: { sharp: 1, scale: 0.6, clouds: 32, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 24, mid: 100, lone: 300, gone: 7000 }, blades: 0, scree: { share: 0.5, reach: 0.7 }, rocks: { coarse: 1.6, share: 0.5, reach: 0.4 }, cliffs: 1, coarse: { photo: 1, bake: 1, scans: 1, strip: 1, shade: 1 }, aniso: 2 },
-  medium: { sharp: 1.25, scale: 0.67, clouds: 42, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 50, mid: 160, lone: 900, gone: 7000 }, blades: 180, scree: { share: 0.75, reach: 0.85 }, rocks: { coarse: 1.25, share: 0.8, reach: 0.7 }, cliffs: 0, coarse: { photo: 0, bake: 0, scans: 0, strip: 1, shade: 0 }, aniso: 4 },
-  high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 90, mid: 200, lone: 1e5, gone: 7000 }, blades: 290, scree: { share: 1, reach: 1 }, rocks: { coarse: 1, share: 1, reach: 1 }, cliffs: 0, coarse: { photo: 0, bake: 0, scans: 0, strip: 0, shade: 0 }, aniso: 8 },
+  low: { sharp: 1, scale: 0.6, clouds: 32, shafts: 6, sunSteps: 8, shadow: 1024, trees: { near: 20, mid: 80, gone: 7000 }, grass: { side: 70, blades: 5 }, scree: { share: 0.5, reach: 0.7 }, rocks: { coarse: 1.6, share: 0.5, reach: 0.4 }, cliffs: 1, coarse: { photo: 1, bake: 1, scans: 1, strip: 1, shade: 1 }, aniso: 2 },
+  medium: { sharp: 1.25, scale: 0.67, clouds: 42, shafts: 12, sunSteps: 14, shadow: 2048, trees: { near: 40, mid: 130, gone: 7000 }, grass: { side: 104, blades: 7 }, scree: { share: 0.75, reach: 0.85 }, rocks: { coarse: 1.25, share: 0.8, reach: 0.7 }, cliffs: 0, coarse: { photo: 0, bake: 0, scans: 0, strip: 1, shade: 0 }, aniso: 4 },
+  high: { sharp: 1.5, scale: 0.75, clouds: 52, shafts: 18, sunSteps: 20, shadow: 2048, trees: { near: 60, mid: 170, gone: 7000 }, grass: { side: 140, blades: 9 }, scree: { share: 1, reach: 1 }, rocks: { coarse: 1, share: 1, reach: 1 }, cliffs: 0, coarse: { photo: 0, bake: 0, scans: 0, strip: 0, shade: 0 }, aniso: 8 },
 };
 
 export const qualityOf = (level: Level): Quality => ({ level, ...TABLE[level], ...SCREEN[level] });

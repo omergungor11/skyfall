@@ -370,8 +370,8 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.crags.draw(frame, this.land.maps, cam, see, h / 2 / Math.tan((f.cam.fov * Math.PI) / 360));
     this.chalets.draw(frame, this.land.maps);
     this.water.draw(frame, this.land.maps, cam, see);
-    this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
-    this.trees.draw(frame, this.land.maps, cam, see, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
+    this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]), this.flight, f.time);
+    this.trees.draw(frame, this.land.maps, cam, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
     if (f.gates) this.gates.draw(frame, this.land.maps, f.gates, see, this.terrain, (p) => this.sunAt(p));
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });
     gl.disable(gl.CULL_FACE);

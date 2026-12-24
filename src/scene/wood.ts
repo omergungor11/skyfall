@@ -112,8 +112,8 @@ const WIDE = 0.55, HIGH = 1.1;
 /** A tree changes its shape over this last share of a distance: up to SWAP the next shape grows inside it, then it shrinks away itself. */
 export const FADE = 0.84, SWAP = 0.92;
 
-/** Metres (of an ordinary lens) to which a tree is drawn with all its branches, with fewer, as crossed cards; past `lone` one card has to do. */
-export interface Reach { near: number; mid: number; lone: number; gone: number }
+/** Metres (of an ordinary lens) to which a tree is drawn with all its branches, with fewer, as a card. */
+export interface Reach { near: number; mid: number; gone: number }
 /** A square of the wood with everything in it, and the four it is made of. */
 interface Plot extends Run { lo: Vec3; hi: Vec3; kids: Plot[] }
 
@@ -127,7 +127,6 @@ export class Stand {
   near = { data: new Float32Array(TREE * 256), n: 0 };
   mid = { data: new Float32Array(TREE * 1024), n: 0 };
   cards: Run[] = [];
-  lone: Run[] = [];
   private close: Plot[] = [];
   private planes = new Float64Array(20);
 
@@ -188,23 +187,18 @@ export class Stand {
       p[k * 5 + 4] = Math.hypot(p[k * 5]!, p[k * 5 + 1]!, p[k * 5 + 2]!);
     }
     this.cards = [];
-    this.lone = [];
     this.close = [];
     this.near.n = this.mid.n = 0;
     if (this.root) this.walk(this.root, cam, zoom);
-    // both kinds of card share the allowance
-    const both = this.cards.length + this.lone.length;
-    const some = both > most ? Math.min(most - 1, Math.max(this.lone.length ? 1 : most, Math.round((most * this.cards.length) / both))) : this.cards.length;
     const byDistance = (a: Run, b: Run) => a.d - b.d;
-    this.cards = join(this.cards, Math.max(1, some)).sort(byDistance);
-    this.lone = join(this.lone, Math.max(1, most - some)).sort(byDistance);
+    this.cards = join(this.cards, most).sort(byDistance);
     for (const p of this.close.sort(byDistance)) this.pick(p, cam, zoom);
   }
 
   private walk(p: Plot, cam: Vec3, zoom: number) {
     const x0 = p.lo[0] - cam[0], y0 = p.lo[1] - cam[1], z0 = p.lo[2] - cam[2];
     const x1 = p.hi[0] - cam[0], y1 = p.hi[1] - cam[1], z1 = p.hi[2] - cam[2];
-    const { near, mid, lone, gone } = this.reach;
+    const { near, mid, gone } = this.reach;
     const d = Math.hypot(Math.max(0, x0, -x1), Math.max(0, y0, -y1), Math.max(0, z0, -z1)) / zoom;
     if (d >= gone) return;
     let whole = true;
@@ -216,12 +210,12 @@ export class Stand {
     }
     const end = Math.hypot(Math.max(-x0, x1), Math.max(-y0, y1), Math.max(-z0, z1)) / zoom;
     const closer = Math.max(near, mid);
-    if (p.kids.length && !(whole && d >= closer && end <= gone && (d >= lone || end <= lone))) {
+    if (p.kids.length && !(whole && d >= closer && end <= gone)) {
       for (const k of p.kids) this.walk(k, cam, zoom);
       return;
     }
     if (d < closer) (p.d = d), this.close.push(p);
-    if (end > mid * FADE) (d >= lone ? this.lone : this.cards).push({ first: p.first, n: p.n, d });
+    if (end > mid * FADE) this.cards.push({ first: p.first, n: p.n, d });
   }
 
   /** Trees of a square that are near enough for branches, each by its own distance. */
