@@ -104,7 +104,7 @@ void main(){
   vec3 n = normalize(N*.6+hull); o = vec4(wood && !bare(kind) ? .05 : min(1., .16+ao/1.6), dot(n,uRight)*.5+.5, dot(n,uUp)*.5+.5, 1.);
 #else
   vec3 alb = wood ? leafy(kind) || bare(kind) ? barkOf(kind) : mix(barkOf(kind), vAlb, .65*smoothstep(.12,.45,vAt.z)) : vAlb; float sn = 0.;
-  if (!leafy(kind) && !bare(kind)) { sn = snowOn(vRel.y+uCam.y, vTree.y)*smoothstep(.35,.7,m.r*.7+.35*N.y)*(wood ? 0. : 1.); alb = mix(alb, vec3(.52,.56,.62), sn*.8); }
+  if (!leafy(kind) && !bare(kind)) { vec3 w = vRel+uCam; sn = snowOn(w.y, vTree.y, (w.xz+w.y*vec2(.8,-.6))/3.1, (1.-abs(vUv.x*2.-1.))*.52+m.r*.22+gN.y*.06+.04)*(wood ? 0. : 1.); alb = mix(alb, vec3(.52,.56,.62), sn*.8); }
   o = leaves(alb, N, V, ao, vAt.x, vLight, kind, wood ? 1. : sn, dist);
 #endif
 }`);

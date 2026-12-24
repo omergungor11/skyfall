@@ -55,7 +55,10 @@ vec4 leaves(vec3 alb, vec3 N, vec3 V, float ao, float self, vec2 light, int k, f
   vec3 col = direct + alb*vec3(1.25,1.2,.65)*sun*back + alb/PI*SKYLIGHT*2.9*ao*light.y*(.62+.38*N.y);
   return vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }
-float snowOn(float y, float draw){ return smoothstep(820.,1350.,y+260.*(draw-.5)); }
+// snow lies along the backs of the boughs, in lumps; back is how far up on one this is
+float snowOn(float y, float draw, vec2 at, float back){
+  return smoothstep(820.,1350.,y+260.*(draw-.5))*smoothstep(.52,.70, back + (texture(uDetail, at).b-.5)*.6);
+}
 `;
 
 /** Sides and heights (degrees) the pictures are taken from. */
@@ -140,7 +143,7 @@ void main(){
   // the card stands where the trunk is; to whatever it touches it is as near as the front of the crown
   gl_Position.z = logz(vec4(0.,0.,0.,max(.1, c.w - W*size*.6))).z/max(.1, c.w - W*size*.6)*c.w;
 }`,
-      `in vec3 vRel; in vec2 vUv; flat in vec3 vAlb, vTo, vRight; flat in vec4 vAt, vTree; flat in vec3 vLight; out vec4 o; uniform sampler2D uPics; ${COMMON}${ATMOS}${NOISE}${CROWN}${LEAFLIT}${BARK}
+      `in vec3 vRel; in vec2 vUv; flat in vec3 vAlb, vTo, vRight; flat in vec4 vAt, vTree; flat in vec3 vLight; out vec4 o; uniform sampler2D uPics, uDetail; ${COMMON}${ATMOS}${NOISE}${CROWN}${LEAFLIT}${BARK}
 vec4 pic(vec2 at){ return texture(uPics, (at + clamp(vUv, .012, .988))/vec2(${SIDES * KINDS}.,${FROM.length}.)); }
 void main(){
   int kind = int(vLight.z); float s0 = vAt.x, s1 = s0 + (mod(s0,${SIDES}.) == ${SIDES - 1}. ? ${1 - SIDES}. : 1.);
@@ -152,7 +155,7 @@ void main(){
   vec2 lean = m.gb*2.-1.; vec3 N = normalize(vRight*lean.x + up*lean.y + vTo*sqrt(max(.04, 1.-dot(lean,lean))));
   float wood = bare(kind) ? 0. : smoothstep(.13,.06,m.r), r = girth(kind,y)*vTree.y;
   float self = through(vec3(N.x*r, y, N.z*r), r, vTree.x, kind);
-  vec3 alb = mix(vAlb, barkOf(kind), wood); float sn = leafy(kind) || bare(kind) ? 0. : snowOn(vRel.y+uCam.y, vTree.z)*smoothstep(.35,.8,m.r+.3*N.y);
+  vec3 alb = mix(vAlb, barkOf(kind), wood); float sn = leafy(kind) || bare(kind) ? 0. : snowOn(vRel.y+uCam.y, vTree.z, vUv*vTree.y*vec2(.13,.33)+vTree.z*37., m.r*.95+.10+.12*V.y);
   alb = mix(alb, vec3(.42,.46,.52), sn*.8);
   o = leaves(alb, N, V, mix(bare(kind) ? .9*m.r : max(.1, (m.r-.16)*(leafy(kind) ? 1.4 : 1.52)), .7, wood), self, vLight.xy, kind, max(wood,sn), dist);
 }`);
