@@ -38,7 +38,7 @@ float dens(vec3 p, bool fine, float far){
     vec3 w = e + (vec3(texture(uVol,p/170.).r, texture(uVol,p/170.+.37).r, texture(uVol,p/170.+.71).r)-.5)*.85;
     float k = (1.-dot(w*vec3(1.,1.35,1.),w))*.42 - .46 + .5*texture(uVol, p/190.+.11).r; k *= 1.-smoothstep(.6,1.,dot(e,e));
     if (k > d) { d = k; a = .5+.5*e.y; } }
-  if (d <= -.04) return 0.;
+  if (d <= 0.) return 0.; // what follows only ever takes away, and its lookups were a sixth of the frame
   if (fine) {
     // cauliflower above, torn wisps along the base
     float x = texture(uVol, q/420.+.23).g;
