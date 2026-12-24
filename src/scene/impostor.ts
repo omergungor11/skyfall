@@ -54,7 +54,7 @@ vec4 leaves(vec3 alb, vec3 N, vec3 V, float ao, float self, vec2 light, int k, f
   // the sun behind them shines through where the crown is thin
   float back = pow(max(0., dot(-V,SUN)), 5.)*(.25+.75*self)*(leafy(k) ? 1. : k == ${LARCH} ? .95 : .8)*(bare(k) ? 0. : 1.-wood);
   vec3 sun = SUNLIGHT*light.x*ao/PI, direct = alb*sun*nl;
-  vec3 col = direct + alb*vec3(1.25,1.2,.65)*sun*back + alb/PI*ambient(-V*dist+uCam, N, light.y)*2.7*ao;
+  vec3 col = direct + alb*vec3(1.25,1.2,.65)*sun*back + alb/PI*ambient(-V*dist+uCam, N, light.y)*mix(2.7,1.5,smoothstep(.15,.45,alb.g))*ao; // light goes on from needle to needle, but not through snow
   return vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }
 // snow lies along the backs of the boughs, in lumps; back is how far up on one this is

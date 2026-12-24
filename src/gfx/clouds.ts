@@ -47,22 +47,26 @@ float dens(vec3 p, bool fine, float far){
   }
   return clamp(d*5.5,0.,1.);
 }
+// morning mist on the valley floor: thickness per metre at FLOOR, and the metres in which it thins to a third
+const float MIST = .00042, FLOOR = 205., THIN = 62.;
 float hg(float c, float g){ float g2 = g*g; return (1.-g2)/pow(1.+g2-2.*g*c,1.5); }
 void main(){
   float z = viewZ(texture(uDepth,uv).r); vec3 R = rel(uv,z); float D = length(R); vec3 d = normalize(R);
   if (z > 60000.) D = 60000.;
-  float jj = ign(gl_FragCoord.xy+uSeed*5.588); vec3 dark = vec3(0.);
-  { float L = min(D, 6500.), a0 = 0.; float ph = scatter(d).y+.035;
+  float jj = ign(gl_FragCoord.xy+uSeed*5.588); vec3 dark = vec3(0.), mist = vec3(0.); float c = dot(d,SUN), Tm = 1.;
+  { float L = min(D, 6500.), a0 = 0., m0 = 0.; float ph = scatter(d).y+.035; vec3 low = SUNLIGHT*.55*(.75*hg(c,.62)+.25*hg(c,-.1)), blue = vec3(.50,.60,.76);
     for(int i=0;i<${Q.shafts};i++){ float a1 = L*pow(float(i+1)/${Q.shafts}.,1.7), t = mix(a0,a1,jj), dt = a1-a0; a0 = a1; vec3 p = uCam+d*t;
       if (max(abs(p.x),abs(p.z)) > SZ*.5) break; float s = texture(uSunH, p.xz/SZ+.5).r; float shade = smoothstep(12.,-25.,p.y-s);
-      float m = BM*exp(-max(p.y,-200.)/HM); dark += shade*m*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph; }
+      float m = BM*exp(-max(p.y,-200.)/HM); dark += shade*m*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph;
+      // how much of it a step crosses is known exactly; only its light and its drifts are looked up along the way
+      float m1 = MIST*depthExp(uCam.y-FLOOR,d.y,a1,THIN), gone = exp(-(m1-m0)*(.35+1.3*texture(uDetail, (p.xz+vec2(-5.,2.)*uTime)/1500.+.2).b)); m0 = m1;
+      mist += Tm*(1.-gone)*(low*shade + blue); Tm *= gone; }
     dark *= vec3(1.07,.95,.80)*12.*.9; }
   float t0 = 0., t1 = min(D, 20000.);
   if (abs(d.y) > 1e-4) { float a = (Y0-uCam.y)/d.y, b = (Y1-uCam.y)/d.y; t0 = max(t0, min(a,b)); t1 = min(t1, max(a,b)); }
   else if (uCam.y < Y0 || uCam.y > Y1) t1 = 0.;
-  if (t1 <= t0) { o = vec4(-dark,1.); return; }
+  if (t1 <= t0) { o = vec4(mist-dark,Tm); return; }
   float T = 1.; vec3 C = vec3(0.); float tm = 0., tw = 0.;
-  float c = dot(d,SUN);
   // three orders of scattering, each dimmer, deeper reaching and less directed than the last
   vec3 ph = vec3(mix(hg(c,-.18), hg(c,.80), .28), .55*mix(hg(c,-.10), hg(c,.42), .4), .34);
   float j = ign(gl_FragCoord.xy+vec2(19.,7.)+uSeed*2.7), t = t0;
@@ -94,5 +98,6 @@ void main(){
   }
   T = clamp((T-.04)/.96, 0., 1.);
   if (tw > 0.) { vec3 lit = aerial(C/max(1e-4,tw), uCam.y, d, tm/tw); C = lit*(1.-T); }
-  o = vec4(C - dark*T, T);
+  // clouds hang above it: seen from over them it lies behind
+  o = vec4((uCam.y > Y0 ? C + T*mist : mist + Tm*C) - dark*T, T*Tm);
 }`;
