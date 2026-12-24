@@ -2,7 +2,7 @@ import type { Camera } from "../gfx/renderer";
 import { sampleFlight } from "../film/director";
 import { chaseDive, helmetDive } from "./dive";
 import { createSim, HZ, NEVER, Phase } from "../physics/flight";
-import type { Input, Sim } from "../physics/flight";
+import type { Flight, Input, Sim } from "../physics/flight";
 import { add, addScaled, clamp, len, mix, norm, quatRotate, scale, smoothstep } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
@@ -14,6 +14,7 @@ import type { Solids } from "./hit";
 import type { Obstacles } from "./hit";
 import type { Boxed } from "./near";
 import { Course } from "./gates";
+import { beside } from "./ghost";
 import { blank, lead, take } from "./record";
 import type { Run } from "./mode";
 import type { RouteId } from "../world/routes";
@@ -32,6 +33,8 @@ export class Player {
   clock = 0;
   /** the rings on the way down */
   course = new Course([]);
+  /** an earlier flight to be flown against */
+  ghost: Flight | null = null;
   yaw = 0.6;
   pitch = 0.2;
   dist = 8;
@@ -109,6 +112,12 @@ export class Player {
     if (!this.tape) this.act();
   }
 
+  /** What is on screen at a moment besides this flight. */
+  scene(t: number) {
+    const g = this.ghost;
+    const u = g && beside(g, this.flight, t);
+    return { gates: this.course.gates, ghost: g && u !== null ? { flight: g, t: u } : null };
+  }
   camera(view: View, t: number, head: Vec3): Camera {
     const cam = this.near.camera(view, this.follow(view, t, head), this.flight, t);
     if (view === "Helmet" || !this.solids?.push) return cam;

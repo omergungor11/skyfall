@@ -28,6 +28,7 @@ import type { Gate } from "../play/mode";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
 import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
+import { sampleFlight } from "../film/director";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
 import { add, clamp, cross, dot, invert4, len, lookAt, mix, mul4, norm, ortho, perspective, scale, smoothstep, sub } from "../math/vec";
@@ -60,6 +61,8 @@ export interface FrameState {
   near?: { grip: number; /** something is just going by, 0..1 */ burst: number; touches: readonly Touch[] };
   /** a player's flight has rings to fly through */
   gates?: readonly Gate[];
+  /** and an earlier one beside it: its record and its own clock */
+  ghost?: { flight: Flight; t: number } | null;
 }
 
 /** What the address asks for, read once. */
@@ -97,6 +100,7 @@ const rays = (c: Camera, fwd: Vec3, up: Vec3, aspect: number, jit: readonly numb
 export class Renderer {
   land!: Land;
   private hero!: Hero;
+  private ghost!: Hero;
   private trees!: Trees;
   private rocks!: Rocks;
   crags!: Crags;
@@ -194,6 +198,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.land = new Land(gl, terrain, yield* prepare(gl, world));
     yield "land";
     this.hero = new Hero(gl, yield* take(world.body));
+    this.ghost = this.hero.twin();
     yield "pilot";
     const wood = yield* take(world.wood);
     const stones = readStones(wood.stones);
@@ -371,6 +376,14 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });
     gl.disable(gl.CULL_FACE);
     fullscreen(gl);
+    // someone else's place is never where the player or the camera is
+    const other = f.ghost && sampleFlight(f.ghost.flight, f.ghost.t);
+    const there = other && { ...frame, uHero: sub(other.p, cam) };
+    const shown = other ? smoothstep(2.5, 9, len(there!.uHero)) * smoothstep(1.5, 6, len(sub(other.p, f.sample.p))) * smoothstep(0, 1, f.ghost!.flight.events.end - f.ghost!.t) : 0;
+    if (shown > 0) {
+      this.ghost.update(other!, f.ghost!.flight, this.terrain);
+      this.ghost.drawGhost(there!, shown);
+    } else this.ghost.forget();
     this.smoke.update(this.flight, f.time, cam);
     this.smoke.draw(frame, this.land.maps);
     this.flecks.draw(frame, grip);
@@ -390,6 +403,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       this.open(this.vel, f.bars, false);
       gl.depthMask(false);
       if (!f.cam.hideHero) this.hero.drawVelocity(frame, still, jit, cut);
+      if (shown > 0) this.ghost.drawDrift(there!, still, jit, cut);
       gl.depthMask(true);
     }
 
