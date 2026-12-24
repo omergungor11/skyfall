@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Skyfall in a frame</title>
+    <style>
+      body { margin: 0 auto; max-width: 760px; padding: 24px 16px 120vh; font: 17px/1.5 system-ui, sans-serif; }
+      iframe { width: 100%; aspect-ratio: 16 / 9; min-height: 320px; border: 0; background: #000; }
+      pre { overflow-x: auto; padding: 12px; background: #8882; }
+    </style>
+  </head>
+  <body>
+    <h1>Skyfall in your page</h1>
+    <p>Click the picture first: until then the keys and the scrolling belong to this page. Add <code>?lang=tr</code> or <code>?lang=en</code> to fix the language.</p>
+    <iframe src="./" title="Skyfall, a wingsuit flight" allow="fullscreen; autoplay" loading="lazy"></iframe>
+    <pre>&lt;iframe src="https://skyfall-wingsuit.vercel.app/" title="Skyfall" allow="fullscreen; autoplay"
+        style="width:100%; aspect-ratio:16/9; border:0"&gt;&lt;/iframe&gt;</pre>
+    <p>Without <code>allow="fullscreen"</code> the full screen button does not show. Scrolled out of view, the flight and its sound stop.</p>
+  </body>
+</html>

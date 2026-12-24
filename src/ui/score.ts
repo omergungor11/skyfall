@@ -8,7 +8,7 @@ import { read, whole, write } from "../play/record";
 import { scoreOf } from "../play/score";
 import type { RouteId } from "../world/routes";
 import { touchOnly } from "../gfx/choice";
-import { T } from "./text";
+import { lang, T } from "./text";
 
 const W = T.score;
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, words = "") => {
@@ -17,7 +17,7 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, words = "") => {
   return e;
 };
 const put = (e: HTMLElement, words: string) => e.textContent !== words && (e.textContent = words);
-const many = (n: number) => n.toLocaleString("en");
+const many = (n: number) => n.toLocaleString(lang);
 /** Seconds a split stays on screen. */
 const SPLIT = 2.6;
 

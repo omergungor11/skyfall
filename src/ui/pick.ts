@@ -1,6 +1,7 @@
 import { store } from "../gfx/choice";
 import { ROUTES } from "../world/routes";
 import type { RouteId } from "../world/routes";
+import { focus } from "./host";
 import { T } from "./text";
 
 /** The address of this page on another route: everything else that was asked for stays. */
@@ -34,7 +35,7 @@ export const pick = (el: HTMLElement, now: RouteId) => {
     make("small", { id: "routes-reload" }, T.route.reload),
   );
   el.hidden = false;
-  if (store.get(BACK)) inputs.find((i) => i.checked)!.focus();
+  if (store.get(BACK)) focus(inputs.find((i) => i.checked)!);
   store.set(BACK, null);
 
   // arrow keys pass over a choice on their way to the next, so with those the page waits until they rest

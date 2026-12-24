@@ -4,7 +4,8 @@
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 10px 12px; }
-button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-offset: 2px; }
+/* white in a black rim: seen on snow, on sky and on the orange of a button alike */
+button:focus-visible, input:focus-visible, a:focus-visible, .pick input:focus-visible + span { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px #000c; }
 #title { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none; transition: opacity 0.9s; }
 #title h1 { margin: 0; font-weight: 700; font-size: clamp(56px, 13vw, 200px); line-height: 0.9; letter-spacing: -0.035em; text-shadow: 0 2px 40px #0006; }
 #title p { margin: 18px 0 0; font-size: 20px; font-weight: 600; text-shadow: 0 1px 3px #000c, 0 0 24px #000a; }
@@ -16,14 +17,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #play { justify-self: start; }
 #fly:has(+ [hidden]) { grid-column: 1 / -1; justify-self: center; }
 #menu #play:hover, #end #home:hover { background: #10151ce6; }
-.pick { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 1px 3px #000c; }
+.pick { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 0 2px #000, 0 1px 4px #000; }
 .pick + .pick { margin-top: 0; }
 .pick b { font-weight: inherit; padding: 0 12px 0 0; }
 .pick input { position: absolute; opacity: 0; }
-.pick span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
 .pick span small { display: block; font-size: 14px; opacity: 0.8; }
+.pick label > span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
 .pick input:checked + span { background: #10151ce6; border-color: #f0480f; }
-.pick input:focus-visible + span { outline: 2px solid #ff6a2b; outline-offset: 2px; }
 #now { font-style: normal; opacity: 0.75; }
 #reload, #routes-reload { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #title #note { grid-column: 1 / -1; margin: 0; font-size: 16px; font-weight: 500; }
@@ -34,6 +34,21 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #keys b { margin-left: 14px; font-weight: 700; }
 #title #credit { position: fixed; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; font-size: 14px; font-weight: 500; opacity: 0.85; }
 #credit a { color: inherit; pointer-events: auto; margin-left: 10px; padding: 6px 0; }
+#menu #corner { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#menu #corner button { padding: 9px 14px; font-size: 15px; background: #10151cb8; }
+#menu #corner button:hover { background: #10151ce6; }
+#title #kept { margin: 0; max-width: 220px; text-align: right; font-size: 13px; }
+/* in somebody else's page */
+#full { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); padding: 9px 14px; font-size: 15px; font-weight: 600; background: #10151cb8; border-radius: 2px; }
+.touch #full { left: 50%; translate: -50% 0; font-size: 14px; } /* Menu has the corner in flight */
+#embed { position: fixed; left: 0; right: 0; top: calc(16px + env(safe-area-inset-top)); margin: 0; text-align: center; font-size: 15px; font-weight: 600; text-shadow: 0 0 2px #000, 0 0 6px #000, 0 0 14px #000; pointer-events: none; }
+/* until the flight or the film begins, a finger on the picture scrolls the page around it */
+.framed body:has(#title:not(.off)) canvas { touch-action: auto; }
+/* a frame in a column of text is low: the menu draws together, and the word in flight stands clear of the figures */
+@media (max-height: 520px) { .framed #title h1 { font-size: 72px; } .framed #title p { margin-top: 8px; } .framed #menu { margin-top: 14px; gap: 8px; } .framed #menu > button { padding: 10px 26px; font-size: 18px; } .framed .pick { margin-top: 6px; font-size: 15px; } .framed .pick label > span { padding: 5px 10px; } .framed #hint { bottom: auto; top: 16vh; font-size: 20px; } }
+@media (max-height: 420px) { .framed #title h1 { font-size: 52px; } .framed #title #keys { display: none; } }
+/* `?fps` */
+#fps { position: fixed; z-index: 1; left: calc(8px + env(safe-area-inset-left)); top: 34vh; margin: 0; padding: 5px 7px; max-width: 250px; white-space: pre-wrap; font: 11px/1.3 ui-monospace, Menlo, monospace; background: #000b; pointer-events: none; }
 /* a phone or a tablet: a thumb steers */
 body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #thumbs { display: none; }
@@ -59,11 +74,13 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 #end p { grid-column: 1 / -1; margin: 0 0 14px; font-size: 20px; font-weight: 600; }
 #title.off { opacity: 0; }
 #title.off #menu { visibility: hidden; }
-#hud { position: fixed; left: 32px; bottom: calc(max(0px, (100vh - 100vw / 2.39) / 2) + 24px); pointer-events: none; text-shadow: 0 1px 10px #000a; }
+#hud { position: fixed; left: 32px; bottom: calc(max(0px, (100vh - 100vw / 2.39) / 2) + 24px); pointer-events: none; text-shadow: 0 0 2px #000, 0 0 5px #000, 0 1px 10px #000c; }
+/* snow is as bright as the figures: a soft shade under them, with no edge to see */
+#hud::before { content: ""; position: absolute; inset: -60px -120px; z-index: -1; background: radial-gradient(closest-side, #0009 35%, #0005 70%, #0000); }
 .tele { display: flex; gap: 30px; }
 .tele p { margin: 0; min-width: 74px; }
 .tele b { display: block; font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
-.tele span { font-size: 14px; opacity: 0.8; }
+.tele span { font-size: 14px; font-weight: 500; }
 #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; align-items: center; padding: 6px 20px; font-size: 15px; background: linear-gradient(#0000, #000b); transition: opacity 0.4s; }
 #bar.idle { opacity: 0; }
 #bar:focus-within { opacity: 1; }
@@ -72,3 +89,4 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 #seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #f0480f; }
 #seek::-moz-range-thumb { border: 0; width: 14px; height: 14px; border-radius: 50%; background: #f0480f; }
 @media (max-width: 640px) { .tele { gap: 14px; } .tele b { font-size: 24px; } #hud { left: 16px; bottom: 60px; } .pick { flex-wrap: wrap; justify-content: center; } #snd, #data { display: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

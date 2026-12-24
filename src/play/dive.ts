@@ -5,6 +5,7 @@ import type { Flight, Sample } from "../physics/flight";
 import { add, addScaled, clamp, cross, dot, len, mix, norm, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
+import { motion } from "./motion";
 
 /**
  * What a dive does to whoever is watching it. Everything is read off the recorded flight, never kept between frames,
@@ -77,6 +78,7 @@ export const shutter = (s: Sample) => 1 / mix(150, 72, smoothstep(48, 78, len(s.
  */
 export const chaseDive = (cam: Camera, f: Flight, t: number, pilot: Vec3): Camera => {
   const h = feelAt(f, t);
+  h.on *= motion.amount;
   const back = norm(sub(cam.eye, pilot));
   const away = soft(h.surge * 0.45, 1.6) - 3.7 * smoothstep(45, 68, h.speed) - 0.3 * h.press;
   // over the pilot's back while they dive, so the swept arms show; a pull-out takes that height away again,
@@ -97,6 +99,7 @@ export const chaseDive = (cam: Camera, f: Flight, t: number, pilot: Vec3): Camer
 /** From the helmet: the head goes in first, the field opens with speed, and a pull-out drags the head down before it can follow. */
 export const helmetDive = (f: Flight, t: number, head: Vec3): Camera => {
   const h = feelAt(f, t);
+  h.on *= motion.amount;
   const cam = povAt(f, t, head, true);
   // a heavy head follows the body late
   let look: Vec3 = [0, 0, 0];
