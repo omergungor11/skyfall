@@ -258,13 +258,13 @@ export const conifer = (boughs: number, fine: boolean) => {
     const under = (t: number): Vec3 => [on(t)[0], on(t)[1] - 0.004, on(t)[2]];
     s.stick(under(0), under(0.5), 0.0026 * (1.2 - q), 0.0007, 3, 0, 0.5, own);
     const t0 = 0.36, end = on(1), root = on(t0), len = l * (1 - t0);
-    s.twig(root, [out[0], (end[1] - root[1]) / len + 0.16, out[2]], side, len, 0.5, 0.55, 0.16, 2, t0, 1, own);
+    s.twig(root, [out[0], (end[1] - root[1]) / len + 0.16, out[2]], side, len, 0.5, 0.34, 0.16, 2, t0, 1, own);
     for (const [t, turn, share] of [[0.1, 0.95, 0.52], [0.13, -0.95, 0.52], [0.42, 0.8, 0.47], [0.46, -0.8, 0.47]] as const) {
       const w = turn + (r() - 0.5) * 0.35;
       const c = Math.cos(w), d = Math.sin(w);
       const way: Vec3 = [out[0] * c + side[0] * d, rise * 0.6 - 0.12 - 0.2 * r(), out[2] * c + side[2] * d];
       const long = l * share * (0.85 + 0.3 * r());
-      s.twig(on(t), way, [-way[2], 0, way[0]], long, 0.5, 0.35 + 0.65 * r(), 0.3, 2, t, t + share * 0.8, own);
+      s.twig(on(t), way, [-way[2], 0, way[0]], long, 0.5, 0.12 + 0.5 * r(), 0.3, 2, t, t + share * 0.8, own);
     }
   }
   // the leader: a shoot or two standing up at the very top
