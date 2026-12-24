@@ -349,7 +349,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const grip = f.near?.grip ?? 0;
     const frame: Record<string, UniformValue> = {
       uCam: cam, uVP: vp, uTime: f.time, uHero: heroRel, uFocus: f.sample.p, uShadowM: shadowM, uShadow: this.shadow.depth!,
-      uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uDetail: this.land.maps.uDetail!, uGlow: this.land.maps.uGlow!, uRes: [iw, ih],
+      uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uLeap: this.flight.leap, uDetail: this.land.maps.uDetail!, uGlow: this.land.maps.uGlow!, uRes: [iw, ih],
       uCamVel: scale(sub(cam, f.prevCam.eye), f.near ? 60 / Math.sqrt(150 * Math.max(1e-4, f.time - f.prevSample.t)) : 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
       uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06 + 0.7 * grip, uNear: grip, uMip: Math.log2(iw / w),
       uThin: taa ? 1 : 0,
@@ -537,7 +537,8 @@ void main(){
   o.g = min(o.g, castShadow(P, fract(ign(gl_FragCoord.xy+uSeed*3.3)), fract(ign(gl_FragCoord.yx+uSeed*1.9))));
 #if ${Q.ao[0]}
   if (z > 260.) return;
-  float R = mix(.35, 1.6, smoothstep(2.,25.,z)), pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
+  float R = mix(.35, 1.6, smoothstep(2.,25.,z)); R = min(R, mix(.24, 1.6, smoothstep(1.3,2.2,distance(P,uHero)))); // on a person, what is a hand away counts, not a metre
+  float pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
   float th = ign(gl_FragCoord.xy+uSeed*5.588)*1.5708, j = fract(ign(gl_FragCoord.yx+uSeed*3.1)+.5), occ = 0.;
   for(int k=0;k<${Q.ao[0]};k++){ vec2 dir = vec2(cos(th),sin(th)); th += ${(6.2832 / Math.max(1, Q.ao[0])).toFixed(4)}; float m = 0.;
     for(int i=0;i<${Q.ao[1]};i++){ float r = (float(i)+.3+.7*j)/${Q.ao[1]}.; vec3 v = at(uv + dir*vec2(uRes.y/uRes.x,1.)*pr*r) - P; float l = length(v); m = max(m, (dot(v,N)/max(l,1e-3)-.12)*smoothstep(R*1.6,R*.4,l)); }
