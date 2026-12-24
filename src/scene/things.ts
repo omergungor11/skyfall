@@ -6,7 +6,7 @@ import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
 import { VOLUME } from "./noises";
 import { BROADLEAF, FADE, KIND, LARCH, SNAG, Stand, SWAP, TREE } from "./wood";
 import { broadleaf, conifer, CORNER, paintTwigs } from "./boughs";
-import { Cards, COAT, CROWN, LEAFLIT, takePictures } from "./impostor";
+import { BARK, Cards, COAT, CROWN, LEAFLIT, takePictures } from "./impostor";
 import type { Reach } from "./wood";
 import { MEADOW } from "./meadow";
 import { Bins, Book, point, weld } from "./bins";
@@ -76,7 +76,7 @@ void main(){
 #endif
 }`,
   `${picture ? "#define PICTURE" : ""}
-in vec3 vRel, vHull; in vec2 vUv; in vec4 vAt; flat in vec4 vTree; flat in vec3 vAlb; flat in vec2 vLight; out vec4 o; uniform sampler2D uTwigs, uDetail; uniform vec3 uTo, uRight, uUp; ${COMMON}${ATMOS}${CROWN}${LEAFLIT}${COAT}
+in vec3 vRel, vHull; in vec2 vUv; in vec4 vAt; flat in vec4 vTree; flat in vec3 vAlb; flat in vec2 vLight; out vec4 o; uniform sampler2D uTwigs, uDetail; uniform vec3 uTo, uRight, uUp; ${COMMON}${ATMOS}${CROWN}${LEAFLIT}${BARK}
 void main(){
   int kind = int(vTree.w+.5); bool wood = vAt.w > .5; vec3 hull = normalize(vHull), gN = cross(dFdx(vRel),dFdy(vRel)); gN = gN/max(1e-12,length(gN));
   int of = kind == ${BROADLEAF} ? 2 : kind == ${LARCH} ? 1 : kind == ${SNAG} ? 3 : 0;
@@ -89,9 +89,9 @@ void main(){
   vec4 m; vec3 N = hull; float open = vAt.y;
   if (wood) {
     float furrow = texture(uDetail, vec2(vUv.x*1.7+vTree.y*7., (vAt.z*vTree.x+vTree.y*50.)*.16)).b;
-    m = vec4(mix(.35,1.05,smoothstep(.3,.7,furrow)), .5, .5, 1.); open = vTree.z == 0. ? mix(.75,.4,smoothstep(.05,.3,vAt.z)) : .5; if (bare(kind)) open = .9; N = normalize(hull*.4+gN);
+    m = vec4(mix(.35,1.05,smoothstep(.3,.7,furrow)), .5, .5, 1.); open = vTree.z == 0. ? mix(.75,.5,smoothstep(.05,.3,vAt.z)) : .5; if (bare(kind)) open = .9; N = normalize(hull*.4+gN);
   } else {
-    vec2 g = fwidth(vUv)*${num(TWIGS / 2)};
+    vec2 g = fwidth(vUv)*512.;
     m = texture(uTwigs, (clamp(vUv,.004,.996) + vec2(of&1, of>>1))*.5);
     float lod = max(0., log2(max(g.x,g.y)));
     // a picture seen from its edge is a line across the crown: let it go
@@ -103,7 +103,7 @@ void main(){
 #ifdef PICTURE
   vec3 n = normalize(N*.6+hull); o = vec4(wood && !bare(kind) ? .05 : min(1., .16+ao/1.6), dot(n,uRight)*.5+.5, dot(n,uUp)*.5+.5, 1.);
 #else
-  vec3 alb = wood ? barkOf(kind) : vAlb; float sn = 0.;
+  vec3 alb = wood ? leafy(kind) || bare(kind) ? barkOf(kind) : mix(barkOf(kind), vAlb, .65*smoothstep(.12,.45,vAt.z)) : vAlb; float sn = 0.;
   if (!leafy(kind) && !bare(kind)) { sn = snowOn(vRel.y+uCam.y, vTree.y)*smoothstep(.35,.7,m.r*.7+.35*N.y)*(wood ? 0. : 1.); alb = mix(alb, vec3(.52,.56,.62), sn*.8); }
   o = leaves(alb, N, V, ao, vAt.x, vLight, kind, wood ? 1. : sn, dist);
 #endif
@@ -133,7 +133,7 @@ export class Trees {
     this.all = createMesh(gl, [4, 2], this.stand.data);
     this.picked = gl.createBuffer();
     const shape = ({ v, i }: { v: Float32Array; i: Uint32Array }) => createMesh(gl, CORNER, v, i, { buffer: this.picked, layout: [4, 2] });
-    const [fine, plain] = Q.level === "low" ? [70, 40] : [128, 64];
+    const [fine, plain] = Q.level === "low" ? [84, 54] : [128, 64];
     this.forms = { near: [shape(conifer(fine, true)), shape(broadleaf(Q.level === "low" ? 150 : 270, 15, 0.14, 4))], mid: [shape(conifer(plain, false)), shape(broadleaf(75, 15, 0.235, 3))] };
     this.twigs = paintTwigs(gl, TWIGS);
     const camera = boughProgram(gl, true);
@@ -141,7 +141,7 @@ export class Trees {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.picked);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 0, 1, 0.37, (kind + 0.25) * KIND]), gl.STREAM_DRAW);
       use(gl, camera, set, { uTwigs: this.twigs, uDetail: this.twigs, uLit: this.twigs }); // every sampler needs a picture that is not being painted
-      drawMesh(gl, this.forms.near[kind === BROADLEAF ? 1 : 0], 1);
+      drawMesh(gl, this.forms.mid[kind === BROADLEAF ? 1 : 0], 1); // of the shape whose place they take
     });
     gl.deleteProgram(camera.prog);
     this.cards = new Cards(gl, this.all.vbo, [4, 2], album, { grows: `smoothstep(${num(TREES.mid * FADE)}, ${num(TREES.mid * SWAP)}, d)`, gone: `smoothstep(${num(TREES.gone)}, ${num(TREES.gone * 0.96)}, d)` }, LIT);
@@ -195,7 +195,7 @@ void main(){ vec3 n; surface(iP.xz, n, v.x, v.y); gl_Position = vec4((vec2(gl_Ve
         drawMesh(gl, mesh, count);
       });
     });
-    this.cards.draw(gl, [...s.cards, ...s.lone], TREE, frame, maps, own);
+    this.cards.draw(gl, s.cards, TREE, frame, maps, own);
   }
 }
 
@@ -330,56 +330,76 @@ void main(){
 }
 
 // --------------------------------------------------------------- grass ---
-const BLADES = Q.blades;
-/** Metres between blades, and the lattice is laid in squares of this many a side: only those in the picture are drawn. */
-const GAP = 0.15, PLOT = Math.max(1, Math.round(BLADES / 10));
-/** Blades live on a world lattice that follows the camera; placed entirely on the GPU. */
+const { side: TUFTS, blades: BLADES } = Q.grass;
+/** Metres between tufts, metres to the last of them, and the lattice is laid in squares of this many a side: only those in the picture are drawn. */
+const GAP = 0.31, REACH = (TUFTS * GAP) / 2, PLOT = Math.max(1, Math.round(TUFTS / 10));
+/** A tuft: blades of three triangles each, and one flower or seed head that few have. Floats: across, up, which blade. */
+const tuft = (): { v: Float32Array; i: Uint32Array } => {
+  const v: number[] = [], i: number[] = [];
+  for (let b = 0; b < BLADES; b++) {
+    v.push(-1, 0, b, 1, 0, b, -0.7, 0.5, b, 0.7, 0.5, b, 0, 1, b);
+    i.push(...[0, 1, 2, 2, 1, 3, 2, 3, 4].map((k) => k + b * 5));
+  }
+  const o = BLADES * 5;
+  v.push(-1, 0, -1, 1, 0, -1, 0, 1, -1, -1, 0, -2, 1, 0, -2, 0, -1, -2, 0, 1, -2);
+  i.push(o, o + 1, o + 2, o + 3, o + 5, o + 4, o + 3, o + 4, o + 6);
+  return { v: new Float32Array(v), i: new Uint32Array(i) };
+};
+/** Tufts live on a world lattice that follows the camera; placed entirely on the GPU. */
 export class Grass {
   private mesh?: Mesh;
   private prog?: Program;
   constructor(private gl: GL) {
-    if (!BLADES) return;
-    this.mesh = createMesh(gl, [2], new Float32Array([-1, 0, 1, 0, -0.6, 0.55, 1, 0, 0.6, 0.55, -0.6, 0.55, -0.6, 0.55, 0.6, 0.55, 0, 1]));
+    if (!TUFTS) return;
+    const { v, i } = tuft();
+    this.mesh = createMesh(gl, [3], v, i);
     this.prog = createProgram(gl, "grass",
-      `layout(location=0) in vec2 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; uniform vec2 uFrom; uniform int uAcross; out vec3 vRel, vC, vN; out float vS, vFar;
+      `layout(location=0) in vec3 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; uniform vec2 uFrom; uniform int uAcross; uniform vec4 uTrod; uniform float uFeet, uPix; out vec3 vRel, vC, vN; out float vS, vFar;
 ${ATMOS}${CLOUDSHADE}${MEADOW}
 void main(){
-  const float S = ${GAP}; vec2 g = uFrom + vec2(gl_InstanceID%uAcross, gl_InstanceID/uAcross); vec2 c = floor(uCam.xz/S) + g;
-  float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.6)*S; float d = distance(w,uCam.xz);
+  const float S = ${GAP}, R = ${num(REACH)}; vec2 g = uFrom + vec2(gl_InstanceID%uAcross, gl_InstanceID/uAcross); vec2 c = floor(uCam.xz/S) + g;
+  gl_Position = vec4(2.);
+  float a = hash12(c), b = hash12(c+71.3), e = hash12(c+13.9); vec2 w = (c + vec2(a,b)*1.4)*S; float d = distance(w,uCam.xz);
+  // one in the distance does with fewer blades, and wider ones
+  if (d > R || aP.z > mix(${num(BLADES)}, 1.5, smoothstep(R*.2, R*.8, d))) return;
   float h = heightAt(w,false);
-  // most of the lattice is behind the camera or past the last blade: leave before the costly part
+  // most of the lattice is behind the camera: leave before the costly part
   vec4 root = uVP*vec4(vec3(w.x,h,w.y)-uCam, 1.);
-  if (d > ${((BLADES * GAP) / 2).toFixed(1)} || root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) { gl_Position = vec4(2.); return; }
+  if (root.w < -1. || abs(root.x) > root.w*1.1+1.5 || root.y > root.w*1.1+1.5 || root.y < -root.w*1.1-2.5) return;
   vec3 ph = textureLod(uPhotoS,(w-ST.xy)/ST.zw,1.).rgb; float grows = inStrip(w)*smoothstep(1.02,1.2,ph.g/max(.01,max(ph.r,ph.b)))*smoothstep(1300.,900.,h);
-  if (grows <= 0.) { gl_Position = vec4(2.); return; }
+  if (grows <= 0.) return;
   vec3 nn; float sun, ao; surface(w,nn,sun,ao); grows *= smoothstep(.7,.9,nn.y);
-  Meadow m = meadowAt(w, smoothstep(.9,.97,nn.y)*smoothstep(330.,230.,h), texture(uDetail,w/310.).b, texture(uDetail,w/47.).b, texture(uDetail,w/7.3).b);
-  // tufts: blades stand thicker and taller in clumps
-  float clump = smoothstep(.40,.66, texture(uDetail, w/5.3).b);
-  float tall = (.06 + .14*e*e + .13*clump + .08*m.lush)*(1.-.35*m.dry);
-  tall = mix(tall, .035+.035*e, m.mown);
-  float pick = fract(a*91.+e*7.);
-  float flower = step(pick, .085*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.006+.04*max(m.dry, clump*.4)), pick);
-  if (flower > 0.) tall = .09+.16*e;
-  if (seed > 0.) tall = .22+.18*e;
-  tall *= grows*smoothstep(${((BLADES * GAP) / 2).toFixed(1)}, 8., d);
-  if (tall < .012) { gl_Position = vec4(2.); return; }
-  float th = a*6.28; vec2 r = vec2(cos(th),sin(th)); float wid = .006+.0011*d;
-  float y = aP.y, x = aP.x*wid; bool head = gl_VertexID >= 6 && flower+seed > 0.;
-  if (flower+seed > 0.) { if (head) { x = aP.x == 0. ? 0. : sign(aP.x)*(flower > 0. ? .016+.0012*d : .004+.0006*d); y = aP.y > .9 ? 1. : flower > 0. ? .93 : .86; } else { x *= .45; y *= 1.5; } }
-  float bend = y*y*tall*(.3+.5*b)*(1.-.6*flower); vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+a*20.));
-  vec3 P = vec3(w.x,h-.02,w.y); P.xz += r*x + (vec2(-r.y,r.x)+wind)*bend; P.y += y*tall;
-  if (head && flower > 0.) P.xz += vec2(-r.y,r.x)*(aP.y > .9 ? .022+.0014*d : -.012);
-  vRel = P-uCam; vN = normalize(vec3(-r.y,1.3,r.x));
+  Meadow m = meadowAt(w, smoothstep(.9,.97,nn.y)*smoothstep(330.,230.,h), textureLod(uDetail,w/310.,0.).b, textureLod(uDetail,w/47.,0.).b, textureLod(uDetail,w/7.3,0.).b);
+  // it stands thicker and taller in clumps: there the blades of a tuft spring from one foot, elsewhere they are strewn between
+  float clump = smoothstep(.42,.62, textureLod(uDetail, w/5.3, 0.).b*.7 + .3*e)*(1.-m.mown), id = aP.z;
+  float r1 = hash12(c*1.7+id*13.1), r2 = hash12(c+id*7.7+31.), th = (id + r1*.9)*6.2832/${num(BLADES)} + a*6.28; vec2 out_ = vec2(cos(th), sin(th));
+  vec2 off = out_*mix(.04+.30*r2, .015+.07*r2, clump);
+  float tall = (.055 + .13*r1*r1 + .15*clump*(.45+.55*r2) + .08*m.lush)*(1.-.35*m.dry);
+  tall = mix(tall, .035+.035*r1, m.mown);
+  float edge = grows*smoothstep(R, R*.4, d), wide = .0036+uPix*d; /* never thinner than two pixels, or it flickers */ bool stem = id < -.5, head = id < -1.5;
+  float flower = step(a, .30*m.drift), seed = (1.-flower)*(1.-m.mown)*step(1.-(.02+.20*max(m.dry, clump*.4)), b);
+  if (stem) { if (flower + seed <= 0.) return; off *= .5; tall = flower > 0. ? .10+.17*e : .24+.20*e; wide *= .7; }
+  tall *= edge; if (tall < .012) return;
+  // somebody stands here, or has slid along: blades lie down, away from his feet
+  vec2 way = uTrod.zw, at = w + off - uTrod.xy; at -= way*clamp(dot(at,way)/max(1e-4,dot(way,way)), 0., 1.);
+  float gone = length(at), trod = smoothstep(.75,.22,gone + .25*(r2-.5))*uFeet;
+  float y = head ? 1. : aP.y, lean = mix(.18+.45*r2, .35+.55*r1, clump)*(stem ? .35 : 1.);
+  vec2 wind = vec2(-.6,.4)*(.3+.3*sin(uTime*2.1+w.x*.6+w.y*.4)+.2*sin(uTime*5.+r1*20.));
+  vec2 bend = (out_*lean*1.3 + wind*(.3+.5*r2))*y*y*tall, side = vec2(-out_.y, out_.x);
+  bend = mix(bend, normalize(at+out_*.02)*y*tall*1.1, trod);
+  vec2 P2 = off + bend + (head ? vec2(0.) : side*aP.x*wide);
+  vec3 P = vec3(w.x+P2.x, h - dot(nn.xz,P2)/nn.y - .015 + y*tall*(1.-.25*lean*lean)*(1.-.88*trod), w.y+P2.y);
+  if (head) { float big = flower > 0. ? .011+.0009*d : .005+.0006*d; P.xz += side*aP.x*big + out_*aP.y*big*(flower > 0. ? 1. : .4); P.y += aP.y*big*(flower > 0. ? .5 : 4.); }
+  vRel = P-uCam; vN = normalize(vec3(out_.x*.8,1.2,out_.y*.8)+nn);
   float tree = texture(uShade, w/SZ+.5).r*smoothstep(.45,.7,nn.y);
   vS = sun*(1.-.85*tree)*cloudShade(P);
   ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55);
   vec3 ground = ph*.62*m.tint;
-  vC = ground*mix(vec3(.86,.95,.9), vec3(1.22,1.12,.82), b)*mix(.45+.95*aP.y, .8+.4*aP.y, m.mown);
-  if (seed > 0. && head) vC = mix(ground*1.3, vec3(.17,.125,.055), .4+.5*b);
+  vC = ground*mix(vec3(.84,.95,.88), vec3(1.26,1.14,.80), r1)*mix(.36+1.10*y, .8+.4*y, m.mown);
+  if (seed > 0. && stem) vC = mix(ground*1.3, vec3(.17,.125,.055), head ? .4+.5*b : .3);
   if (flower > 0. && head) vC = m.bloom*(.8+.4*e);
   // far blades fade into the colour of the ground under them
-  vFar = smoothstep(6., 19., d); if (!(head && flower > 0.)) vC = mix(vC, ground, vFar*.75);
+  vFar = smoothstep(R*.20, R*.8, d); if (!(head && flower > 0.)) vC = mix(vC, ground, vFar*.75);
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
       `in vec3 vRel, vC, vN; in float vS, vFar; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${SHADOW}
@@ -388,24 +408,26 @@ void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(
   vec3 c = vC/PI*(SUNLIGHT*sh*lit + SKYLIGHT*1.45);
   o = vec4(aerial(c,uCam.y,-V,d), sunShare(vC/PI*SUNLIGHT*sh*lit, c)); }`);
   }
-  draw(frame: U, maps: U, cam: Vec3, above: number) {
+  draw(frame: U, maps: U, cam: Vec3, above: number, flight: Flight, now: number) {
     if (!this.mesh || !this.prog || above > 14 || cam[1] > 1300) return;
     const gl = this.gl;
     gl.disable(gl.CULL_FACE);
-    use(gl, this.prog, frame, maps);
+    // from where he touched down to where he is: read off the flight, so that any moment can be drawn on its own
+    const here = sampleAt(flight, now), first = sampleAt(flight, Math.min(now, flight.events.land)).p, feet = here.p;
+    use(gl, this.prog, frame, maps, { uTrod: [first[0], first[2], feet[0] - first[0], feet[2] - first[2]], uFeet: smoothstep(0.45, 0.05, here.agl - 0.9) });
     const see = frustum(frame.uVP as Float32Array);
-    const half = BLADES / 2;
-    for (let j = 0; j < BLADES; j += PLOT) {
+    const half = TUFTS / 2;
+    for (let j = 0; j < TUFTS; j += PLOT) {
       // this row of squares, from the first that shows to the last; the ground may rise or fall steeply within reach
       const z = (j - half) * GAP;
       let from = -1, to = 0;
-      for (let i = 0; i < BLADES; i += PLOT) {
+      for (let i = 0; i < TUFTS; i += PLOT) {
         const x = (i - half) * GAP, w = PLOT * GAP;
-        if (Math.hypot(Math.max(0, x, -x - w), Math.max(0, z, -z - w)) > half * GAP + 1 || !see([x - 1, -above - 60, z - 1], [x + w + 1, 45, z + w + 1])) continue;
+        if (Math.hypot(Math.max(0, x, -x - w), Math.max(0, z, -z - w)) > REACH + 1 || !see([x - 1, -above - 60, z - 1], [x + w + 1, 45, z + w + 1])) continue;
         if (from < 0) from = i;
-        to = Math.min(BLADES, i + PLOT);
+        to = Math.min(TUFTS, i + PLOT);
       }
-      if (from >= 0) use(gl, this.prog, { uFrom: [from - half, j - half], uAcross: to - from }), drawMesh(gl, this.mesh, (to - from) * Math.min(PLOT, BLADES - j));
+      if (from >= 0) use(gl, this.prog, { uFrom: [from - half, j - half], uAcross: to - from }), drawMesh(gl, this.mesh, (to - from) * Math.min(PLOT, TUFTS - j));
     }
   }
 }

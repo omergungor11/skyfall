@@ -255,7 +255,8 @@ export const conifer = (boughs: number, fine: boolean) => {
       s.twig(on(0), [out[0], rise, out[2]], side, l * 1.06, 0.58, 0.72, sag, 2, 0, 1, own);
       continue;
     }
-    s.stick(on(0), on(0.55), 0.0032 * (1.2 - q), 0.0012, 3, 0, 0.5, own);
+    const under = (t: number): Vec3 => [on(t)[0], on(t)[1] - 0.004, on(t)[2]];
+    s.stick(under(0), under(0.5), 0.0026 * (1.2 - q), 0.0007, 3, 0, 0.5, own);
     const t0 = 0.36, end = on(1), root = on(t0), len = l * (1 - t0);
     s.twig(root, [out[0], (end[1] - root[1]) / len + 0.16, out[2]], side, len, 0.5, 0.55, 0.16, 2, t0, 1, own);
     for (const [t, turn, share] of [[0.1, 0.95, 0.52], [0.13, -0.95, 0.52], [0.42, 0.8, 0.47], [0.46, -0.8, 0.47]] as const) {
