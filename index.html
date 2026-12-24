@@ -16,6 +16,7 @@
     <meta property="og:image:alt" content="A wingsuit pilot in red on a snowy ledge, looking down into a Swiss valley" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M1 9l13-4h4l13 4-10 6 3 12-8-6-8 6 3-12z' fill='%23f0480f'/%3E%3C/svg%3E" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -48,7 +49,7 @@
         <p id="note" role="status"></p>
         <p id="keys"><b data-t="page.space">Space</b> <span data-t="page.keyJump">jump, then open the parachute</span> <b>W A S D</b> <span data-t="page.keyFly">fly</span> <b>C</b> <span data-t="page.keyCamera">camera</span> <b>R</b> <span data-t="page.keyAgain">again</span></p>
         <p id="credit"><span data-t="page.ground">Real ground: © swisstopo, Copernicus.</span> <a href="https://github.com/omergungor11/skyfall/blob/main/public/world/CREDITS.md" data-t="page.credits">Credits</a> <a href="https://github.com/omergungor11/skyfall" data-t="page.code">Code</a></p>
-        <div id="corner"><button id="lang" lang="tr" data-t="page.other">Türkçe</button></div>
+        <div id="corner"><button id="lang" lang="tr" data-t="page.other">Türkçe</button><button id="keep" hidden></button><button id="drop" data-t="page.drop" hidden>Remove the offline copy</button><p id="kept" role="status"></p></div>
       </div></div>
     <p id="hint" role="status"></p>
     <div id="thumbs" hidden><div id="stick" aria-hidden="true" hidden><i></i></div><button id="act" data-t="next.jump">Jump</button><button id="leave" data-t="page.menu">Menu</button><button id="eye" data-t="page.eye">Camera</button></div>

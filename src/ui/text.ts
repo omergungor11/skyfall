@@ -45,6 +45,17 @@ const en = {
     landed: "Landed",
     landedHow: (speed: string, close: string) => `Down at ${speed} m/s, ${close} m off the rock at the closest`,
   },
+  /** keeping the page for when there is no connection */
+  offline: {
+    save: (mb: string) => `Save for offline (${mb} MB)`,
+    finish: "Finish saving",
+    update: "Update the offline copy",
+    saving: (percent: string) => `Saving ${percent}%`,
+    kept: "Saved: opens without a connection",
+    removed: "The offline copy is gone",
+    full: "Not enough room on this device",
+    lost: "The connection was lost. Press again to go on",
+  },
   /** the readout that `?fps` adds */
   fps: {
     run: (mean: string, worst: string, longest: string, seconds: string) => `run: ${mean} mean, ${worst} worst second\nlongest frame ${longest} ms, over ${seconds} s`,
@@ -95,6 +106,7 @@ const en = {
     other: "Türkçe",
     full: "Full screen",
     leaveFull: "Leave full screen",
+    drop: "Remove the offline copy",
   },
 };
 /** Pairs are for the keyboard and for the thumb. */
@@ -144,6 +156,16 @@ const tr: Words = {
     landed: "İndin",
     landedHow: (speed, close) => `İniş hızın ${comma(speed)} m/s, kayaya en çok ${close} m yaklaştın`,
   },
+  offline: {
+    save: (mb) => `Çevrimdışı sakla (${mb} MB)`,
+    finish: "Saklamayı tamamla",
+    update: "Saklanan kopyayı güncelle",
+    saving: (percent) => `Saklanıyor %${percent}`,
+    kept: "Saklandı: bağlantı olmadan da açılır",
+    removed: "Saklanan kopya silindi",
+    full: "Bu cihazda yeterli yer yok",
+    lost: "Bağlantı koptu. Devam etmek için yeniden bas",
+  },
   fps: {
     run: (mean, worst, longest, seconds) => `uçuş: ortalama ${mean}, en kötü saniye ${worst}\nen uzun kare ${longest} ms, süre ${seconds} sn`,
     noRun: "uçuş: uç ya da filmi oynat",
@@ -191,6 +213,7 @@ const tr: Words = {
     other: "English",
     full: "Tam ekran",
     leaveFull: "Tam ekrandan çık",
+    drop: "Saklanan kopyayı sil",
   },
 };
 

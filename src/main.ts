@@ -22,6 +22,7 @@ import { num, T } from "./ui/text";
 import { translate } from "./ui/page";
 import { focus, framed, host } from "./ui/host";
 import { meter } from "./ui/meter";
+import { offline } from "./ui/offline";
 import { routeOf } from "./world/routes";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -204,6 +205,7 @@ const start = async () => {
 
   $("sub").textContent = T.title;
   pick($("routes"), routeOf(location.search));
+  offline(routeOf(location.search));
   const score = scoring($("score"), player);
   $("menu").hidden = false;
   film = 1.7;
