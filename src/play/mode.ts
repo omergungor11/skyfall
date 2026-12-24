@@ -5,7 +5,7 @@ import type { RouteId } from "../world/routes";
 
 /** What the hands did, by tick of the simulation: enough to fly the same flight again. */
 export interface Run {
-  v: 1;
+  v: number;
   route: RouteId;
   /** the input from this tick on; a thumb gives values between -1 and 1 */
   keys: { tick: number; turn: number; pitch: number }[];

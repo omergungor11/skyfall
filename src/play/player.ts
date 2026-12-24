@@ -13,6 +13,9 @@ import { T } from "../ui/text";
 import type { Solids } from "./hit";
 import type { Obstacles } from "./hit";
 import type { Boxed } from "./near";
+import { blank, lead, take } from "./record";
+import type { Run } from "./mode";
+import type { RouteId } from "../world/routes";
 
 export const VIEWS = ["Helmet", "Chase", "Free"] as const;
 export type View = (typeof VIEWS)[number];
@@ -27,6 +30,17 @@ export class Player {
   pitch = 0.2;
   dist = 8;
 
+  /** what the hands have done so far: this flight, to be flown again */
+  run!: Run;
+  /** a run that flies this one, the hands off; `cue` is the one for the next start */
+  tape: Run | null = null;
+  cue: Run | null = null;
+  /** what the tape holds down, what the simulation feels, and its ticks so far */
+  private taped: Input = { turn: 0, pitch: 0 };
+  private hands: Input = { turn: 0, pitch: 0 };
+  private tick = 0;
+  private key = 0;
+
   /** how close the mountain is, and what that does to the camera */
   readonly near: Near;
 
@@ -39,9 +53,13 @@ export class Player {
   }
   restart() {
     this.input.turn = this.input.pitch = 0;
-    this.sim = createSim(this.terrain, this.input, this.solids);
-    this.clock = 0;
-    this.advance(0);
+    this.taped = { turn: 0, pitch: 0 };
+    this.sim = createSim(this.terrain, this.hands, this.solids);
+    this.tick = this.key = this.clock = 0;
+    this.run = blank(this.terrain.route.id as RouteId);
+    this.tape = this.cue;
+    this.cue = null;
+    this.advance(this.tape ? lead(this.tape) : 0);
   }
   /** Crashed, or walked away. */
   get over() {
@@ -51,13 +69,33 @@ export class Player {
   advance(dt: number) {
     const s = this.flight.samples;
     this.clock += dt;
-    while (!this.over && s.length - 2 < this.clock * HZ) this.sim.step();
+    while (!this.over && s.length - 2 < this.clock * HZ) this.step();
     this.clock = clamp(this.clock, 0, (s.length - 1.01) / HZ);
+  }
+  /** One tick, by hand or by tape. */
+  private step() {
+    const t = this.tape;
+    if (t) {
+      while (t.keys[this.key] && t.keys[this.key]!.tick <= this.tick) this.taped = t.keys[this.key++]!;
+      if (this.tick === t.jump || this.tick === t.pull) this.act();
+    }
+    take(this.run, this.tick, t ? this.taped : this.input, this.hands);
+    this.sim.step();
+    this.tick++;
+  }
+  private act() {
+    const e = this.flight.events;
+    if (this.sim.phase === Phase.Ready) {
+      if (e.exit === NEVER) this.run.jump = this.tick;
+      this.sim.jump();
+    } else {
+      this.sim.pull();
+      if (e.deploy !== NEVER) this.run.pull ??= this.tick;
+    }
   }
   /** Space does the next thing: jump, then open the parachute. */
   action() {
-    if (this.sim.phase === Phase.Ready) this.sim.jump();
-    else this.sim.pull();
+    if (!this.tape) this.act();
   }
 
   camera(view: View, t: number, head: Vec3): Camera {
@@ -98,6 +136,7 @@ export class Player {
 
   /** The one thing worth telling the player right now. */
   hint(floor: number, thumb = false): string {
+    if (this.tape) return "";
     const e = this.flight.events;
     const s = this.flight.samples.at(-1)!;
     const by = thumb ? 1 : 0;
@@ -118,7 +157,7 @@ export class Player {
   }
   /** What the one button does now, or nothing. */
   get next(): string {
-    if (this.over) return "";
+    if (this.over || this.tape) return "";
     if (this.sim.phase === Phase.Ready) return this.flight.events.exit === NEVER ? T.next.jump : "";
     return this.sim.phase === Phase.Flight && this.flight.events.deploy === NEVER ? T.next.open : "";
   }
