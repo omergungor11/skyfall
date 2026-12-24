@@ -17,8 +17,9 @@ import { Walls } from "../src/play/walls";
 import { bounds, parseShapes, placeCrags } from "../src/scene/crags";
 import { packStones, placeStones } from "../src/scene/stones";
 import { LATTICE, plant, TREE } from "../src/scene/wood";
+import { worldFiles } from "../src/ui/offline";
 import { addressOf } from "../src/ui/pick";
-import { T } from "../src/ui/text";
+import { T, WORDS } from "../src/ui/text";
 import { columns, mesh, survey } from "../src/world/cliff";
 import type { Chunk } from "../src/world/cliff";
 import { FILES } from "../src/world/files";
@@ -45,7 +46,20 @@ describe("a route", () => {
   it("is chosen by address, and whatever else the address asks for stays", () => {
     expect(addressOf("http://x/y/?level=low&steps", "b")).toBe("http://x/y/?level=low&steps=&route=b");
     expect(addressOf("http://x/y/?route=b&level=low#z", "a")).toBe("http://x/y/?level=low#z");
+    expect(addressOf("http://x/y/?lang=tr&embed&level=low&fps", "b")).toBe("http://x/y/?lang=tr&embed=&level=low&fps=&route=b");
     for (const id of Object.keys(ROUTES) as (keyof typeof ROUTES)[]) expect(routeOf(new URL(addressOf("http://x/?route=b", id)).search)).toBe(id);
+  });
+  it("is kept offline with its own walls and nobody else's, and with all the rest", () => {
+    const all = Object.keys(FILES);
+    expect(all.filter((n) => !worldFiles("a").includes(n as never))).toEqual(["walls-b.bin"]);
+    expect(all.filter((n) => !worldFiles("b").includes(n as never))).toEqual(["walls.bin"]);
+  });
+  it("has its name and its height in both languages, and the words of a link say which cliff", () => {
+    for (const w of Object.values(WORDS)) for (const [id, m] of [["a", /2[.,]300/], ["b", /730/]] as const) {
+      expect(w.route[id].title).toMatch(m);
+      expect(w.score.sentText("6,100", w.route[id].down)).toContain(w.route[id].down);
+    }
+    expect(WORDS.tr.score.sentText("6.100", WORDS.tr.route.b.down)).toBe("Jungfrau’nun alt uçurumundan 6.100 puan. İzle");
   });
 });
 
