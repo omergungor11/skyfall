@@ -193,4 +193,6 @@ if (part("phones")) for (const name of ["iPhone 13", "iPhone 13 landscape", "iPa
   check(`${name}: a keyboard brings its keys back`, (await p.isVisible("#keys")) && !(await p.isVisible("#nokeys")));
   await p.context().close();
 }
-await b.close();
+// Chrome sometimes leaves a helper behind that keeps the pipe open, and close() then waits for good
+await Promise.race([b.close(), new Promise((r) => setTimeout(r, 5000))]);
+process.exit();
