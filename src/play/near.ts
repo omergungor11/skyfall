@@ -7,6 +7,7 @@ import type { Flight, Sample } from "../physics/flight";
 import { add, addScaled, clamp, cross, damp, dot, len, mix, mix3, norm, quatRotate, scale, smoothstep, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
+import { motion } from "./motion";
 import type { Walls } from "./walls";
 import { heightAt, normalAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
@@ -309,21 +310,23 @@ export class Near {
   camera(view: "Helmet" | "Chase" | "Free", cam: Camera, f: Flight, t: number): Camera {
     if (view === "Free") return cam;
     if (this.off) return { ...cam, eye: [cam.eye[0], Math.max(cam.eye[1], heightAt(this.terrain, cam.eye[0], cam.eye[2]) + 0.9), cam.eye[2]] };
-    const event = this.event(f, t);
-    const roll = (cam.roll ?? 0) + 0.09 * event; // leans away from what went by
+    const calm = motion.amount; // below 1: less of what is thrown and pulled, and the chase camera comes in only half way
+    const event = this.event(f, t) * calm;
+    const roll = (cam.roll ?? 0) * calm + 0.09 * event; // leans away from what went by
     const c = this.at(f, t);
+    const pull = calm < 1 ? c.hold * 0.5 : c.hold;
     const fwd = sub(cam.target, cam.eye);
     const reach = len(fwd);
     // a fine tremor, not a sway: fast, and small enough to blur rather than to steer
     const s = sampleFlight(f, t);
     // a fast dive already shakes and widens the picture: near the ground it gets the rest, not the sum
-    const tremble = (0.003 * c.grip + 0.003 * c.grip * c.grip) * reach * mix(1, 0.5, smoothstep(58, 85, len(s.v)));
-    const wider = (most: number, from: number, to: number) => cam.fov + (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov)) + 3 * Math.abs(event);
+    const tremble = calm * (0.003 * c.grip + 0.003 * c.grip * c.grip) * reach * mix(1, 0.5, smoothstep(58, 85, len(s.v)));
+    const wider = (most: number, from: number, to: number) => cam.fov + calm * (most * c.hold - 3 * c.relief) * (1 - smoothstep(from, to, cam.fov)) + 3 * Math.abs(event);
     const shake: Vec3 = [noise2(t * 13, 21), noise2(t * 15, 22), noise2(t * 13, 23)];
     if (view === "Helmet") {
       // the head is drawn a little towards what it must not touch
-      const look = add(addScaled(addScaled(fwd, c.lean, 0.46 * reach), shake, tremble), scale(c.kick, 0.18 * reach));
-      const eye = addScaled(cam.eye, c.kick, 0.35);
+      const look = add(addScaled(addScaled(fwd, c.lean, 0.46 * calm * reach), shake, tremble), scale(c.kick, 0.18 * calm * reach));
+      const eye = addScaled(cam.eye, c.kick, 0.35 * calm);
       return { ...cam, eye, target: add(eye, look), roll, fov: wider(9, 100, 114) };
     }
     let eye = cam.eye;
@@ -335,12 +338,12 @@ export class Near {
     const over = norm(add([0, 0.45, 0], scale(back, 0.55)));
     const near = add(scale(dir, -CLOSE), scale(over, OVER));
     let off = scale(sub(eye, s.p), 1 + 0.35 * c.relief * (1 - c.hold));
-    off = mix3(off, near, c.hold);
+    off = mix3(off, near, pull);
     eye = add(s.p, off);
-    target = mix3(target, addScaled(addScaled(s.p, dir, 5), c.lean, 1.7), c.hold);
-    target = add(addScaled(target, shake, tremble), scale(c.kick, 0.7));
-    eye = addScaled(eye, c.kick, 0.8);
-    return { ...cam, eye: this.clear(eye, s, f, t), target, roll: roll - s.bank * 0.2 * c.hold, fov: wider(4, 80, 98) };
+    target = mix3(target, addScaled(addScaled(s.p, dir, 5), c.lean, 1.7), pull);
+    target = add(addScaled(target, shake, tremble), scale(c.kick, 0.7 * calm));
+    eye = addScaled(eye, c.kick, 0.8 * calm);
+    return { ...cam, eye: this.clear(eye, s, f, t), target, roll: roll - s.bank * 0.2 * calm * c.hold, fov: wider(4, 80, 98) };
   }
 
   /**

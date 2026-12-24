@@ -66,6 +66,8 @@ export class Sound {
     }
   }
   resume() { void this.ctx.resume(); }
+  /** Nobody can see the page: the clock of the sound stops with it. */
+  sleep(on: boolean) { void (on ? this.ctx.suspend() : this.ctx.resume()); }
   mute(m: boolean) { this.master.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.08); }
 
   private thump(freq: number, gain: number, dur: number, noisy = 0.3) {

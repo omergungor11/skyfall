@@ -1,13 +1,21 @@
-// The same walk in another browser engine: tsx scripts/browsers.ts firefox|webkit|chrome [level]
+// The same walk in another browser engine: tsx scripts/browsers.ts firefox|webkit|chrome|chromium [level]
+// `embed` in place of the level: the page inside a frame on another site's page (scripts/embed.ts).
 // Q="&steps" adds to the address. Menu, jump, a few seconds of flight, two moments of the film. Says what the engine offers, prints every error, keeps stills.
 import { mkdirSync } from "node:fs";
 import { chromium, firefox, webkit } from "playwright";
+import { embed } from "./embed";
 const [name = "firefox", level] = process.argv.slice(2);
-const b = name === "chrome"
-  ? await chromium.launch({ channel: "chrome", headless: true, args: ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] })
+const gpu = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
+const b = name === "chrome" || name === "chromium"
+  ? await chromium.launch({ channel: name === "chrome" ? "chrome" : undefined, headless: true, args: gpu })
   : await (name === "webkit" ? webkit : firefox).launch({ headless: true });
 const out = "out/browsers";
 mkdirSync(out, { recursive: true });
+if (level === "embed") {
+  const bad = await embed(b, name, out);
+  await b.close();
+  process.exit(bad ? 1 : 0);
+}
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 let bad = 0;
 const say = (...x: unknown[]) => console.log(name, ...x);
