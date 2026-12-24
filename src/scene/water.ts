@@ -7,6 +7,7 @@ import type { Terrain } from "../world/terrain";
 import { STREAMS } from "../world/river";
 import { clamp, smoothstep } from "../math/vec";
 import type { Vec3 } from "../math/vec";
+import { REMEMBERED } from "./casts";
 import { CLOUDSHADE } from "./land";
 import { join } from "./runs";
 import type { Run } from "./runs";
@@ -110,7 +111,7 @@ void main(){ vRel = aP-uCam; vF = aF; vRise = aR;
   // the ground is drawn coarser far off: bring the ribbon towards the eye, which moves no pixel, only its depth
   float d = length(vRel); gl_Position = logz(uVP*vec4(vRel*(1.-clamp(d*.00003, .0008, .02)),1.)); }`,
       `in vec3 vRel; in vec4 vF; in float vRise; out vec4 o; uniform vec3 uCam; uniform float uTime; uniform sampler2D uDetail, uShade;
-${ATMOS}${AMBIENT}${HEIGHT}${NOISE}${CLOUDSHADE}
+${ATMOS}${AMBIENT}${HEIGHT}${NOISE}${CLOUDSHADE}${REMEMBERED}
 // xy: lean of the stone's top, z: its shade, w: how far inside its round outline
 vec4 pebbles(vec2 p){
   vec2 i = floor(p), f = p-i; vec4 best = vec4(0.,0.,0.,-1.);
@@ -129,8 +130,8 @@ void main(){
   if (x + (e2-.5)*.9 + (texture(uDetail,P.xz/1.7).b-.5)*.35 > 1.3) discard;
   if (x > .7 && vRise > .5 + 1.6*e2 + .8*(e1-.5)) discard; // gravel does not climb the banks
   vec3 n; float sun, ao; surface(P.xz, n, sun, ao);
-  float tree = texture(uShade, P.xz/SZ+.5).r;
-  float lit = sun*cloudShade(P)*(1.-.8*tree);
+  float tree = texture(uShade, P.xz/SZ+.5).r, near_ = 1.-remembered(dist);
+  float lit = sun*cloudShade(P)*(1.-.8*tree*(1.-near_));
   float nl = max(0., dot(n,SUN)*.85+.15);
   vec3 amb = skylight(n)*ao*(1.-.4*tree)*.75;
 

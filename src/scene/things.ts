@@ -14,6 +14,8 @@ import { Bins, Book, point, weld } from "./bins";
 import { Scree } from "./scree";
 import { boulder, SHAPES, SOLID } from "./stones";
 import type { Stone } from "./stones";
+import { CAST, REMEMBERED } from "./casts";
+import type { Inside } from "./casts";
 import { CLOUDSHADE, SHADOW } from "./land";
 import type { Wood } from "../world/ground";
 import type { Flight, Sample } from "../physics/flight";
@@ -167,6 +169,9 @@ void main(){ vec3 n; surface(iP.xz, n, v.x, v.y); gl_Position = vec4((vec2(gl_Ve
     if (cut) gl.enable(gl.SCISSOR_TEST);
     return t.color!;
   }
+  cast(set: U, inside: Inside) {
+    this.cards.cast(this.gl, this.stand.within(inside), TREE, set);
+  }
   draw(frame: U, maps: U, cam: Vec3, zoom: number) {
     const gl = this.gl;
     this.lit ??= this.light(maps);
@@ -204,6 +209,9 @@ void main(){ vec3 n; surface(iP.xz, n, v.x, v.y); gl_Position = vec4((vec2(gl_Ve
 const RC = 48;
 /** Drawn pixels its size comes to at which a boulder takes its next finer shape: 8, 32, 128, then 512 triangles. */
 const FINER = [3, 10, 30].map((px) => px * Q.rocks.coarse);
+/** A corner of a boulder turned to its heading and lean. */
+const LAID = `vec3 laid(vec3 p, vec3 r){ float a = r.x*6.28, b = (r.y-.5)*.7; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz; return p; }
+`;
 /** x, y, z, size; heading, lean, how deep it sits */
 const ROCK = [4, 3];
 /** Metres at which one of this size has shrunk to nothing; the shader's own rule. The solid ones keep it at every level. */
@@ -214,6 +222,7 @@ interface Pile { lo: Vec3; hi: Vec3; from: number; to: number; d: number }
 export class Rocks {
   private piles: Pile[] = [];
   private prog: Program;
+  private shadow: Program;
   /** every boulder, for whoever flies past */
   readonly stones: Stone[];
   /** the small stuff that only counts close by */
@@ -253,11 +262,13 @@ export class Rocks {
     }
     this.book = new Book(gl, 3, SHAPES.flatMap((s) => [0, 1, 2, 3].map((fine) => weld(boulder(s, fine), 3))), ROCK.length);
     this.bins = new Bins(gl, F, SHAPES.length * 4);
+    this.shadow = createProgram(gl, "rockcasts", `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec3 iR; uniform vec3 uCam; ${CAST}
+${LAID} void main(){ gl_Position = thrownTo(iP.xyz + laid(aP, iR)*iP.w*.94 - uCam, .12*iP.w); }`, "void main(){}");
     this.prog = createProgram(gl, "rocks",
       `layout(location=0) in vec3 aP; layout(location=1) in vec4 iP; layout(location=2) in vec3 iR;
-${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint, vGround; out float vSun, vAo, vH, vUp, vSize;
+${COMMON}${DEPTH}${HEIGHT}${LAID}uniform sampler2D uPhotoS; out vec3 vRel, vL, vTint, vGround; out float vSun, vAo, vH, vUp, vSize;
 void main(){
-  float a = iR.x*6.28, b = (iR.y-.5)*1.4; vec3 p = aP; b *= .5; p.xy = mat2(cos(b),sin(b),-sin(b),cos(b))*p.xy; p.xz = mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;
+  vec3 p = laid(aP, iR);
   float d = distance(iP.xyz,uCam); float s = iP.w*max(step(${SOLID}, iP.w), smoothstep(.3,1.2,d-iP.w))*smoothstep(420.,300.,d*(iP.w < ${SOLID} ? ${(1 / Q.rocks.reach).toFixed(3)} : 1.)*mix(1.,.4,smoothstep(.5,2.5,iP.w)));
   vec3 c = textureLod(uPhotoS,(iP.xz-ST.xy)/ST.zw,5.).rgb; vTint = mix(vec3(1.),c/max(.03,dot(c,vec3(.3,.55,.15))),.35); vL = p*iP.w; vH = p.y; vSize = iP.w; vec3 n; surface(iP.xz, n, vSun, vAo); vGround = n;
   if (s < .02) { gl_Position = vec4(2.); return; }
@@ -284,6 +295,17 @@ void main(){
   vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + ambient(P, n, ao));
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*max(0.,dot(n,SUN))*sun, col));
 }`);
+  }
+  /** The boulders that count in one of the sun's maps. */
+  cast(set: U, inside: Inside, near: boolean) {
+    const { gl, data, bins, book, kind } = this;
+    const F = ROCK[0]! + ROCK[1]!, least = near ? 0.5 : 2;
+    bins.clear();
+    for (const p of this.piles) if (inside(p.lo, p.hi)) for (let i = p.from; i < p.to; i++) if (data[i * F + 3]! >= least) bins.add(kind[i]! * 4 + 1, data, i * F);
+    if (!bins.upload()) return;
+    use(gl, this.shadow, set);
+    gl.bindVertexArray(book.vao);
+    for (let k = 1; k < bins.n.length; k += 4) if (bins.n[k]) point(gl, bins.buffer, 1, ROCK, bins.first[k]!), book.draw(k, bins.n[k]!);
   }
   /** Every boulder in the picture by shape and by how large it shows, near piles first: they hide the rest. */
   private gather(cam: Vec3, see: Frustum, m: Float32Array, pix: number) {
@@ -355,7 +377,7 @@ export class Grass {
     this.mesh = createMesh(gl, [3], v, i);
     this.prog = createProgram(gl, "grass",
       `layout(location=0) in vec3 aP; ${COMMON}${DEPTH}${HEIGHT}${NOISE} uniform sampler2D uDetail, uPhotoS, uShade; uniform vec2 uFrom; uniform int uAcross; uniform vec4 uTrod; uniform float uFeet, uPix; out vec3 vRel, vC, vN; out float vS, vFar;
-${ATMOS}${CLOUDSHADE}${MEADOW}
+${ATMOS}${CLOUDSHADE}${MEADOW}${REMEMBERED}
 void main(){
   const float S = ${GAP}, R = ${num(REACH)}; vec2 g = uFrom + vec2(gl_InstanceID%uAcross, gl_InstanceID/uAcross); vec2 c = floor(uCam.xz/S) + g;
   gl_Position = vec4(2.);
@@ -392,7 +414,7 @@ void main(){
   if (head) { float big = flower > 0. ? .011+.0009*d : .005+.0006*d; P.xz += side*aP.x*big + out_*aP.y*big*(flower > 0. ? 1. : .4); P.y += aP.y*big*(flower > 0. ? .5 : 4.); }
   vRel = P-uCam; vN = normalize(vec3(out_.x*.8,1.2,out_.y*.8)+nn);
   float tree = texture(uShade, w/SZ+.5).r*smoothstep(.45,.7,nn.y);
-  vS = sun*(1.-.85*tree)*cloudShade(P);
+  vS = sun*(1.-.85*tree*remembered(length(vRel)))*cloudShade(P);
   ph = mix(ph, dot(ph,vec3(.3,.55,.15))*vec3(1.02,1.12,.62), .55);
   vec3 ground = ph*.62*m.tint;
   vC = ground*mix(vec3(.84,.95,.88), vec3(1.26,1.14,.80), r1)*mix(.36+1.10*y, .8+.4*y, m.mown);

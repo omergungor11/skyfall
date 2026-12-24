@@ -33,7 +33,7 @@ const phase = (d: Vec3) => {
   return [0.0597 * (1 + c * c), (0.1194 * (1 - g2) * (1 + c * c)) / ((2 + g2) * Math.pow(1 + g2 - 2 * g * c, 1.5))] as const;
 };
 /** Share of the sky under thin ice cloud, whose white is most of what falls into a shadow. */
-const VEIL = 0.14;
+const VEIL = 0.18;
 /** The sky as a surface sees it: that, and the high cloud as sky.ts draws it, spread evenly. Nothing from below. */
 export const dome = (d: Vec3): Vec3 => {
   if (d[1] <= 0) return [0, 0, 0];

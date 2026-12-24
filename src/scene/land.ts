@@ -15,6 +15,7 @@ import type { Steps } from "../steps";
 import { DETAIL, detailNoise } from "./noises";
 import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
+import { REMEMBERED } from "./casts";
 import { MEADOW } from "./meadow";
 import type { Chunk } from "../world/cliff";
 import { Cliffs, ridges } from "./cliffs";
@@ -368,7 +369,7 @@ in vec3 vCarved; in vec2 vLight;
 vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7*smoothstep(85.,40.,length(vRel)))); }
 #endif
  out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade, uRock, uWall; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
-uniform vec3 uExit; ${COMMON}${ATMOS}${AMBIENT}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
+uniform vec3 uExit; ${COMMON}${ATMOS}${AMBIENT}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}${REMEMBERED}
 vec3 gX, gY; // screen derivatives of position, taken once
 ${MEADOW}
 ${LIMESTONE}
@@ -621,7 +622,7 @@ void main(){
 
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
   float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
-  sun *= 1.-.85*shade*smoothstep(.45,.7,n.y); ao *= (1.-.35*shade)*mix(cave,1.,snow);
+  sun *= 1.-.85*shade*remembered(dist)*smoothstep(.45,.7,n.y); ao *= (1.-.35*shade)*mix(cave,1.,snow);
   sun *= cloudShade(P)*(1.-.75*cast_*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);

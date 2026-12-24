@@ -14,6 +14,7 @@ import type { Steps } from "../steps";
 import { Scree } from "../scene/scree";
 import { readStones } from "../scene/stones";
 import { Land, prepare, warmLand } from "../scene/land";
+import { Casts, CASTSHADOW } from "../scene/casts";
 import { Chalets } from "../scene/chalets";
 import { Crags } from "../scene/crags";
 import { Solids } from "../play/hit";
@@ -114,6 +115,7 @@ export class Renderer {
   private spray!: Spray;
   private volume!: Tex;
   private shadow!: Target;
+  private casts!: Casts;
   private p!: Record<string, Program>;
   private msaa!: Target;
   private scene!: Target;
@@ -166,6 +168,7 @@ export class Renderer {
     this.gates = new Gates(gl);
     this.spray = new Spray(gl);
     this.shadow = createTarget(gl, Q.shadow, Q.shadow, null, "shadow");
+    this.casts = new Casts(gl);
     this.maxSamples = gl.getParameter(gl.MAX_SAMPLES) as number;
     const mk = (n: string, fs: string) => createProgram(gl, n, FULLSCREEN, fs);
     this.p = {
@@ -359,6 +362,13 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     gl.disable(gl.CULL_FACE);
     this.hero.drawShadow(frame);
 
+    const casts = this.casts.draw(cam, fwd, (set, inside, near) => {
+      set.uTime = f.time;
+      this.trees.cast(set, inside);
+      this.rocks.cast(set, inside, near);
+      this.chalets.cast(set, inside);
+    });
+
     bind(gl, this.msaa);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -419,7 +429,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const zoom = 1 / Math.tan((f.cam.fov * Math.PI) / 360);
     bind(gl, this.ao);
     this.open(this.ao, f.bars);
-    use(gl, this.p.ao!, frame, src, { uZoom: zoom, uMip: 0, uSeed: dither, uCoarse: w / iw });
+    use(gl, this.p.ao!, frame, src, casts, { uZoom: zoom, uMip: 0, uSeed: dither, uCoarse: w / iw });
     fullscreen(gl);
 
     // the marches above are dithered; average each pattern away without crossing an edge in depth
@@ -507,7 +517,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
 
 // Horizon-based ambient occlusion, half resolution: seats boulders, trees and limbs on what they touch.
 const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uVP; uniform vec2 uRes; uniform vec3 uHero; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
-${DEPTH}${NOISE}${REL}
+${DEPTH}${NOISE}${REL}${CASTSHADOW}
 const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
 // always read and rebuild at texel centres: a half-res pixel otherwise sits exactly between four
 vec3 at(vec2 p){ ivec2 i = clamp(ivec2(p*uRes), ivec2(0), ivec2(uRes)-1); return rel((vec2(i)+.5)/uRes, viewZ(texelFetch(uDepth,i,0).r)); }
@@ -524,6 +534,7 @@ void main(){
         if (z < 260. && dot(rel(s,zz)-P, N) < .03*t + z*.002) continue; // flat ground seen at a low angle: one pixel of it spans more depth than the ray has climbed
         lit = smoothstep(.55,1.,k); break; } }
     o.g = mix(lit, 1., smoothstep(900.,1400.,z)); }
+  o.g = min(o.g, castShadow(P, fract(ign(gl_FragCoord.xy+uSeed*3.3)), fract(ign(gl_FragCoord.yx+uSeed*1.9))));
 #if ${Q.ao[0]}
   if (z > 260.) return;
   float R = mix(.35, 1.6, smoothstep(2.,25.,z)), pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
