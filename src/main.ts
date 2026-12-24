@@ -4,6 +4,7 @@ import { Q } from "./gfx/quality";
 import { isLevel, Watch } from "./gfx/level";
 import type { Level } from "./gfx/level";
 import { byHand, choose, reopen, store, takeDown, touchOnly } from "./gfx/choice";
+import { Phase } from "./physics/flight";
 import type { Sample } from "./physics/flight";
 import { sampleFlight } from "./film/director";
 import { VIEWS } from "./play/player";
@@ -19,6 +20,7 @@ import { pick } from "./ui/pick";
 import { scoring } from "./ui/score";
 import { num, T } from "./ui/text";
 import { translate } from "./ui/page";
+import { focus, framed, host } from "./ui/host";
 import { routeOf } from "./world/routes";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -264,7 +266,7 @@ const start = async () => {
     sound?.update(sampleFlight(flight, 0), 0, 0, 1, 9, false);
     backdrop();
     offer();
-    $(wasFilm ? "play" : "fly").focus({ preventScroll: true }); // the keyboard goes on from where it was
+    focus($(wasFilm ? "play" : "fly")); // the keyboard goes on from where it was
   };
   const setView = (v: View) => {
     view = v;
@@ -290,7 +292,7 @@ const start = async () => {
   for (const i of document.querySelectorAll<HTMLInputElement>("#levels input")) i.checked = i.value === (hand ?? "auto");
   if (!hand) $("now").textContent = T.now(T.levels[Q.level]);
   const back = store.get("back");
-  if (back) document.querySelector<HTMLElement>(back === "lang" ? "#lang" : "#levels input:checked")!.focus();
+  if (back) focus(document.querySelector<HTMLElement>(back === "lang" ? "#lang" : "#levels input:checked")!);
   store.set("back", null);
   // arrow keys choose every level they pass, so with those the page waits until they rest
   let keyed = false;
@@ -331,6 +333,7 @@ const start = async () => {
   if (thumb && view === "Free") setView("Chase"); // its drag is the stick's
   addEventListener("keydown", () => byThumb(false), { once: true });
   canvas.addEventListener("pointerdown", (e) => {
+    if (paused) paused = false; // a tap or a click goes on, as P does
     if (!flying || !thumb || !stick.take(e.pointerId, e.clientX, e.clientY)) return;
     canvas.setPointerCapture(e.pointerId);
     showStick();
@@ -352,7 +355,7 @@ const start = async () => {
   $("fly").onclick = flyNow;
   $("again").onclick = flyNow;
   $("home").onclick = home;
-  $("act").onclick = () => player.action();
+  $("act").onclick = () => (paused ? (paused = false) : player.action());
   $("leave").onclick = home;
   $("eye").onclick = () => setView(view === "Helmet" ? "Chase" : "Helmet");
   const cycle = () => {
@@ -410,6 +413,16 @@ const start = async () => {
   });
   addEventListener("keyup", (e) => held.delete(e.code));
   addEventListener("blur", () => held.clear());
+  // out of sight nothing moves or sounds, and a flight waits to be taken up again
+  let gone = false;
+  host((now) => {
+    gone = now;
+    sound?.sleep(now);
+    if (!now) return;
+    held.clear();
+    letGo(stick.id);
+    if (flying && !player.over && player.sim.phase !== Phase.Ready) paused = true;
+  });
   let idle = 0;
   const wake = () => {
     $("bar").classList.remove("idle");
@@ -429,6 +442,7 @@ const start = async () => {
     }
   });
   canvas.addEventListener("wheel", (e) => {
+    if (framed && !document.hasFocus()) return; // that wheel is scrolling the page around
     if (flying) player.dist = clamp(player.dist * Math.exp(e.deltaY * 0.001), 2.5, 60);
     else dist = clamp(dist * Math.exp(e.deltaY * 0.001), 2.5, 400);
   }, { passive: true });
@@ -449,6 +463,7 @@ const start = async () => {
     const dt = Math.min(0.05, (now - last) / 1000);
     const raw = now - last;
     last = now;
+    if (gone) return void requestAnimationFrame(loop);
     if (playing) {
       if (mode === 0) film += dt;
       else sim += dt;
@@ -465,7 +480,7 @@ const start = async () => {
         score.frame();
         const o = player.sim.outcome;
         sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over, { close: player.near.at(player.flight, player.clock), passes: player.near.passes(player.flight) });
-        text("hint", paused ? T.paused : player.hint(floor, thumb));
+        text("hint", paused ? (thumb ? T.pausedTouch : T.paused) : player.hint(floor, thumb));
         text("act", player.next);
         $("act").hidden = !player.next;
         const show = player.over || (o !== "" && player.clock > player.flight.events.land + 4);
@@ -475,7 +490,7 @@ const start = async () => {
           text("endp", p);
           $("end").hidden = false;
           score.end();
-          $("again").focus();
+          focus($("again"));
         }
       } else {
         const d = draw(undefined, started || STILL > 0);

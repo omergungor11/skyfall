@@ -33,6 +33,15 @@ button:focus-visible, input:focus-visible, a:focus-visible, .pick input:focus-vi
 #menu #corner { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #menu #corner button { padding: 9px 14px; font-size: 15px; background: #10151cb8; }
 #menu #corner button:hover { background: #10151ce6; }
+/* in somebody else's page */
+#full { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left)); padding: 9px 14px; font-size: 15px; font-weight: 600; background: #10151cb8; border-radius: 2px; }
+.touch #full { left: 50%; translate: -50% 0; font-size: 14px; } /* Menu has the corner in flight */
+#embed { position: fixed; left: 0; right: 0; top: calc(16px + env(safe-area-inset-top)); margin: 0; text-align: center; font-size: 15px; font-weight: 600; text-shadow: 0 0 2px #000, 0 0 6px #000, 0 0 14px #000; pointer-events: none; }
+/* until the flight or the film begins, a finger on the picture scrolls the page around it */
+.framed body:has(#title:not(.off)) canvas { touch-action: auto; }
+/* a frame in a column of text is low: the menu draws together, and the word in flight stands clear of the figures */
+@media (max-height: 520px) { .framed #title h1 { font-size: 72px; } .framed #title p { margin-top: 8px; } .framed #menu { margin-top: 14px; gap: 8px; } .framed #menu > button { padding: 10px 26px; font-size: 18px; } .framed .pick { margin-top: 6px; font-size: 15px; } .framed .pick label > span { padding: 5px 10px; } .framed #hint { bottom: auto; top: 16vh; font-size: 20px; } }
+@media (max-height: 420px) { .framed #title h1 { font-size: 52px; } .framed #title #keys { display: none; } }
 /* a phone or a tablet: a thumb steers */
 body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #thumbs { display: none; }

@@ -21,6 +21,8 @@ const en = {
   late: (level: string) => `That ran late. Next time the picture will be ${level}`,
   change: "Change it now",
   reset: "The graphics card was reset. Reload the page to go on.",
+  /** in a frame, while the keys still go to the page around it */
+  keysHere: "Click the picture to use the keyboard",
   hint: {
     jump: "Space to jump",
     fall: "Falling. The suit fills in a few seconds",
@@ -79,6 +81,8 @@ const en = {
     view: "The flight",
     /** the button names the other language, in that language */
     other: "Türkçe",
+    full: "Full screen",
+    leaveFull: "Leave full screen",
   },
 };
 /** Pairs are for the keyboard and for the thumb. */
@@ -105,6 +109,7 @@ const tr: Words = {
   late: (level) => `Görüntü takıldı. Bir dahaki sefere ${level} açılacak`,
   change: "Şimdi değiştir",
   reset: "Ekran kartı sıfırlandı. Devam etmek için sayfayı yenile.",
+  keysHere: "Klavyeyle uçmak için görüntüye tıkla",
   hint: {
     jump: "Atlamak için Boşluk",
     fall: "Düşüyorsun. Tulum birkaç saniyede dolar",
@@ -161,6 +166,8 @@ const tr: Words = {
     timeline: "Zaman çizgisi",
     view: "Uçuş görüntüsü",
     other: "English",
+    full: "Tam ekran",
+    leaveFull: "Tam ekrandan çık",
   },
 };
 
