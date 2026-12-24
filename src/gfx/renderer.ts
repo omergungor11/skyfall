@@ -21,8 +21,10 @@ import type { Walls } from "../play/walls";
 import { Water } from "../scene/water";
 import { Hero } from "../scene/hero";
 import { Puff } from "../scene/puff";
+import { Gates } from "../scene/gates";
 import { Spray } from "../scene/spray";
 import type { Touch } from "../play/near";
+import type { Gate } from "../play/mode";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
 import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
@@ -56,6 +58,8 @@ export interface FrameState {
   cut?: string;
   /** a player's flight close to the mountain: how close (0..1), and where the suit's air has touched it lately */
   near?: { grip: number; /** something is just going by, 0..1 */ burst: number; touches: readonly Touch[] };
+  /** a player's flight has rings to fly through */
+  gates?: readonly Gate[];
 }
 
 /** What the address asks for, read once. */
@@ -102,6 +106,7 @@ export class Renderer {
   private smoke!: Smoke;
   private flecks!: Flecks;
   private puff!: Puff;
+  private gates!: Gates;
   private spray!: Spray;
   private volume!: Tex;
   private shadow!: Target;
@@ -154,6 +159,7 @@ export class Renderer {
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
     this.puff = new Puff(gl);
+    this.gates = new Gates(gl);
     this.spray = new Spray(gl);
     this.shadow = createTarget(gl, Q.shadow, Q.shadow, null, "shadow");
     this.maxSamples = gl.getParameter(gl.MAX_SAMPLES) as number;
@@ -361,6 +367,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.water.draw(frame, this.land.maps, cam, see);
     this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
     this.trees.draw(frame, this.land.maps, cam, see, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
+    if (f.gates) this.gates.draw(frame, this.land.maps, f.gates, see, this.terrain, (p) => this.sunAt(p));
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });
     gl.disable(gl.CULL_FACE);
     fullscreen(gl);

@@ -13,6 +13,7 @@ import { T } from "../ui/text";
 import type { Solids } from "./hit";
 import type { Obstacles } from "./hit";
 import type { Boxed } from "./near";
+import { Course } from "./gates";
 import { blank, lead, take } from "./record";
 import type { Run } from "./mode";
 import type { RouteId } from "../world/routes";
@@ -29,6 +30,8 @@ export class Player {
   sim!: Sim;
   /** what is on screen; the simulation runs two samples ahead so there is always something to blend towards */
   clock = 0;
+  /** the rings on the way down */
+  course = new Course([]);
   yaw = 0.6;
   pitch = 0.2;
   dist = 8;
@@ -47,7 +50,7 @@ export class Player {
   /** how close the mountain is, and what that does to the camera */
   readonly near: Near;
 
-  constructor(private terrain: Terrain, crags: readonly Boxed[] = [], private solids?: Obstacles & { push?: Solids["push"] }) {
+  constructor(readonly terrain: Terrain, crags: readonly Boxed[] = [], private solids?: Obstacles & { push?: Solids["push"] }) {
     this.near = new Near(terrain, crags, solids?.walls);
     this.restart();
   }

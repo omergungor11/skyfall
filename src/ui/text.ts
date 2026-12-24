@@ -25,6 +25,9 @@ const en = {
     flare: ["Hold S to flare", "Pull down to flare"],
     canopy: ["A and D steer, W speeds up, S brakes", "Drag to steer: up speeds up, down brakes"],
   },
+  score: {
+    gates: "gates",
+  },
   next: { jump: "Jump", open: "Open" },
   end: {
     tree: "You hit a tree",
