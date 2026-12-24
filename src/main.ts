@@ -17,7 +17,8 @@ import { heightAt, SEA } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
 import { pick } from "./ui/pick";
 import { scoring } from "./ui/score";
-import { T } from "./ui/text";
+import { num, T } from "./ui/text";
+import { translate } from "./ui/page";
 import { routeOf } from "./world/routes";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,6 +26,7 @@ const q = new URLSearchParams(location.search);
 const MODES = ["Film", "Chase", "Helmet", "Orbit"] as const;
 
 const start = async () => {
+  translate();
   const canvas = $<HTMLCanvasElement>("view");
   const { gl, r, terrain, flight, director, player, reveal } = await boot(canvas, (words) => ($("sub").textContent = words));
   player.near.off = q.has("plain"); // for before-and-after pictures by script
@@ -69,7 +71,7 @@ const start = async () => {
     text("alt", (s.p[1] + SEA).toFixed(0));
     text("spd", (len(s.v) * 3.6).toFixed(0));
     text("agl", Math.max(0, s.agl - 0.9).toFixed(0));
-    text("gee", s.g.toFixed(1));
+    text("gee", num(s.g, 1));
   };
 
   /** Draw one instant. Everything is a pure function of time, so stills and video match playback. */
@@ -278,7 +280,8 @@ const start = async () => {
   const hand = byHand();
   for (const i of document.querySelectorAll<HTMLInputElement>("#levels input")) i.checked = i.value === (hand ?? "auto");
   if (!hand) $("now").textContent = T.now(T.levels[Q.level]);
-  if (store.get("back")) document.querySelector<HTMLElement>("#levels input:checked")!.focus();
+  const back = store.get("back");
+  if (back) document.querySelector<HTMLElement>(back === "lang" ? "#lang" : "#levels input:checked")!.focus();
   store.set("back", null);
   // arrow keys choose every level they pass, so with those the page waits until they rest
   let keyed = false;
@@ -502,7 +505,7 @@ const start = async () => {
 };
 
 start().catch((e: Error) => {
-  $("sub").textContent = e.message;
+  $("sub").textContent = T.failed(e.message);
   (window as unknown as { skyfallError: string }).skyfallError = e.message;
   console.error(e);
 });

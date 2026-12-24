@@ -17,7 +17,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 .pick + .pick { margin-top: 0; }
 .pick b { font-weight: inherit; padding: 0 12px 0 0; }
 .pick input { position: absolute; opacity: 0; }
-.pick span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
+.pick label > span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
 .pick input:checked + span { background: #10151ce6; border-color: #f0480f; }
 .pick input:focus-visible + span { outline: 2px solid #ff6a2b; outline-offset: 2px; }
 #now { font-style: normal; opacity: 0.75; }
@@ -30,6 +30,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #keys b { margin-left: 14px; font-weight: 700; }
 #title #credit { position: fixed; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); margin: 0; font-size: 14px; font-weight: 500; opacity: 0.85; }
 #credit a { color: inherit; pointer-events: auto; margin-left: 10px; padding: 6px 0; }
+#menu #corner { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#menu #corner button { padding: 9px 14px; font-size: 15px; background: #10151cb8; }
+#menu #corner button:hover { background: #10151ce6; }
 /* a phone or a tablet: a thumb steers */
 body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #thumbs { display: none; }
