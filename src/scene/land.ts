@@ -459,6 +459,9 @@ void main(){
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
   // under a wall the photograph is a pale blur of the wall itself: below the snow that ground is slabs too
   float blur = strip*(1.-green)*smoothstep(.13,.24,fl)*smoothstep(.55,.25,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*smoothstep(1180.,1040.,P.y)*smoothstep(420.,560.,P.y)*smoothstep(1100.,700.,dist);
+#ifdef CARVED
+  { float shade = smoothstep(.85,.60,mapped)*smoothstep(.10,.05,lum); blur = max(blur, shade); green *= 1.-shade; forest *= 1.-shade; } // and what is dark on a wall's ledges is its own shade, not a wood
+#endif
   white *= 1.-blur;
   float bare = max(steep, (1.-green)*.75);
 
