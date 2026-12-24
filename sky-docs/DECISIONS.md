@@ -1,5 +1,20 @@
 # Architecture Decisions
 
+## D-016: Işık yöne bağlı, gölge iki haritada (2026-12-24)
+**Karar**: Sabit `SKYLIGHT` yerine gökyüzünün kendi formülünden 9 katsayı (`gfx/skylight.ts`) ve zeminin geniş alan rengi; ağaç, kaya ve evlerin gölgesi 60 ve 300 m'lik iki haritadan (`scene/casts.ts`). Sabit yalnız yönü olmayan şeylerde (duman, serpinti) kaldı.
+**Gerekçe**: Ekran gölgesi, gölgeyi yapan şey kadrajdan çıkınca siliniyordu; ağaçların gölge tarafı siyahtı.
+**Etki**: 18 MB ekran belleği (Yüksek). Duvardan çıkan kaya parçaları (`crags`) haritada yok, onlar ekran gölgesinde kaldı.
+
+## D-015: Rota saf veri, değişince sayfa yeniden açılır (2026-12-24)
+**Karar**: Atlayış yeri, çizgi, hedef ve duvar dosyası `world/routes.ts`'te; `?route=` seçer. B'nin filmi yok, ormanı A'nınkiyle aynı.
+**Gerekçe**: Duvarlar, taşlar ve gölgeler rotaya göre açılışta kurulur (D-012 ile aynı sebep). Ormanın yerleri A'nın inişine göre dosyada; bir ağaç eksilse arkasındakilerin hepsi kayar.
+**Etki**: Her ziyarette yalnız seçilen rotanın duvarı iner. Seçim ekranının açılış görseli A'nındır, B'de kullanılmaz.
+
+## D-014: Puan ve paylaşım tuş kaydından, sunucusuz (2026-12-24)
+**Karar**: Koşu, 240 Hz adım numarasıyla girdi değişimleridir (`play/record.ts`); puan yalnız kayıttan hesaplanır. Bağlantı kaydı taşır, açan tarayıcı uçuşu yeniden simüle eder. Rekorlar `localStorage`'da; hayalet, saklanan duruşlardan uçar.
+**Gerekçe**: Sunucu, hesap ve maliyet istenmedi. Chrome, Firefox ve WebKit aynı kaydı en çok 3e-12 m farkla uçuruyor.
+**Etki**: Fizik, kapı, kaya ya da ağaç yeri değişirse eski bağlantılar başka yere iner: `record.ts` `VERSION` artırılmalı (`record.test.ts` yakalar).
+
 ## D-013: W ile A/D birlikte dönerek dalış yapar, kamera dönüşün dışına bakmaz (2026-12-23)
 **Karar**: W basılıyken dönüşte pilot 22 derece daha fazla yatar ve dönmeye yetecek kaldırmayı korur (`flight.ts` `CARVE`). Oyuncu kameraları ileri yönü hesaplarken yatışı çıkarır; Chase dönüşün iç yanına kayar.
 **Gerekçe**: Dalış kaldırmayı 0,2 g'ye indiriyordu, yatan gövdenin dönecek kuvveti kalmıyordu; iki kamera da dönüşün ilk saniyesinde ters yöne kayıyordu. Oyuncu bunu "tek tuşum çalışıyor" diye anlattı.
