@@ -2,7 +2,7 @@ import type { Camera } from "../gfx/renderer";
 import { sampleFlight } from "../film/director";
 import { chaseDive, helmetDive } from "./dive";
 import { createSim, HZ, NEVER, Phase } from "../physics/flight";
-import type { Input, Sim } from "../physics/flight";
+import type { Flight, Input, Sim } from "../physics/flight";
 import { add, addScaled, clamp, len, mix, norm, quatRotate, scale, smoothstep } from "../math/vec";
 import type { Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
@@ -13,6 +13,14 @@ import { T } from "../ui/text";
 import type { Solids } from "./hit";
 import type { Obstacles } from "./hit";
 import type { Boxed } from "./near";
+import { Course } from "./gates";
+import { beside } from "./ghost";
+import { blank, lead, take } from "./record";
+import type { Run } from "./mode";
+import type { RouteId } from "../world/routes";
+
+/** Seconds from the jump until the suit does all that is asked of it: before that the wall just left is near for everybody. */
+const FULL = 6.5;
 
 export const VIEWS = ["Helmet", "Chase", "Free"] as const;
 export type View = (typeof VIEWS)[number];
@@ -23,14 +31,29 @@ export class Player {
   sim!: Sim;
   /** what is on screen; the simulation runs two samples ahead so there is always something to blend towards */
   clock = 0;
+  /** the rings on the way down */
+  course = new Course([]);
+  /** an earlier flight to be flown against */
+  ghost: Flight | null = null;
   yaw = 0.6;
   pitch = 0.2;
   dist = 8;
 
+  /** what the hands have done so far: this flight, to be flown again */
+  run!: Run;
+  /** a run that flies this one, the hands off; `cue` is the one for the next start */
+  tape: Run | null = null;
+  cue: Run | null = null;
+  /** what the tape holds down, what the simulation feels, and its ticks so far */
+  private taped: Input = { turn: 0, pitch: 0 };
+  private hands: Input = { turn: 0, pitch: 0 };
+  private tick = 0;
+  private key = 0;
+
   /** how close the mountain is, and what that does to the camera */
   readonly near: Near;
 
-  constructor(private terrain: Terrain, crags: readonly Boxed[] = [], private solids?: Obstacles & { push?: Solids["push"] }) {
+  constructor(readonly terrain: Terrain, crags: readonly Boxed[] = [], private solids?: Obstacles & { push?: Solids["push"] }) {
     this.near = new Near(terrain, crags, solids?.walls);
     this.restart();
   }
@@ -39,27 +62,62 @@ export class Player {
   }
   restart() {
     this.input.turn = this.input.pitch = 0;
-    this.sim = createSim(this.terrain, this.input, this.solids);
-    this.clock = 0;
-    this.advance(0);
+    this.taped = { turn: 0, pitch: 0 };
+    this.sim = createSim(this.terrain, this.hands, this.solids);
+    this.tick = this.key = this.clock = 0;
+    this.run = blank(this.terrain.route.id as RouteId);
+    this.tape = this.cue;
+    this.cue = null;
+    this.advance(this.tape ? lead(this.tape) : 0);
   }
   /** Crashed, or walked away. */
   get over() {
     const o = this.sim.outcome;
     return this.sim.phase === Phase.Done || o === "rock" || o === "low";
   }
+  /** Metres to the rock at the closest, under the suit. */
+  get close(): number {
+    const e = this.flight.events;
+    return this.near.closest(this.flight, e.exit + FULL, Math.min(e.deploy, this.flight.samples.length / HZ));
+  }
   advance(dt: number) {
     const s = this.flight.samples;
     this.clock += dt;
-    while (!this.over && s.length - 2 < this.clock * HZ) this.sim.step();
+    while (!this.over && s.length - 2 < this.clock * HZ) this.step();
     this.clock = clamp(this.clock, 0, (s.length - 1.01) / HZ);
+  }
+  /** One tick, by hand or by tape. */
+  private step() {
+    const t = this.tape;
+    if (t) {
+      while (t.keys[this.key] && t.keys[this.key]!.tick <= this.tick) this.taped = t.keys[this.key++]!;
+      if (this.tick === t.jump || this.tick === t.pull) this.act();
+    }
+    take(this.run, this.tick, t ? this.taped : this.input, this.hands);
+    this.sim.step();
+    this.tick++;
+  }
+  private act() {
+    const e = this.flight.events;
+    if (this.sim.phase === Phase.Ready) {
+      if (e.exit === NEVER) this.run.jump = this.tick;
+      this.sim.jump();
+    } else {
+      this.sim.pull();
+      if (e.deploy !== NEVER) this.run.pull ??= this.tick;
+    }
   }
   /** Space does the next thing: jump, then open the parachute. */
   action() {
-    if (this.sim.phase === Phase.Ready) this.sim.jump();
-    else this.sim.pull();
+    if (!this.tape) this.act();
   }
 
+  /** What is on screen at a moment besides this flight. */
+  scene(t: number) {
+    const g = this.ghost;
+    const u = g && beside(g, this.flight, t);
+    return { gates: this.course.gates, ghost: g && u !== null ? { flight: g, t: u } : null };
+  }
   camera(view: View, t: number, head: Vec3): Camera {
     const cam = this.near.camera(view, this.follow(view, t, head), this.flight, t);
     if (view === "Helmet" || !this.solids?.push) return cam;
@@ -98,6 +156,7 @@ export class Player {
 
   /** The one thing worth telling the player right now. */
   hint(floor: number, thumb = false): string {
+    if (this.tape) return "";
     const e = this.flight.events;
     const s = this.flight.samples.at(-1)!;
     const by = thumb ? 1 : 0;
@@ -118,7 +177,7 @@ export class Player {
   }
   /** What the one button does now, or nothing. */
   get next(): string {
-    if (this.over) return "";
+    if (this.over || this.tape) return "";
     if (this.sim.phase === Phase.Ready) return this.flight.events.exit === NEVER ? T.next.jump : "";
     return this.sim.phase === Phase.Flight && this.flight.events.deploy === NEVER ? T.next.open : "";
   }
@@ -129,7 +188,7 @@ export class Player {
       case "rock": return [this.sim.struck === "tree" ? T.end.tree : T.end.rock, T.end.after(kmh, (this.clock - this.flight.events.exit).toFixed(0))];
       case "low": return [T.end.low, T.end.lowWhy];
       case "hard": return [T.end.hard, T.end.hardWhy(this.sim.touch.toFixed(1), thumb)];
-      case "landed": return [this.sim.touch < 2 ? T.end.perfect : T.end.landed, T.end.landedHow(this.sim.touch.toFixed(1), this.flight.minClearance.toFixed(0))];
+      case "landed": return [this.sim.touch < 2 ? T.end.perfect : T.end.landed, T.end.landedHow(this.sim.touch.toFixed(1), this.close.toFixed(0))];
       default: return ["", ""];
     }
   }

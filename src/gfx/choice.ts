@@ -61,8 +61,10 @@ export const settled = (): Level => {
   store.set(AUTO, JSON.stringify(auto));
   return auto.level;
 };
+let chosen: Level | null = null;
 /** Remember a choice made in the menu, for the next time the page opens. Going back to "Auto" tests afresh. */
 export const choose = (level: Level | null) => {
+  chosen = level;
   store.set(HAND, level);
   if (!level) store.set(AUTO, null);
 };
@@ -70,6 +72,8 @@ export const choose = (level: Level | null) => {
 export const reopen = () => {
   const u = new URL(location.href);
   u.searchParams.delete("level");
+  // a browser that keeps nothing (a frame with storage shut off) can only be told by the address
+  if (chosen && store.get(HAND) !== chosen) u.searchParams.set("level", chosen);
   if (u.href === location.href) location.reload();
   else location.replace(u.href);
 };

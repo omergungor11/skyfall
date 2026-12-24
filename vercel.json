@@ -6,6 +6,7 @@
   "git": { "deploymentEnabled": false },
   "headers": [
     { "source": "/(assets|world)/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(sw\\.js|offline\\.json|manifest\\.webmanifest)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
     { "source": "/title.webp", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
   ]
 }
