@@ -160,30 +160,33 @@ if (part("phones")) for (const name of ["iPhone 13", "iPhone 13 landscape", "iPa
   const s = await state(p);
   check(`${name}: low, says how a thumb flies`, s.auto?.level === "low" && (await p.isVisible("#fly")) && (await p.isVisible("#nokeys")) && !(await p.isVisible("#keys")), s);
   // jump and steer with a finger
+  // on a busy machine a fixed wait lasts long enough to fly into the ground: each step waits for what it needs
+  const until = (what: () => boolean) => p.waitForFunction(what, null, { timeout: 30000, polling: 50 }).then(() => true, () => false);
   await p.tap("#fly");
-  await p.waitForTimeout(500);
+  await p.waitForSelector("#act:not([hidden])");
   await p.tap("#act");
-  await p.waitForTimeout(6000);
+  await until(() => { const f = (window as any).skyfall.player; return f.clock > f.flight.events.flying; }); // the suit has filled
   const cdp = await p.context().newCDPSession(p), size = p.viewportSize()!;
   const touch = (type: string, ...at: [number, number][]) => cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
   const [x, y] = [size.width * 0.3, size.height * 0.6];
   await touch("touchStart", [x, y]);
   await touch("touchMove", [x + 30, y - 30]);
   await touch("touchMove", [x + 60, y - 60]);
-  await p.waitForTimeout(1200);
-  const flown = await p.evaluate(() => { const f = (window as any).skyfall.player; return { ...f.input, bank: f.flight.samples.at(-1).bank, act: document.getElementById("act")!.textContent, stick: !document.getElementById("stick")!.hidden }; });
+  // read in the same frame in which the bank is there
+  const flown = await p
+    .waitForFunction(() => { const f = (window as any).skyfall.player, bank = f.flight.samples.at(-1).bank; return (bank > 0.5 || f.over) && { ...f.input, bank, act: document.getElementById("act")!.textContent, stick: !document.getElementById("stick")!.hidden }; }, null, { timeout: 30000, polling: 50 })
+    .then((h) => h.jsonValue() as Promise<{ turn: number; pitch: number; bank: number; act: string; stick: boolean }>);
   check(`${name}: a thumb dives and turns at once`, flown.turn === 1 && flown.pitch === -1 && flown.bank > 0.5 && !!flown.stick && flown.act === "Open", flown);
   await p.screenshot({ path: `out/browsers/${name.replaceAll(" ", "-")}.png` });
   await touch("touchEnd");
-  await p.waitForTimeout(100);
-  check(`${name}: and lets go`, await p.evaluate(() => (window as any).skyfall.player.input.turn === 0 && !!document.getElementById("stick")!.hidden));
-  await p.tap("#leave");
-  await p.waitForTimeout(300);
+  check(`${name}: and lets go`, await until(() => (window as any).skyfall.player.input.turn === 0 && !!document.getElementById("stick")!.hidden));
+  // the flight may have ended meanwhile: then the end card lies over Menu, and has its own
+  for (let i = 0; i < 4; i++) if (await p.tap((await p.isVisible("#end")) ? "#home" : "#leave", { timeout: 5000 }).then(() => true, () => false)) break;
+  await p.waitForSelector("#title:not(.off) #play");
   await p.tap("#play");
-  await p.waitForTimeout(1500);
+  await p.waitForSelector("#bar:not([hidden])");
   check(`${name}: the film plays`, !(await p.isVisible("#play")));
   await p.touchscreen.tap(100, 100);
-  await p.waitForTimeout(300);
   await p.tap("#back");
   check(`${name}: and there is a way back`, await p.isVisible("#play"));
   await p.keyboard.press("a");
