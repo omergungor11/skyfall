@@ -9,6 +9,7 @@ import { noise2 } from "../math/noise";
 import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { Near } from "./near";
+import { T } from "../ui/text";
 import type { Solids } from "./hit";
 import type { Obstacles } from "./hit";
 import type { Boxed } from "./near";
@@ -99,17 +100,18 @@ export class Player {
   hint(floor: number, thumb = false): string {
     const e = this.flight.events;
     const s = this.flight.samples.at(-1)!;
+    const by = thumb ? 1 : 0;
     switch (this.sim.phase) {
-      case Phase.Ready: return e.exit === NEVER && !thumb ? "Space to jump" : "";
-      case Phase.Exit: return "Falling. The suit fills in a few seconds";
+      case Phase.Ready: return e.exit === NEVER && !thumb ? T.hint.jump : "";
+      case Phase.Exit: return T.hint.fall;
       case Phase.Flight:
         if (e.deploy !== NEVER) return "";
-        if (s.p[1] - floor < 330 || (s.p[1] - floor < 620 && s.agl < 240)) return thumb ? "Open the parachute now" : "Space now, open the parachute";
-        if (this.clock < e.flying + 7) return thumb ? "Drag to steer: up dives, down pulls up" : "A and D turn, W dives, S pulls up";
-        return s.agl > 250 && !thumb ? "Space opens the parachute" : "";
+        if (s.p[1] - floor < 330 || (s.p[1] - floor < 620 && s.agl < 240)) return T.hint.open[by]!;
+        if (this.clock < e.flying + 7) return T.hint.fly[by]!;
+        return s.agl > 250 && !thumb ? T.hint.high : "";
       case Phase.Canopy:
-        if (s.agl < 14) return thumb ? "Pull down to flare" : "Hold S to flare";
-        if (this.clock < e.open + 7) return thumb ? "Drag to steer: up speeds up, down brakes" : "A and D steer, W speeds up, S brakes";
+        if (s.agl < 14) return T.hint.flare[by]!;
+        if (this.clock < e.open + 7) return T.hint.canopy[by]!;
         return "";
       default: return "";
     }
@@ -117,17 +119,17 @@ export class Player {
   /** What the one button does now, or nothing. */
   get next(): string {
     if (this.over) return "";
-    if (this.sim.phase === Phase.Ready) return this.flight.events.exit === NEVER ? "Jump" : "";
-    return this.sim.phase === Phase.Flight && this.flight.events.deploy === NEVER ? "Open" : "";
+    if (this.sim.phase === Phase.Ready) return this.flight.events.exit === NEVER ? T.next.jump : "";
+    return this.sim.phase === Phase.Flight && this.flight.events.deploy === NEVER ? T.next.open : "";
   }
   verdict(thumb = false): [string, string] {
     const v = this.flight.samples.at(-1)!;
     const kmh = Math.round(len(v.v) * 3.6);
     switch (this.sim.outcome) {
-      case "rock": return [this.sim.struck === "tree" ? "You hit a tree" : "You hit the mountain", `At ${kmh} km/h, after ${(this.clock - this.flight.events.exit).toFixed(0)} seconds in the air`];
-      case "low": return ["Opened too low", "The parachute needs about four seconds"];
-      case "hard": return ["Hard landing", `Down at ${this.sim.touch.toFixed(1)} m/s. ${thumb ? "Pull down" : "Hold S"} just above the grass`];
-      case "landed": return [this.sim.touch < 2 ? "Perfect landing" : "Landed", `Down at ${this.sim.touch.toFixed(1)} m/s, ${this.flight.minClearance.toFixed(0)} m off the rock at the closest`];
+      case "rock": return [this.sim.struck === "tree" ? T.end.tree : T.end.rock, T.end.after(kmh, (this.clock - this.flight.events.exit).toFixed(0))];
+      case "low": return [T.end.low, T.end.lowWhy];
+      case "hard": return [T.end.hard, T.end.hardWhy(this.sim.touch.toFixed(1), thumb)];
+      case "landed": return [this.sim.touch < 2 ? T.end.perfect : T.end.landed, T.end.landedHow(this.sim.touch.toFixed(1), this.flight.minClearance.toFixed(0))];
       default: return ["", ""];
     }
   }

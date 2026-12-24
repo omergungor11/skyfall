@@ -13,7 +13,7 @@ import { inStream } from "./water";
 import { boulder, SOLID } from "./stones";
 import type { Stone } from "./stones";
 import { keepOut } from "./keepout";
-import { couloir, EDGE_X, heightAt } from "../world/terrain";
+import { couloir, heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import type { Flight } from "../physics/flight";
 import { fbm, noise2, rng } from "../math/noise";
@@ -95,8 +95,9 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
   const none = { data: new Float32Array(0), lo: 0, hi: 0 };
   const x0 = i * TILE;
   const z0 = k * TILE;
+  const { from: EDGE_X, line } = t.route;
   const s0 = x0 - EDGE_X;
-  if (s0 < -TILE - 20 || s0 > 2600 || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2))) > WIDE + TILE) return none;
+  if (s0 < -TILE - 20 || s0 > 2600 || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2), line)) > WIDE + TILE) return none;
   // how steep, how hollow, and whether a wall stands above
   const h = lie(t, i, k);
   const H = (x: number, z: number) => {
@@ -120,7 +121,7 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
       const [keep, big, r1, r2] = [rand(), rand(), rand(), rand()];
       const s = x - EDGE_X;
       if (s < -20 || s > 2600) continue;
-      const aside = Math.abs(z - couloir(Math.max(0, s)));
+      const aside = Math.abs(z - couloir(Math.max(0, s), line));
       if (aside > WIDE) continue;
       const gx = (H(x + 2, z) - H(x - 2, z)) / 4;
       const gz = (H(x, z + 2) - H(x, z - 2)) / 4;

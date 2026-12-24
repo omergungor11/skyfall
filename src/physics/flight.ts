@@ -3,7 +3,7 @@ import {
 } from "../math/vec";
 import type { Quat, Vec3 } from "../math/vec";
 import { noise2 } from "../math/noise";
-import { couloir, EDGE2, EDGE_X, heightAt, LEAP, normalAt, SEA } from "../world/terrain";
+import { couloir, heightAt, normalAt, SEA } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { bodyAt } from "../play/hit";
 import type { Obstacles, Struck } from "../play/hit";
@@ -45,6 +45,8 @@ export interface Flight {
   samples: Sample[];
   hz: number;
   exit: Vec3;
+  /** which way the jump went */
+  leap: Vec3;
   events: { exit: number; flying: number; edge2: number; deploy: number; open: number; land: number; end: number };
   minClearance: number;
 }
@@ -99,6 +101,7 @@ const windAt = (p: Vec3, t: number, agl: number): Vec3 => {
 /** A flight that advances one tick at a time. With `input` a person flies it, without it the autopilot does. */
 export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) => {
   const exit = terrain.exit;
+  const { from: EDGE_X, end: EDGE2, leap: LEAP, line: LINE } = terrain.route;
   const ground = (x: number, z: number) => heightAt(terrain, x, z);
 
   let p: Vec3 = [exit[0], exit[1] + STAND, exit[2]];
@@ -153,7 +156,7 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
   const line = (s: number) => {
     // blend from the launch point into the couloir
     const d = s + EDGE_X - exit[0];
-    return mix(exit[2] + (d * LEAP[2]) / LEAP[0], couloir(s), smoothstep(40, 230, d));
+    return mix(exit[2] + (d * LEAP[2]) / LEAP[0], couloir(s, LINE), smoothstep(40, 230, d));
   };
   /** Height the pilot wants to be at, s metres down the line. */
   const wanted = (x: number, spd: number) => {
@@ -163,7 +166,7 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
     const tight = 22 + 20 * (1 - smoothstep(750, 1050, s)) + 6 * Math.sin(s / 210);
     return hi + tight + spd * 0.02;
   };
-  const target: Vec3 = [450, 0, -308];
+  const target: Vec3 = [terrain.route.target[0], 0, terrain.route.target[1]];
   target[1] = ground(target[0], target[2]);
   const finalDir: Vec3 = norm([0.12, 0, 1]);
 
@@ -436,7 +439,7 @@ export const createSim = (terrain: Terrain, input?: Input, solids?: Obstacles) =
 
   return {
     step,
-    flight: { samples, hz: HZ, exit, events: ev, get minClearance() { return minClearance; } } as Flight,
+    flight: { samples, hz: HZ, exit, leap: LEAP, events: ev, get minClearance() { return minClearance; } } as Flight,
     get phase() { return phase; },
     get outcome() { return outcome; },
     /** what was flown into, if it was not the ground */

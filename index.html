@@ -32,6 +32,7 @@
         <button id="fly">Fly it yourself</button>
         <button id="play">Watch the film</button>
         <p id="nokeys">Hold the phone sideways. Drag anywhere to steer: up dives, down pulls up</p>
+        <div id="routes" hidden></div>
         <div id="views" class="pick" role="radiogroup" aria-labelledby="views-name"><b id="views-name">Camera while flying</b>
           <label><input type="radio" name="view" value="Helmet" /><span>Helmet</span></label>
           <label><input type="radio" name="view" value="Chase" /><span>Chase</span></label>
@@ -50,7 +51,7 @@
       </div></div>
     <p id="hint" role="status"></p>
     <div id="thumbs" hidden><div id="stick" hidden><i></i></div><button id="act">Jump</button><button id="leave">Menu</button><button id="eye">Camera</button></div>
-    <div id="end" hidden><h2 id="endh"></h2><p id="endp"></p><button id="again">Fly again</button><button id="home">Menu</button></div>
+    <div id="end" hidden><h2 id="endh"></h2><p id="endp"></p><div id="score" hidden></div><button id="again">Fly again</button><button id="home">Menu</button></div>
     <div id="bar" hidden>
       <button id="pp" aria-label="Pause">Pause</button>
       <input id="seek" type="range" min="0" max="1" step="0.0005" value="0" aria-label="Timeline" />
@@ -59,6 +60,7 @@
       <button id="data">Data</button>
       <button id="back">Menu</button>
     </div>
+    <p id="embed" hidden></p>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -10,6 +10,8 @@ import { SHADE } from "./scene/things";
 import { run, take } from "./steps";
 import type { Steps } from "./steps";
 import { loadWorld } from "./world/load";
+import { routeOf } from "./world/routes";
+import { T } from "./ui/text";
 import type { World } from "./world/load";
 import type { Terrain } from "./world/terrain";
 
@@ -52,7 +54,7 @@ export const boot = async (canvas: HTMLCanvasElement, say: (words: string) => vo
   const reveal = ASKED.has("bare") ? () => {} : curtain(canvas);
   const gl = createContext(canvas);
   let over = false; // what is still coming in must not talk over the message of a failure
-  const world = loadWorld((p) => over || say(p < 1 ? `Loading the mountain, ${Math.round(p * 100)}%` : "Building the mountain"), SHADE, SUN);
+  const world = loadWorld((p) => over || say(p < 1 ? T.loading(Math.round(p * 100)) : T.building), SHADE, SUN, routeOf(location.search));
   const { photo, ...rest } = world;
   const pieces = Object.entries({ ...rest, ...photo }) as [string, Promise<unknown>][];
   const tell = (words: string) => LOUD && console.log(`[step] ${performance.now().toFixed(0)} ms: ${words}`);

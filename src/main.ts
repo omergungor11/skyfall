@@ -2,6 +2,7 @@ import "./world/early"; // first
 import { boot } from "./boot";
 import { Q } from "./gfx/quality";
 import { isLevel, Watch } from "./gfx/level";
+import type { Level } from "./gfx/level";
 import { byHand, choose, reopen, store, takeDown, touchOnly } from "./gfx/choice";
 import type { Sample } from "./physics/flight";
 import { sampleFlight } from "./film/director";
@@ -14,6 +15,10 @@ import { Sound } from "./audio/sound";
 import { LIFE } from "./scene/spray";
 import { heightAt, SEA } from "./world/terrain";
 import { clamp, len, smoothstep, sub } from "./math/vec";
+import { pick } from "./ui/pick";
+import { scoring } from "./ui/score";
+import { T } from "./ui/text";
+import { routeOf } from "./world/routes";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const q = new URLSearchParams(location.search);
@@ -23,7 +28,7 @@ const start = async () => {
   const canvas = $<HTMLCanvasElement>("view");
   const { gl, r, terrain, flight, director, player, reveal } = await boot(canvas, (words) => ($("sub").textContent = words));
   player.near.off = q.has("plain"); // for before-and-after pictures by script
-  const floor = heightAt(terrain, 450, -308);
+  const floor = heightAt(terrain, ...terrain.route.target);
 
   let film = 0;
   let sim = 0;
@@ -192,7 +197,9 @@ const start = async () => {
     return;
   }
 
-  $("sub").textContent = "2,300 metres to the meadow";
+  $("sub").textContent = T.title;
+  pick($("routes"), routeOf(location.search));
+  const score = scoring($("score"), player);
   $("menu").hidden = false;
   film = 1.7;
   backdrop();
@@ -202,7 +209,7 @@ const start = async () => {
 
   const setPlaying = (p: boolean) => {
     playing = p;
-    $("pp").textContent = p ? "Pause" : "Play";
+    $("pp").textContent = p ? T.pause : T.play;
   };
   const begin = () => {
     if (started) return;
@@ -222,6 +229,7 @@ const start = async () => {
     flying = true;
     paused = false;
     player.restart();
+    score.start();
     held.clear();
     sound ??= new Sound(player.flight);
     sound.f = player.flight;
@@ -238,7 +246,7 @@ const start = async () => {
     setPlaying(false);
     film = 1.7;
     mode = 0;
-    $("cam").textContent = MODES[0];
+    $("cam").textContent = T.modes[MODES[0]];
     $("title").classList.remove("off");
     for (const id of ["bar", "end", "hud", "thumbs"]) $(id).hidden = true;
     letGo(stick.id);
@@ -269,7 +277,7 @@ const start = async () => {
   };
   const hand = byHand();
   for (const i of document.querySelectorAll<HTMLInputElement>("#levels input")) i.checked = i.value === (hand ?? "auto");
-  if (!hand) $("now").textContent = `, now ${Q.level}`;
+  if (!hand) $("now").textContent = T.now(T.levels[Q.level]);
   if (store.get("back")) document.querySelector<HTMLElement>("#levels input:checked")!.focus();
   store.set("back", null);
   // arrow keys choose every level they pass, so with those the page waits until they rest
@@ -282,12 +290,12 @@ const start = async () => {
     choose(isLevel(v) ? v : null);
     clearTimeout(turn);
     if (v === (hand ?? "auto")) return note("");
-    note(`Opening again with ${v === "auto" ? "the picture this computer can keep up with" : `the ${v} picture`}`);
+    note(isLevel(v) ? T.reopen(T.levels[v]) : T.reopenAuto);
     turn = window.setTimeout(() => started || again(), keyed ? 1500 : 150);
   };
   const watch = new Watch();
-  let lower: string | null = null; // the level frames that stayed late have earned for next time
-  const offer = () => lower && note(`That ran late. Next time the picture will be ${lower}`, "Change it now", again);
+  let lower: Level | null = null; // the level frames that stayed late have earned for next time
+  const offer = () => lower && note(T.late(T.levels[lower]), T.change, again);
 
   // a phone or tablet is steered with a thumb; if a keyboard turns up after all, with that
   let thumb = touchOnly();
@@ -338,7 +346,7 @@ const start = async () => {
   const cycle = () => {
     mode = (mode + 1) % MODES.length;
     if (mode === 0) film = nearestFilm(sim);
-    $("cam").textContent = MODES[mode]!;
+    $("cam").textContent = T.modes[MODES[mode]!];
   };
   const nearestFilm = (t: number) => {
     let best = 0;
@@ -352,7 +360,7 @@ const start = async () => {
   const toggleSound = () => {
     muted = !muted;
     sound?.mute(muted);
-    $("snd").textContent = muted ? "Sound off" : "Sound on";
+    $("snd").textContent = muted ? T.soundOff : T.soundOn;
   };
   const toggleData = () => ($("hud").hidden = !$("hud").hidden);
   $("play").onclick = begin;
@@ -422,7 +430,7 @@ const start = async () => {
     lost = true;
     home();
     $("menu").hidden = true;
-    text("sub", "The graphics card was reset. Reload the page to go on.");
+    text("sub", T.reset);
   });
   const loop = (now: number) => {
     if (lost) return;
@@ -442,9 +450,10 @@ const start = async () => {
         steer();
         if (!paused) player.advance(dt);
         const d = drawFlight();
+        score.frame();
         const o = player.sim.outcome;
         sound?.update(d.s, player.clock, 0, 1, d.near, !paused && !player.over, { close: player.near.at(player.flight, player.clock), passes: player.near.passes(player.flight) });
-        text("hint", paused ? "Paused. P to go on" : player.hint(floor, thumb));
+        text("hint", paused ? T.paused : player.hint(floor, thumb));
         text("act", player.next);
         $("act").hidden = !player.next;
         const show = player.over || (o !== "" && player.clock > player.flight.events.land + 4);
@@ -453,6 +462,7 @@ const start = async () => {
           text("endh", h);
           text("endp", p);
           $("end").hidden = false;
+          score.end();
           $("again").focus();
         }
       } else {

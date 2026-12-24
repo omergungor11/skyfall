@@ -33,7 +33,7 @@ export const byPhoto = (colour: (x: number, z: number) => readonly [number, numb
 /** Spots along one side of the lattice, 7.5 m apart. */
 export const LATTICE = Math.ceil((2 * HALF) / 7.5);
 
-/** Every tree on the mountain, in the order they are planted: the same for every level, because they are solid. */
+/** Every tree on the mountain, in the order they are planted: the same for every level and every route, because they are solid and stand in one file. */
 export const plant = (t: Terrain, grows: Grows, land: Vec3): Float64Array => {
   const rand = rng(4);
   const out: number[] = [];
