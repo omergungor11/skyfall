@@ -2,6 +2,8 @@
 
 A wingsuit flight that runs in your browser: fly it yourself, or watch the two-minute film. A pilot jumps off a cliff at 3,314 m on the west side of the Jungfrau, dives down the face about ten metres above the rock at the closest, shoots over a second cliff, opens a parachute and lands in a meadow 2,300 m below.
 
+**[Play it](https://skyfall-wingsuit.vercel.app)** — the first visit loads about 21 MB.
+
 The mountain is real: measured heights and aerial photographs of the Swiss Alps, relit for the time of day in the film. Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the pilot, trees, clouds, snow and sound are generated in code. There are no runtime dependencies.
 
 ![The jump](docs/edge.jpg)
@@ -140,7 +142,7 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 
 ## Versions
 
-**v1.1** (not released yet)
+**v1.1**
 
 - a score: gates to fly through, points for closeness, speed and landing, your five best flights, and the best of them beside you as a ghost
 - a link that lets somebody else watch your flight
@@ -151,7 +153,7 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - fixed: with no walls loaded, part of a sheer cliff could be missing under the pilot; hints ran into the flight data on small windows
 - faster than v1.0 for all that: clouds no longer look up detail where there is no cloud. The heaviest moment, film second 38, takes 9.8 ms on high, where v1.0 took 11.8, and 5.2 ms on low, where it took 5.9 (2160x1215, Apple M5); graphics memory is 317 and 157 MB, and the first visit still loads about 21 MB
 
-**v1.0** (not released yet)
+**v1.0** (came out as part of v1.1)
 
 - W and A or D together make a diving turn; before, the dive took away the lift that the turn needs, and the cameras first swung the wrong way
 - flying on phones and tablets, with a thumb
