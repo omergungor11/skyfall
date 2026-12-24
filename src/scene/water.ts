@@ -1,6 +1,7 @@
 import type { Frustum, GL, Mesh, Program, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { STREAMS } from "../world/river";
@@ -109,7 +110,7 @@ void main(){ vRel = aP-uCam; vF = aF; vRise = aR;
   // the ground is drawn coarser far off: bring the ribbon towards the eye, which moves no pixel, only its depth
   float d = length(vRel); gl_Position = logz(uVP*vec4(vRel*(1.-clamp(d*.00003, .0008, .02)),1.)); }`,
       `in vec3 vRel; in vec4 vF; in float vRise; out vec4 o; uniform vec3 uCam; uniform float uTime; uniform sampler2D uDetail, uShade;
-${ATMOS}${HEIGHT}${NOISE}${CLOUDSHADE}
+${ATMOS}${AMBIENT}${HEIGHT}${NOISE}${CLOUDSHADE}
 // xy: lean of the stone's top, z: its shade, w: how far inside its round outline
 vec4 pebbles(vec2 p){
   vec2 i = floor(p), f = p-i; vec4 best = vec4(0.,0.,0.,-1.);
@@ -131,7 +132,7 @@ void main(){
   float tree = texture(uShade, P.xz/SZ+.5).r;
   float lit = sun*cloudShade(P)*(1.-.8*tree);
   float nl = max(0., dot(n,SUN)*.85+.15);
-  vec3 amb = SKYLIGHT*ao*(1.-.4*tree) + SUNLIGHT*.05*ao;
+  vec3 amb = skylight(n)*ao*(1.-.4*tree)*.75;
 
   // gravel: rounded stones of two sizes, pale where dry, dark beside the water
   vec4 st = texture(uDetail, P.xz/9.);

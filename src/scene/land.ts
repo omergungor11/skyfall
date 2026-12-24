@@ -3,6 +3,7 @@ import {
   bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, keptProgram, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { packHeights } from "../gfx/heights";
 import { Q } from "../gfx/quality";
 import { pairs, squeeze, warmPackers } from "../gfx/squeeze";
@@ -365,7 +366,7 @@ in vec3 vCarved; in vec2 vLight;
 vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7*smoothstep(85.,40.,length(vRel)))); }
 #endif
  out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade, uRock, uWall; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
-uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
+uniform vec3 uExit; ${COMMON}${ATMOS}${AMBIENT}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
 vec3 gX, gY; // screen derivatives of position, taken once
 ${MEADOW}
 ${LIMESTONE}
@@ -585,7 +586,8 @@ void main(){
   // the wind keeps the rim of a drop bare. The drop is what falls away beyond the slope the place itself has
   if (strip > .9 && dist < 700. && line > 0. && F.y > .5) {
     vec2 a = vec2(17.,9.), b = vec2(-9.,17.);
-    float low = min(min(heightAt(P.xz+a,false), heightAt(P.xz-a,false)), min(heightAt(P.xz+b,false), heightAt(P.xz-b,false)));
+    vec2 q = P.xz-ST.xy-.5; // from the strip's own map: naming the other two would take one picture more than a shader may read
+    float low = min(min(tapH(uStrip,q+a), tapH(uStrip,q-a)), min(tapH(uStrip,q+b), tapH(uStrip,q-b)));
     float drop = P.y - low - 25.*sqrt(max(0.,1.-smooth_*smooth_))/max(.3,smooth_);
     float rim = smoothstep(9.,18., drop + 16.*(n1.b-.5) + 10.*(n2.b-.5))*smoothstep(700.,450.,dist), swept = rim*smoothstep(.38,.52, n1.b*.25+n2.b*.5+slab*.25);
     white *= 1.-swept; hold -= .34*swept; alb *= mix(1., .62+.5*smoothstep(.3,.7,slab), rim*(1.-steep));
@@ -621,10 +623,7 @@ void main(){
   sun *= cloudShade(P)*(1.-.75*cast_*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
-  float up = .5+.5*n.y;
-  // the sky is brighter on the sun's side: this is what gives a wall in the shade its form
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up)*max(.3, 1.12+.66*dot(n.xz, normalize(SUN.xz))) + SUNLIGHT*.085*ao*(1.-up*.6)*mix(vec3(.75,.7,.55), vec3(1.), line);
-  vec3 col = alb/PI*(SUNLIGHT*nl*cs + amb*PI*.45);
+  vec3 col = alb/PI*(SUNLIGHT*nl*cs + ambient(P, n, ao));
   vec3 H = normalize(SUN+V);
   col += snow*cs*SUNLIGHT*.05*pow(max(0.,dot(n,H)),24.);
   float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(n,H)),60.);

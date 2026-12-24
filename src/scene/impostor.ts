@@ -4,6 +4,7 @@
 import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { bind, createMesh, createProgram, createTarget, use } from "../gfx/gl";
 import { ATMOS, DEPTH, NOISE } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { TWIG_OF } from "./boughs";
 import { CLOUDSHADE } from "./land";
 import { BROADLEAF, FIR, KIND, LARCH, SNAG } from "./wood";
@@ -52,7 +53,7 @@ vec4 leaves(vec3 alb, vec3 N, vec3 V, float ao, float self, vec2 light, int k, f
   // the sun behind them shines through where the crown is thin
   float back = pow(max(0., dot(-V,SUN)), 5.)*(.25+.75*self)*(leafy(k) ? 1. : k == ${LARCH} ? .95 : .8)*(bare(k) ? 0. : 1.-wood);
   vec3 sun = SUNLIGHT*light.x*ao/PI, direct = alb*sun*nl;
-  vec3 col = direct + alb*vec3(1.25,1.2,.65)*sun*back + alb/PI*SKYLIGHT*2.9*ao*light.y*(.62+.38*N.y);
+  vec3 col = direct + alb*vec3(1.25,1.2,.65)*sun*back + alb/PI*ambient(-V*dist+uCam, N, light.y)*2.7*ao;
   return vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }
 // snow lies along the backs of the boughs, in lumps; back is how far up on one this is
@@ -143,7 +144,7 @@ void main(){
   // the card stands where the trunk is; to whatever it touches it is as near as the front of the crown
   gl_Position.z = logz(vec4(0.,0.,0.,max(.1, c.w - W*size*.6))).z/max(.1, c.w - W*size*.6)*c.w;
 }`,
-      `in vec3 vRel; in vec2 vUv; flat in vec3 vAlb, vTo, vRight; flat in vec4 vAt, vTree; flat in vec3 vLight; out vec4 o; uniform sampler2D uPics, uDetail; ${COMMON}${ATMOS}${NOISE}${CROWN}${LEAFLIT}${BARK}
+      `in vec3 vRel; in vec2 vUv; flat in vec3 vAlb, vTo, vRight; flat in vec4 vAt, vTree; flat in vec3 vLight; out vec4 o; uniform sampler2D uPics, uDetail; ${COMMON}${ATMOS}${AMBIENT}${NOISE}${CROWN}${LEAFLIT}${BARK}
 vec4 pic(vec2 at){ return texture(uPics, (at + clamp(vUv, .012, .988))/vec2(${SIDES * KINDS}.,${FROM.length}.)); }
 void main(){
   int kind = int(vLight.z); float s0 = vAt.x, s1 = s0 + (mod(s0,${SIDES}.) == ${SIDES - 1}. ? ${1 - SIDES}. : 1.);

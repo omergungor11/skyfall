@@ -7,6 +7,7 @@ import { createProgram, use } from "../gfx/gl";
 import { Q } from "../gfx/quality";
 import { Bins, Book, point, weld } from "./bins";
 import { ATMOS, DEPTH, HEIGHT } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { CLOUDSHADE } from "./land";
 import { Chalets } from "./chalets";
 import { inStream } from "./water";
@@ -328,16 +329,14 @@ const HEAD = `layout(location=0) in vec4 aP; layout(location=1) in vec4 iP; layo
 out vec3 vRel, vAlb, vN; out float vSun, vAo, vSnow, vT, vY;
 `;
 const LIGHT = `in vec3 vRel, vAlb, vN; in float vSun, vAo, vSnow, vT, vY; out vec4 o; uniform sampler2D uDetail, uRock; uniform vec3 uCam; uniform float uTime;
-${ATMOS}${CLOUDSHADE}
+${ATMOS}${AMBIENT}${CLOUDSHADE}
 const vec3 SNOW = vec3(.60,.64,.69);
 void shade(vec3 alb, vec3 n, float ao, float soft, float back){
   float dist = length(vRel); vec3 V = -vRel/dist, P = vRel+uCam;
   float sun = vSun*cloudShade(P);
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.6+.4, soft);
-  float up = .5+.5*n.y;
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.085*ao*(1.-up*.6);
   vec3 direct = alb/PI*SUNLIGHT*(nl + back*pow(max(0.,dot(-V,SUN)),3.))*sun;
-  vec3 col = direct + alb/PI*amb*PI*.45;
+  vec3 col = direct + alb/PI*ambient(P, n, ao);
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }`;
 

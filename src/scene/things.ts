@@ -3,6 +3,7 @@ import { bind, createMesh, createProgram, createTarget, drawMesh, frustum, textu
 import { Q } from "../gfx/quality";
 import { squeezeOne } from "../gfx/squeeze";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { VOLUME } from "./noises";
 import { BROADLEAF, FADE, KIND, LARCH, SNAG, Stand, SWAP, TREE } from "./wood";
 import { broadleaf, conifer, CORNER, paintTwigs } from "./boughs";
@@ -76,7 +77,7 @@ void main(){
 #endif
 }`,
   `${picture ? "#define PICTURE" : ""}
-in vec3 vRel, vHull; in vec2 vUv; in vec4 vAt; flat in vec4 vTree; flat in vec3 vAlb; flat in vec2 vLight; out vec4 o; uniform sampler2D uTwigs, uDetail; uniform vec3 uTo, uRight, uUp; ${COMMON}${ATMOS}${CROWN}${LEAFLIT}${BARK}
+in vec3 vRel, vHull; in vec2 vUv; in vec4 vAt; flat in vec4 vTree; flat in vec3 vAlb; flat in vec2 vLight; out vec4 o; uniform sampler2D uTwigs, uDetail; uniform vec3 uTo, uRight, uUp; ${COMMON}${ATMOS}${AMBIENT}${CROWN}${LEAFLIT}${BARK}
 void main(){
   int kind = int(vTree.w+.5); bool wood = vAt.w > .5; vec3 hull = normalize(vHull), gN = cross(dFdx(vRel),dFdy(vRel)); gN = gN/max(1e-12,length(gN));
   int of = kind == ${BROADLEAF} ? 2 : kind == ${LARCH} ? 1 : kind == ${SNAG} ? 3 : 0;
@@ -262,7 +263,7 @@ void main(){
   if (s < .02) { gl_Position = vec4(2.); return; }
   vRel = iP.xyz + p*s - uCam; vUp = dot(p*s - vec3(0., iR.z*iP.w, 0.), n); gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vL, vTint, vGround; in float vSun, vAo, vH, vUp, vSize; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${CLOUDSHADE}
+      `in vec3 vRel, vL, vTint, vGround; in float vSun, vAo, vH, vUp, vSize; out vec4 o; uniform sampler2D uRock, uDetail; ${COMMON}${ATMOS}${AMBIENT}${CLOUDSHADE}
 void main(){
   float dist = length(vRel); vec3 V = -vRel/dist; vec3 N = normalize(cross(dFdx(vRel),dFdy(vRel))); if (dot(N,V) < 0.) N = -N;
   vec3 P = vRel+uCam, w = pow(abs(N),vec3(4.)); w /= w.x+w.y+w.z; vec3 q = vL/1.15 + P/37.;
@@ -280,8 +281,7 @@ void main(){
   float sn = line*max(cap, bank); alb = mix(alb, vec3(.60,.64,.69)*(1.+.12*fine.y), sn);
   vec3 g = normalize(vGround); n = normalize(mix(n, g, max(.8*bank*line, .35*sn)));
   float ao = vAo*mix(mix(.45,1.,smoothstep(-.02,.45,vUp/vSize)), 1., bank*line); float sun = vSun*cloudShade(P)*mix(smoothstep(-.6,-.05,vH), 1., sn);
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,.5+.5*n.y) + SUNLIGHT*.085*ao*(1.-(.5+.5*n.y)*.6);
-  vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + amb*PI*.45);
+  vec3 col = alb/PI*(SUNLIGHT*max(0.,dot(n,SUN))*sun + ambient(P, n, ao));
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*max(0.,dot(n,SUN))*sun, col));
 }`);
   }
@@ -402,10 +402,10 @@ void main(){
   vFar = smoothstep(R*.20, R*.8, d); if (!(head && flower > 0.)) vC = mix(vC, ground, vFar*.75);
   gl_Position = logz(uVP*vec4(vRel,1.));
 }`,
-      `in vec3 vRel, vC, vN; in float vS, vFar; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${SHADOW}
+      `in vec3 vRel, vC, vN; in float vS, vFar; out vec4 o; uniform vec3 uFocus; ${COMMON}${ATMOS}${AMBIENT}${SHADOW}
 void main(){ float d = length(vRel); vec3 V = -vRel/d; float sh = vS*heroShadow(vRel,.002); vec3 N = normalize(vN);
   float lit = mix(.35+.6*max(0.,dot(N,SUN)) + .7*pow(max(0.,dot(-V,SUN)),3.), .5, vFar);
-  vec3 c = vC/PI*(SUNLIGHT*sh*lit + SKYLIGHT*1.45);
+  vec3 c = vC/PI*(SUNLIGHT*sh*lit + ambient(vRel+uCam, N, 1.)*.95);
   o = vec4(aerial(c,uCam.y,-V,d), sunShare(vC/PI*SUNLIGHT*sh*lit, c)); }`);
   }
   draw(frame: U, maps: U, cam: Vec3, above: number, flight: Flight, now: number) {

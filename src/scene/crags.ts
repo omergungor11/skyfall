@@ -3,6 +3,7 @@ import { createProgram, layers, use } from "../gfx/gl";
 import { Q as LEVEL } from "../gfx/quality";
 import { Bins, Book, point } from "./bins";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { CLOUDSHADE, LIMESTONE } from "./land";
 import { Director, sampleFlight } from "../film/director";
 import { heightAt, normalAt, STRIP } from "../world/terrain";
@@ -595,7 +596,7 @@ void main(){
 
 const FS = (fading: boolean) => `${fading ? "#define FADING\n" : ""}in vec3 vRel, vWall, vT, vB, vN; in vec2 vUv; in float vSun, vAo, vOut, vMirror, vFade, vPale, vCarve; out vec4 o;
 uniform vec3 uCam; uniform float uLayer; uniform sampler2D uRock, uDetail; uniform highp sampler2DArray uCrag, uScan;
-${ATMOS}${NOISE}
+${ATMOS}${AMBIENT}${NOISE}
 vec3 gX, gY;
 ${LIMESTONE}
 void main(){
@@ -637,10 +638,10 @@ void main(){
   // hollows, undersides and the root of each block see less sky
   float ao = vAo*mix(.6,1.,smoothstep(-.6,1.2,vOut))*mix(1., clamp(bright,.55,1.), .7*(1.-sn));
   float sun = vSun;
-  float nl = max(0., dot(N,SUN)), up = .5+.5*N.y;
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.085*ao*(1.-up*.6);
+  float nl = max(0., dot(N,SUN));
+  vec3 amb = ambient(P, N, ao);
   // the sunlit wall round a crag lights the faces turned from the sun
-  amb += SUNLIGHT*.09*ao*max(0., dot(vWall,SUN))*sun*(1.-nl);
-  vec3 col = alb/PI*(SUNLIGHT*nl*sun + amb*PI*.45);
+  amb += SUNLIGHT*.127*ao*max(0., dot(vWall,SUN))*sun*(1.-nl);
+  vec3 col = alb/PI*(SUNLIGHT*nl*sun + amb);
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*sun, col));
 }`;
