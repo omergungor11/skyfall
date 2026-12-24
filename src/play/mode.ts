@@ -13,17 +13,21 @@ export interface Run {
   /** tick of the pull, or null when the parachute stayed shut */
   pull: number | null;
 }
-/** A ring to fly through, `r` metres wide from its middle, facing `way`. */
+/** A ring to fly through, `r` metres from its middle to its rim, facing `way`. */
 export interface Gate {
   p: Vec3;
   way: Vec3;
   r: number;
 }
+export const LINES = ["gates", "close", "fastest", "touch", "off"] as const;
+export type Line = (typeof LINES)[number];
 export interface Score {
   total: number;
+  /** what each line of the card is worth; they add up to the total */
+  points: Record<Line, number>;
   gates: number;
   of: number;
-  /** metres off the rock at the closest */
+  /** metres off the rock at the closest while the suit flew at full, 0 for one who hit it */
   close: number;
   /** km/h */
   fastest: number;

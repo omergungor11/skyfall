@@ -17,6 +17,9 @@ import { blank, lead, take } from "./record";
 import type { Run } from "./mode";
 import type { RouteId } from "../world/routes";
 
+/** Seconds from the jump until the suit does all that is asked of it: before that the wall just left is near for everybody. */
+const FULL = 6.5;
+
 export const VIEWS = ["Helmet", "Chase", "Free"] as const;
 export type View = (typeof VIEWS)[number];
 
@@ -65,6 +68,11 @@ export class Player {
   get over() {
     const o = this.sim.outcome;
     return this.sim.phase === Phase.Done || o === "rock" || o === "low";
+  }
+  /** Metres to the rock at the closest, under the suit. */
+  get close(): number {
+    const e = this.flight.events;
+    return this.near.closest(this.flight, e.exit + FULL, Math.min(e.deploy, this.flight.samples.length / HZ));
   }
   advance(dt: number) {
     const s = this.flight.samples;
@@ -168,7 +176,7 @@ export class Player {
       case "rock": return [this.sim.struck === "tree" ? T.end.tree : T.end.rock, T.end.after(kmh, (this.clock - this.flight.events.exit).toFixed(0))];
       case "low": return [T.end.low, T.end.lowWhy];
       case "hard": return [T.end.hard, T.end.hardWhy(this.sim.touch.toFixed(1), thumb)];
-      case "landed": return [this.sim.touch < 2 ? T.end.perfect : T.end.landed, T.end.landedHow(this.sim.touch.toFixed(1), this.flight.minClearance.toFixed(0))];
+      case "landed": return [this.sim.touch < 2 ? T.end.perfect : T.end.landed, T.end.landedHow(this.sim.touch.toFixed(1), this.close.toFixed(0))];
       default: return ["", ""];
     }
   }
