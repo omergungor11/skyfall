@@ -4,6 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { chromium, firefox, webkit } from "playwright";
 import { embed } from "./embed";
+import { QUIET } from "./quiet";
 const [name = "firefox", level] = process.argv.slice(2);
 const gpu = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"];
 const b = name === "chrome" || name === "chromium"
@@ -23,6 +24,7 @@ const seen = new Set<string>();
 p.on("console", (m) => { const t = m.text().slice(0, 500); if (/error|warning/.test(m.type()) && !seen.has(t)) seen.add(t), say(m.type() + ":", t); });
 p.setDefaultTimeout(8000);
 p.on("pageerror", (e) => (bad++, say("page error:", e.message.slice(0, 700))));
+await p.addInitScript(QUIET);
 await p.addInitScript("globalThis.__name = (f) => f"); // tsx marks functions with it
 const t0 = Date.now();
 await p.goto(`http://localhost:${process.env.PORT ?? 4181}/?${level ? "level=" + level : ""}${process.env.Q ?? ""}`);

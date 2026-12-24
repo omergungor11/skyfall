@@ -1,5 +1,6 @@
 // "Save for offline" as a person meets it, on the built page: pnpm build, then PORT=... tsx scripts/offline.ts [chrome|firefox|webkit] [a|b]
 // Saves, takes the server away, opens again, flies; then a new version, a broken download, a full device, and taking it off.
+import { QUIET } from "./quiet";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -38,6 +39,7 @@ const shut = async (c: BrowserContext) => {
 const open = async (c: BrowserContext) => {
   const p = await c.newPage();
   p.on("pageerror", (e) => check("no page error", false, e.message));
+  await p.addInitScript(QUIET);
   await p.addInitScript("globalThis.__name = (f) => f"); // tsx marks functions with it
   await p.goto(url);
   await p.waitForSelector("#menu:not([hidden])", { timeout: 90000 });
@@ -108,6 +110,7 @@ try {
   c = await launch();
   // one file that does not arrive
   p = await c.newPage();
+  await p.addInitScript(QUIET);
   await p.addInitScript("{ const f = window.fetch; window.fetch = (u, ...a) => window.broken && String(u).includes(window.broken) ? Promise.reject(new TypeError('cut')) : f(u, ...a); }");
   await p.goto(url);
   await p.waitForSelector("#menu:not([hidden])", { timeout: 90000 });

@@ -3,6 +3,7 @@
 // Both on this computer: browsers keep a page out there from framing one in here.
 import { createServer } from "node:http";
 import type { Browser, Frame, Page } from "playwright";
+import { QUIET } from "./quiet";
 
 const game = `http://localhost:${process.env.PORT ?? 4181}/`;
 const host = (allow: string) => `<!doctype html><meta charset=utf-8><body style="margin:0 auto;width:800px;padding:40px 0 1600px">
@@ -25,7 +26,7 @@ export const embed = async (b: Browser, name: string, out: string) => {
     const p = await b.newPage({ viewport: { width: 1000, height: 700 }, locale: "en-US" });
     // WebKit puts a line in the log when a frame without leave so much as asks whether the whole screen may be had; nothing is thrown
     p.on("pageerror", (e) => /Fullscreen|^\/localhost:\d+'\.$/.test(e.message) || check("no page error", false, e.stack ?? e.message));
-    for (const s of ["globalThis.__name = (f) => f", EARS, ...scripts]) await p.addInitScript(s);
+    for (const s of ["globalThis.__name = (f) => f", QUIET, EARS, ...scripts]) await p.addInitScript(s);
     await p.goto(at + path);
     const f = p.frames()[1] ?? (await p.waitForEvent("frameattached"));
     await f.waitForSelector("#menu:not([hidden])", { timeout: 90000 });
