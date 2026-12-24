@@ -4,7 +4,8 @@
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 10px 12px; }
-button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-offset: 2px; }
+/* white in a black rim: seen on snow, on sky and on the orange of a button alike */
+button:focus-visible, input:focus-visible, a:focus-visible, .pick input:focus-visible + span { outline: 3px solid #fff; outline-offset: 2px; box-shadow: 0 0 0 7px #000c; }
 #title { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; pointer-events: none; transition: opacity 0.9s; }
 #title h1 { margin: 0; font-weight: 700; font-size: clamp(56px, 13vw, 200px); line-height: 0.9; letter-spacing: -0.035em; text-shadow: 0 2px 40px #0006; }
 #title p { margin: 18px 0 0; font-size: 20px; font-weight: 600; text-shadow: 0 1px 3px #000c, 0 0 24px #000a; }
@@ -13,13 +14,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ff6a2b; outline-
 #menu button:hover, #end button:hover { background: #ff5a1f; }
 #menu #play, #end #home { background: #10151cb8; }
 #menu #play:hover, #end #home:hover { background: #10151ce6; }
-.pick { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 1px 3px #000c; }
+.pick { grid-column: 1 / -1; pointer-events: auto; border: 0; margin: 14px 0 0; padding: 0; display: flex; align-items: center; font-size: 17px; text-shadow: 0 0 2px #000, 0 1px 4px #000; }
 .pick + .pick { margin-top: 0; }
 .pick b { font-weight: inherit; padding: 0 12px 0 0; }
 .pick input { position: absolute; opacity: 0; }
 .pick label > span { display: block; padding: 8px 14px; cursor: pointer; background: #10151c99; border-bottom: 2px solid #0000; }
 .pick input:checked + span { background: #10151ce6; border-color: #f0480f; }
-.pick input:focus-visible + span { outline: 2px solid #ff6a2b; outline-offset: 2px; }
 #now { font-style: normal; opacity: 0.75; }
 #reload { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #title #note { grid-column: 1 / -1; margin: 0; font-size: 16px; font-weight: 500; }
@@ -58,11 +58,13 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 #end p { grid-column: 1 / -1; margin: 0 0 14px; font-size: 20px; font-weight: 600; }
 #title.off { opacity: 0; }
 #title.off #menu { visibility: hidden; }
-#hud { position: fixed; left: 32px; bottom: calc(max(0px, (100vh - 100vw / 2.39) / 2) + 24px); pointer-events: none; text-shadow: 0 1px 10px #000a; }
+#hud { position: fixed; left: 32px; bottom: calc(max(0px, (100vh - 100vw / 2.39) / 2) + 24px); pointer-events: none; text-shadow: 0 0 2px #000, 0 0 5px #000, 0 1px 10px #000c; }
+/* snow is as bright as the figures: a soft shade under them, with no edge to see */
+#hud::before { content: ""; position: absolute; inset: -60px -120px; z-index: -1; background: radial-gradient(closest-side, #0009 35%, #0005 70%, #0000); }
 .tele { display: flex; gap: 30px; }
 .tele p { margin: 0; min-width: 74px; }
 .tele b { display: block; font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
-.tele span { font-size: 14px; opacity: 0.8; }
+.tele span { font-size: 14px; font-weight: 500; }
 #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 6px; align-items: center; padding: 6px 20px; font-size: 15px; background: linear-gradient(#0000, #000b); transition: opacity 0.4s; }
 #bar.idle { opacity: 0; }
 #bar:focus-within { opacity: 1; }
@@ -71,3 +73,4 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 #seek::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #f0480f; }
 #seek::-moz-range-thumb { border: 0; width: 14px; height: 14px; border-radius: 50%; background: #f0480f; }
 @media (max-width: 640px) { .tele { gap: 14px; } .tele b { font-size: 24px; } #hud { left: 16px; bottom: 60px; } .pick { flex-wrap: wrap; justify-content: center; } #snd, #data { display: none; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

@@ -222,6 +222,7 @@ const start = async () => {
     sound.f = flight;
     sound.resume();
     $("hud").hidden = true;
+    $("data").setAttribute("aria-pressed", "false");
     $("title").classList.add("off");
     $("bar").hidden = false;
     setPlaying(true);
@@ -240,15 +241,22 @@ const start = async () => {
     $("bar").hidden = true;
     $("end").hidden = true;
     $("hud").hidden = false;
+    $("data").setAttribute("aria-pressed", "true");
     $("thumbs").hidden = false;
   };
+  const nameCamera = () => {
+    $("cam").textContent = T.modes[MODES[mode]!];
+    $("cam").setAttribute("aria-label", T.camera(T.modes[MODES[mode]!]));
+  };
+  nameCamera();
   const home = () => {
+    const wasFilm = started && !flying;
     started = false;
     flying = false;
     setPlaying(false);
     film = 1.7;
     mode = 0;
-    $("cam").textContent = T.modes[MODES[0]];
+    nameCamera();
     $("title").classList.remove("off");
     for (const id of ["bar", "end", "hud", "thumbs"]) $(id).hidden = true;
     letGo(stick.id);
@@ -256,6 +264,7 @@ const start = async () => {
     sound?.update(sampleFlight(flight, 0), 0, 0, 1, 9, false);
     backdrop();
     offer();
+    $(wasFilm ? "play" : "fly").focus({ preventScroll: true }); // the keyboard goes on from where it was
   };
   const setView = (v: View) => {
     view = v;
@@ -349,7 +358,7 @@ const start = async () => {
   const cycle = () => {
     mode = (mode + 1) % MODES.length;
     if (mode === 0) film = nearestFilm(sim);
-    $("cam").textContent = T.modes[MODES[mode]!];
+    nameCamera();
   };
   const nearestFilm = (t: number) => {
     let best = 0;
@@ -365,7 +374,7 @@ const start = async () => {
     sound?.mute(muted);
     $("snd").textContent = muted ? T.soundOff : T.soundOn;
   };
-  const toggleData = () => ($("hud").hidden = !$("hud").hidden);
+  const toggleData = () => $("data").setAttribute("aria-pressed", String(!($("hud").hidden = !$("hud").hidden)));
   $("play").onclick = begin;
   $("pp").onclick = () => setPlaying(!playing);
   $("cam").onclick = cycle;
@@ -475,6 +484,8 @@ const start = async () => {
         const seek = $<HTMLInputElement>("seek"), at = String(mode === 0 ? film / director.length : sim / flight.events.end);
         seek.value = at;
         seek.style.setProperty("--at", at);
+        const told = `${Math.round(Number(at) * (mode === 0 ? director.length : flight.events.end))} s`;
+        if (seek.getAttribute("aria-valuetext") !== told) seek.setAttribute("aria-valuetext", told);
       }
       // hold the frame rate by giving up pixels, never frames
       const late = watch.isLate(raw);
