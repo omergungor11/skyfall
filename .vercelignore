@@ -1,0 +1,10 @@
+# only what the build needs goes up; .gitignore alone did not keep out/ back
+/*
+!/index.html
+!/package.json
+!/pnpm-lock.yaml
+!/tsconfig.json
+!/vercel.json
+!/vite.config.ts
+!/public
+!/src
