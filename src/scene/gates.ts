@@ -1,6 +1,8 @@
 import type { GL, Mesh, Program, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
+import { REMEMBERED } from "./casts";
 import { CLOUDSHADE } from "./land";
 import { axes } from "../play/gates";
 import type { Gate } from "../play/mode";
@@ -32,7 +34,7 @@ void main(){
   vRel = p; vN = n; gl_Position = logz(uVP*vec4(p,1.));
 }`;
 const FS = `in vec3 vRel, vN; in vec4 vP; flat in float vK; out vec4 o; uniform vec3 uCam; uniform float uSun, uTime; uniform sampler2D uShade;
-${ATMOS}${HEIGHT}${NOISE}uniform sampler2D uDetail;${CLOUDSHADE}
+${ATMOS}${AMBIENT}${HEIGHT}${NOISE}uniform sampler2D uDetail;${CLOUDSHADE}${REMEMBERED}
 void main(){
   vec3 P = vRel+uCam; float dist = length(vRel); vec3 V = -vRel/dist, N = normalize(vN); if (dot(N,V) < 0.) N = -N;
   const vec3 ORANGE = vec3(.72,.105,.012), WHITE = vec3(.66,.65,.62); vec3 alb = ORANGE; float sun = uSun, ao = 1., thin = .35;
@@ -42,9 +44,9 @@ void main(){
     float seam = min(fract(q),1.-fract(q)); float close = exp(-dist/45.);
     ao = mix(1., .55+.45*smoothstep(.0,.07,seam), close); alb *= .82+.36*texture(uDetail, vec2(vP.x*3.1, vP.y*.35)).b; // dirt and folds
   } else if (vK == ${CORD}.) { alb = vec3(.10,.095,.085); thin = 0.; }
-  else { alb = mix(WHITE, ORANGE, vP.w); vec3 n; float s; surface(P.xz, n, s, ao); N = n; sun = s*(1.-.85*texture(uShade, P.xz/SZ+.5).r); alb *= .8+.4*texture(uDetail,P.xz/2.3).b; thin = 0.; }
+  else { alb = mix(WHITE, ORANGE, vP.w); vec3 n; float s; surface(P.xz, n, s, ao); N = n; sun = s*(1.-.85*texture(uShade, P.xz/SZ+.5).r*remembered(dist)); alb *= .8+.4*texture(uDetail,P.xz/2.3).b; thin = 0.; }
   sun *= cloudShade(P); float nl = dot(N,SUN); vec3 direct = alb/PI*SUNLIGHT*(max(0.,nl)+thin*max(0.,-nl))*sun;
-  vec3 col = direct + alb/PI*ao*(SKYLIGHT*1.5*(.55+.45*N.y) + SUNLIGHT*.10*uSun*(.6-.4*N.y));
+  vec3 col = direct + alb/PI*ambient(P, N, ao);
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }`;
 

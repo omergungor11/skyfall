@@ -3,8 +3,10 @@
 
 import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import { bind, createMesh, createProgram, createTarget, use } from "../gfx/gl";
-import { ATMOS, DEPTH, NOISE } from "../gfx/glsl";
+import { ATMOS, DEPTH, NOISE, SUN } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { TWIG_OF } from "./boughs";
+import { CAST } from "./casts";
 import { CLOUDSHADE } from "./land";
 import { BROADLEAF, FIR, KIND, LARCH, SNAG } from "./wood";
 
@@ -52,7 +54,7 @@ vec4 leaves(vec3 alb, vec3 N, vec3 V, float ao, float self, vec2 light, int k, f
   // the sun behind them shines through where the crown is thin
   float back = pow(max(0., dot(-V,SUN)), 5.)*(.25+.75*self)*(leafy(k) ? 1. : k == ${LARCH} ? .95 : .8)*(bare(k) ? 0. : 1.-wood);
   vec3 sun = SUNLIGHT*light.x*ao/PI, direct = alb*sun*nl;
-  vec3 col = direct + alb*vec3(1.25,1.2,.65)*sun*back + alb/PI*SKYLIGHT*2.9*ao*light.y*(.62+.38*N.y);
+  vec3 col = direct + alb*vec3(1.25,1.2,.65)*sun*back + alb/PI*ambient(-V*dist+uCam, N, light.y)*mix(2.7,1.5,smoothstep(.15,.45,alb.g))*ao; // light goes on from needle to needle, but not through snow
   return vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }
 // snow lies along the backs of the boughs, in lumps; back is how far up on one this is
@@ -63,6 +65,8 @@ float snowOn(float y, float draw, vec2 at, float back){
 
 /** Sides and heights (degrees) the pictures are taken from. */
 const SIDES = 4, FROM = [0, 24, 48, 78];
+/** The second row of pictures is, near enough, how the sun sees a tree. */
+const LOW = Math.asin(SUN[1]);
 const KINDS = TWIG_OF.length;
 /** Half a picture's width and height as shares of a tree's height. */
 const HALF = { cone: 0.3, round: 0.5, high: 0.525 };
@@ -112,6 +116,8 @@ export const takePictures = (gl: GL, tall: number, near: (kind: number, set: Rec
 export class Cards {
   readonly mesh: Mesh;
   readonly prog: Program;
+  /** the same trees as the sun sees them */
+  private shadow: Program;
   constructor(gl: GL, private buffer: WebGLBuffer, layout: number[], private album: Album, from: { grows: string; gone: string }, lit: number) {
     this.mesh = createMesh(gl, [2], new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), new Uint32Array([0, 1, 2, 2, 1, 3]), { buffer, layout });
     const [w, h] = album.tile;
@@ -143,7 +149,7 @@ void main(){
   // the card stands where the trunk is; to whatever it touches it is as near as the front of the crown
   gl_Position.z = logz(vec4(0.,0.,0.,max(.1, c.w - W*size*.6))).z/max(.1, c.w - W*size*.6)*c.w;
 }`,
-      `in vec3 vRel; in vec2 vUv; flat in vec3 vAlb, vTo, vRight; flat in vec4 vAt, vTree; flat in vec3 vLight; out vec4 o; uniform sampler2D uPics, uDetail; ${COMMON}${ATMOS}${NOISE}${CROWN}${LEAFLIT}${BARK}
+      `in vec3 vRel; in vec2 vUv; flat in vec3 vAlb, vTo, vRight; flat in vec4 vAt, vTree; flat in vec3 vLight; out vec4 o; uniform sampler2D uPics, uDetail; ${COMMON}${ATMOS}${AMBIENT}${NOISE}${CROWN}${LEAFLIT}${BARK}
 vec4 pic(vec2 at){ return texture(uPics, (at + clamp(vUv, .012, .988))/vec2(${SIDES * KINDS}.,${FROM.length}.)); }
 void main(){
   int kind = int(vLight.z); float s0 = vAt.x, s1 = s0 + (mod(s0,${SIDES}.) == ${SIDES - 1}. ? ${1 - SIDES}. : 1.);
@@ -159,9 +165,27 @@ void main(){
   alb = mix(alb, vec3(.42,.46,.52), sn*.8);
   o = leaves(alb, N, V, mix(bare(kind) ? .9*m.r : max(.1, (m.r-.16)*(leafy(kind) ? 1.4 : 1.52)), .7, wood), self, vLight.xy, kind, max(wood,sn), dist);
 }`);
+    this.shadow = createProgram(gl, "treecasts",
+      `layout(location=0) in vec2 aP; layout(location=1) in vec4 iP; layout(location=2) in vec2 iR; ${COMMON}${ATMOS}${CAST}${CROWN} out vec2 vUv; flat out vec2 vAt;
+void main(){
+  int kind = int(iR.y/${num(KIND)}); float draw = iR.x, size = iP.w, wide = spread(kind, draw), W = (leafy(kind) ? ${HALF.round} : ${HALF.cone})*wide;
+  float H = ${HALF.high}*${num(Math.cos(LOW))} + W*${num(Math.sin(LOW))}; vec2 q = aP; if (!leafy(kind) && q.y > 0.) q.x *= .42;
+  vec3 p = ACROSS*(q.x*W) + UPWARD*(q.y*H); p.y += .5; vec3 P = iP.xyz + p*size; P.xz += .012*size*p.y*max(0.,p.y)*sin(uTime*1.3+draw*30.);
+  float turn = (${num(Math.atan2(SUN[2], SUN[0]))} - draw*6.28)*${num(SIDES / (2 * Math.PI))};
+  vUv = q*.5+.5; vAt = vec2(float(kind*${SIDES}) + mod(floor(turn+.5), ${SIDES}.), 1.);
+  gl_Position = thrownTo(P-uCam, W*size*.75); // behind its own crown, which through() has shaded already
+}`,
+      `in vec2 vUv; flat in vec2 vAt; uniform sampler2D uPics; void main(){ if (texture(uPics, (vAt + clamp(vUv, .012, .988))/vec2(${SIDES * KINDS}.,${FROM.length}.)).a < .42) discard; }`);
+  }
+  cast(gl: GL, runs: readonly { first: number; n: number }[], floats: number, set: Record<string, UniformValue>) {
+    use(gl, this.shadow, set, { uPics: this.album.pics });
+    this.lay(gl, runs, floats);
   }
   draw(gl: GL, runs: readonly { first: number; n: number }[], floats: number, ...sets: Record<string, UniformValue>[]) {
     use(gl, this.prog, ...sets, { uPics: this.album.pics });
+    this.lay(gl, runs, floats);
+  }
+  private lay(gl: GL, runs: readonly { first: number; n: number }[], floats: number) {
     gl.bindVertexArray(this.mesh.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     for (const r of runs) {

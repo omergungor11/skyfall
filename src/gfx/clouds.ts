@@ -47,22 +47,31 @@ float dens(vec3 p, bool fine, float far){
   }
   return clamp(d*5.5,0.,1.);
 }
+// morning mist on the valley floor: thickness per metre in the DEEP metres under FLOOR, and the metres in which it thins to a third
+// above and below them: where the valley drops away the layer hangs in the air instead of filling the hole
+const float MIST = .0005, FLOOR = 205., DEEP = 30., THIN = 62.;
+// what a straight way of dt metres from height a to height b crosses of it. Not depthExp(): that one stops counting at forty of
+// its scale heights, which is far off for the haze and two kilometres for this
+float below(float y){ return y > 0. ? THIN*(1.-exp(-y/THIN)) : y > -DEEP ? y : -DEEP - THIN*(1.-exp((y+DEEP)/THIN)); }
+float crossed(float a, float b, float dt){ a -= FLOOR; b -= FLOOR; return MIST*dt*(abs(b-a) < 1. ? exp(-max(0.,max(a,-DEEP-a))/THIN) : max(0., (below(b)-below(a))/(b-a))); }
 float hg(float c, float g){ float g2 = g*g; return (1.-g2)/pow(1.+g2-2.*g*c,1.5); }
 void main(){
   float z = viewZ(texture(uDepth,uv).r); vec3 R = rel(uv,z); float D = length(R); vec3 d = normalize(R);
   if (z > 60000.) D = 60000.;
-  float jj = ign(gl_FragCoord.xy+uSeed*5.588); vec3 dark = vec3(0.);
-  { float L = min(D, 6500.), a0 = 0.; float ph = scatter(d).y+.035;
-    for(int i=0;i<${Q.shafts};i++){ float a1 = L*pow(float(i+1)/${Q.shafts}.,1.7), t = mix(a0,a1,jj), dt = a1-a0; a0 = a1; vec3 p = uCam+d*t;
+  float jj = ign(gl_FragCoord.xy+uSeed*5.588); vec3 dark = vec3(0.), mist = vec3(0.); float c = dot(d,SUN), Tm = 1.;
+  { float L = min(D, 6500.), a0 = 0.; float ph = scatter(d).y+.035; vec3 low = vec3(1.07,.95,.80)*12.*(ph*.8+.05), blue = vec3(.50,.60,.76); // the sun's part as in aerial(), so that mist and haze are of a piece
+    for(int i=0;i<${Q.shafts};i++){ float a1 = L*pow(float(i+1)/${Q.shafts}.,1.7), t = mix(a0,a1,jj), dt = a1-a0, m = crossed(uCam.y+d.y*a0, uCam.y+d.y*a1, dt); a0 = a1; vec3 p = uCam+d*t;
       if (max(abs(p.x),abs(p.z)) > SZ*.5) break; float s = texture(uSunH, p.xz/SZ+.5).r; float shade = smoothstep(12.,-25.,p.y-s);
-      float m = BM*exp(-max(p.y,-200.)/HM); dark += shade*m*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph; }
+      dark += shade*BM*exp(-max(p.y,-200.)/HM)*dt*exp(-BM*1.1*depthExp(uCam.y,d.y,t,HM))*ph;
+      // how much of it a step crosses is known exactly; only its light and its drifts are looked up along the way
+      float gone = exp(-m*(.35+1.3*texture(uDetail, (p.xz+vec2(-5.,2.)*uTime)/1500.+.2).b));
+      mist += Tm*(1.-gone)*(low*shade + blue); Tm *= gone; }
     dark *= vec3(1.07,.95,.80)*12.*.9; }
   float t0 = 0., t1 = min(D, 20000.);
   if (abs(d.y) > 1e-4) { float a = (Y0-uCam.y)/d.y, b = (Y1-uCam.y)/d.y; t0 = max(t0, min(a,b)); t1 = min(t1, max(a,b)); }
   else if (uCam.y < Y0 || uCam.y > Y1) t1 = 0.;
-  if (t1 <= t0) { o = vec4(-dark,1.); return; }
+  if (t1 <= t0) { o = vec4(mist-dark,Tm); return; }
   float T = 1.; vec3 C = vec3(0.); float tm = 0., tw = 0.;
-  float c = dot(d,SUN);
   // three orders of scattering, each dimmer, deeper reaching and less directed than the last
   vec3 ph = vec3(mix(hg(c,-.18), hg(c,.80), .28), .55*mix(hg(c,-.10), hg(c,.42), .4), .34);
   float j = ign(gl_FragCoord.xy+vec2(19.,7.)+uSeed*2.7), t = t0;
@@ -94,5 +103,6 @@ void main(){
   }
   T = clamp((T-.04)/.96, 0., 1.);
   if (tw > 0.) { vec3 lit = aerial(C/max(1e-4,tw), uCam.y, d, tm/tw); C = lit*(1.-T); }
-  o = vec4(C - dark*T, T);
+  // clouds hang above it: seen from over them it lies behind
+  o = vec4((uCam.y > Y0 ? C + T*mist : mist + Tm*C) - dark*T, T*Tm);
 }`;

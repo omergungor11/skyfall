@@ -8,6 +8,8 @@ export const SUN = (() => {
   const l = Math.hypot(...v);
   return v.map((x) => x / l) as [number, number, number];
 })();
+/** The sky's light where nothing says which way a thing faces: smoke, spray, the edge of a ghost. Everything else asks skylight.ts. */
+export const SKYLIGHT = [0.56, 0.7, 0.95].map((x) => x * 4.1) as [number, number, number];
 export const FAR_PLANE = 70000;
 
 /** Logarithmic depth: millimetres at the helmet, kilometres at the horizon. */
@@ -24,7 +26,7 @@ const float BM = 3.0e-5;
 const float HR = 8000., HM = 1300.;
 const float PI = 3.14159265;
 const vec3 SUNLIGHT = vec3(1.0, .87, .71)*11.;
-const vec3 SKYLIGHT = vec3(.56, .70, .95)*4.1;
+const vec3 SKYLIGHT = vec3(${SKYLIGHT.map((x) => x.toFixed(4)).join(",")});
 // optical depth of an exponential medium along a straight segment
 float depthExp(float h0, float dy, float dist, float H){
   float a = exp(-max(h0,-200.)/H);

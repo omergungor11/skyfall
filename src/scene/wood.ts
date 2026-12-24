@@ -195,6 +195,18 @@ export class Stand {
     for (const p of this.close.sort(byDistance)) this.pick(p, cam, zoom);
   }
 
+  /** Stretches of all trees that stand in squares `inside` says yes to. */
+  within(inside: (lo: Vec3, hi: Vec3) => boolean): Run[] {
+    const out: Run[] = [];
+    const go = (p: Plot) => {
+      if (!inside(p.lo, p.hi)) return;
+      if (p.kids.length) p.kids.forEach(go);
+      else out.push(p);
+    };
+    if (this.root) go(this.root);
+    return join(out, 24);
+  }
+
   private walk(p: Plot, cam: Vec3, zoom: number) {
     const x0 = p.lo[0] - cam[0], y0 = p.lo[1] - cam[1], z0 = p.lo[2] - cam[2];
     const x1 = p.hi[0] - cam[0], y1 = p.hi[1] - cam[1], z1 = p.hi[2] - cam[2];

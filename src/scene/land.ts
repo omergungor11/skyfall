@@ -3,6 +3,7 @@ import {
   bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, keptProgram, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
+import { AMBIENT, groundGlow } from "../gfx/skylight";
 import { packHeights } from "../gfx/heights";
 import { Q } from "../gfx/quality";
 import { pairs, squeeze, warmPackers } from "../gfx/squeeze";
@@ -14,6 +15,8 @@ import type { Steps } from "../steps";
 import { DETAIL, detailNoise } from "./noises";
 import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
+import { REMEMBERED } from "./casts";
+import { TRAIL, TRODDEN } from "./steps";
 import { MEADOW } from "./meadow";
 import type { Chunk } from "../world/cliff";
 import { Cliffs, ridges } from "./cliffs";
@@ -228,6 +231,8 @@ export function* prepare(gl: GL, world: World): Steps<Record<string, UniformValu
     maps[k] = squeeze(gl, plain, 0, k === "uPhotoS" && Q.coarse.strip === 0);
     yield k;
   }
+  maps.uGlow = groundGlow(gl, maps);
+  yield "glow";
   const scans = yield* take(world.scans);
   maps.uScan = layers(gl, scans);
   for (const b of scans) b.close();
@@ -365,7 +370,7 @@ in vec3 vCarved; in vec2 vLight;
 vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7*smoothstep(85.,40.,length(vRel)))); }
 #endif
  out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade, uRock, uWall; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
-uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
+uniform vec3 uExit, uLeap; ${COMMON}${ATMOS}${AMBIENT}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}${REMEMBERED}${TRODDEN}
 vec3 gX, gY; // screen derivatives of position, taken once
 ${MEADOW}
 ${LIMESTONE}
@@ -585,7 +590,8 @@ void main(){
   // the wind keeps the rim of a drop bare. The drop is what falls away beyond the slope the place itself has
   if (strip > .9 && dist < 700. && line > 0. && F.y > .5) {
     vec2 a = vec2(17.,9.), b = vec2(-9.,17.);
-    float low = min(min(heightAt(P.xz+a,false), heightAt(P.xz-a,false)), min(heightAt(P.xz+b,false), heightAt(P.xz-b,false)));
+    vec2 q = P.xz-ST.xy-.5; // from the strip's own map: naming the other two would take one picture more than a shader may read
+    float low = min(min(tapH(uStrip,q+a), tapH(uStrip,q-a)), min(tapH(uStrip,q+b), tapH(uStrip,q-b)));
     float drop = P.y - low - 25.*sqrt(max(0.,1.-smooth_*smooth_))/max(.3,smooth_);
     float rim = smoothstep(9.,18., drop + 16.*(n1.b-.5) + 10.*(n2.b-.5))*smoothstep(700.,450.,dist), swept = rim*smoothstep(.38,.52, n1.b*.25+n2.b*.5+slab*.25);
     white *= 1.-swept; hold -= .34*swept; alb *= mix(1., .62+.5*smoothstep(.3,.7,slab), rim*(1.-steep));
@@ -607,6 +613,8 @@ void main(){
     vec3 sG = s0.xyz*.5*mid + vec3(dg.x,0.,dg.y)*wide*1.5*worked + vec3(rip-.5,0.,(rip-.5)*1.6)*.55*wide*worked + vec3(n1.r-.5,0.,n1.g-.5)*-.55 - toDeep*.9*smoothstep(.75,.05,deep);
     if (near > .03) { vec4 s1 = flatScan(Q, qX, qY, 1.9, 4.); sG += vec3(s1.x*.79+s1.z*.61, 0., s1.z*.79-s1.x*.61)*.45*near; }
     alb = mix(alb*mix(1.,.72,smoothstep(-.35,0.,deep)), vec3(.585,.63,.69)*mix(.78,1.06,smoothstep(.25,.75, n1.b*.35+rip*.65))*mix(1.,s0.w,.3*mid), snow);
+    cave = mix(cave,1.,snow);
+    if (distance(P,uExit) < ${TRAIL + 2}.) { vec4 t = trodden(P.xz)*smoothstep(.4,.9,snow)*smoothstep(60.,30.,dist); sG -= vec3(t.x,0.,t.y); cave *= 1.-.55*t.z; sun *= 1.-t.w; }
     G = mix(G - RG, sG, snow);
   } else G -= RG;
   cast_ = max(cast_, (1.-snow)*smoothstep(-.55,0.,deep)*smoothstep(.0,.35, dot(toDeep,SUN))*line);
@@ -617,14 +625,11 @@ void main(){
 
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
   float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
-  sun *= 1.-.85*shade*smoothstep(.45,.7,n.y); ao *= (1.-.35*shade)*mix(cave,1.,snow);
+  sun *= 1.-.85*shade*remembered(dist)*smoothstep(.45,.7,n.y); ao *= (1.-.35*shade)*cave;
   sun *= cloudShade(P)*(1.-.75*cast_*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
-  float up = .5+.5*n.y;
-  // the sky is brighter on the sun's side: this is what gives a wall in the shade its form
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up)*max(.3, 1.12+.66*dot(n.xz, normalize(SUN.xz))) + SUNLIGHT*.085*ao*(1.-up*.6)*mix(vec3(.75,.7,.55), vec3(1.), line);
-  vec3 col = alb/PI*(SUNLIGHT*nl*cs + amb*PI*.45);
+  vec3 col = alb/PI*(SUNLIGHT*nl*cs + ambient(P, n, ao));
   vec3 H = normalize(SUN+V);
   col += snow*cs*SUNLIGHT*.05*pow(max(0.,dot(n,H)),24.);
   float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(n,H)),60.);
