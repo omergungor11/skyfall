@@ -181,7 +181,7 @@ const tr: Words = {
     gates: "kapı",
     ahead: (seconds) => `${comma(seconds)} sn öndesin`,
     behind: (seconds) => `${comma(seconds)} sn geridesin`,
-    lines: { gates: "Kapılar", close: "Kayaya en yakın", fastest: "En yüksek hız", touch: "Yere değiş", off: "Daireye uzaklık" },
+    lines: { gates: "Kapılar", close: "Kayaya en yakın", fastest: "En yüksek hız", touch: "İniş hızı", off: "Daireye uzaklık" },
     metres: (m) => `${comma(m)} m`,
     speed: (kmh) => `${kmh} km/sa`,
     sink: (ms) => `${comma(ms)} m/s`,
