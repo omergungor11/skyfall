@@ -116,7 +116,7 @@ const start = async () => {
     const sh = shutter(s);
     const cam = player.camera(view, t, r.head);
     const hit = player.sim.outcome === "rock" || player.sim.outcome === "low";
-    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view, near: player.near.scene(f, t, LIFE) }, true);
+    r.render({ time: t, sample: s, prevSample: sampleFlight(f, t - sh), cam, prevCam: player.camera(view, t - sh, r.head), fade: hit ? 0.35 : 1, bars: 0, grainSeed: Math.floor(t * 60), cut: view, near: player.near.scene(f, t, LIFE), ...player.scene(t) }, true);
     frameNo++;
     telemetry(s);
     return { s, near: len(sub(cam.eye, s.p)) };

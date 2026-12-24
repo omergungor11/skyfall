@@ -4,6 +4,7 @@ import type { GL } from "./gfx/gl";
 import { SUN } from "./gfx/glsl";
 import { Renderer } from "./gfx/renderer";
 import type { Flight } from "./physics/flight";
+import { Course, gatesOf } from "./play/gates";
 import { Player } from "./play/player";
 import { Walls } from "./play/walls";
 import { SHADE } from "./scene/things";
@@ -40,7 +41,9 @@ function* steps(gl: GL, world: World): Steps<Game> {
   yield "film";
   const walls = chunks ? new Walls(lay, chunks) : undefined;
   yield "walls to hit";
-  const player = new Player(terrain, r.crags.boxes, r.solids(walls));
+  const solids = r.solids(walls);
+  const player = new Player(terrain, r.crags.boxes, solids);
+  player.course = new Course(gatesOf(flight, terrain, solids));
   yield "player";
   yield* built(gl);
   return { gl, r, terrain, flight, director, player };
