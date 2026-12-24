@@ -270,6 +270,13 @@ export class Near {
     const m = (key: "dist" | "grip" | "hold" | "relief" | "side" | "wall") => mix(a[key], b[key], k);
     return { dist: m("dist"), grip: m("grip"), hold: m("hold"), relief: m("relief"), side: m("side"), wall: m("wall"), kick: mix3(a.kick, b.kick, k), lean: mix3(a.lean, b.lean, k) };
   }
+  /** Metres to the rock at the closest between two moments, from the pilot's middle; Infinity when nothing was recorded. */
+  closest(f: Flight, from: number, to: number): number {
+    const { list } = this.read(f);
+    let d = Infinity;
+    for (let i = Math.max(0, Math.ceil(from * f.hz)); i < list.length && i <= to * f.hz; i++) d = Math.min(d, list[i]!.raw);
+    return d;
+  }
   passes(f: Flight): readonly Pass[] {
     return this.read(f).passes;
   }
