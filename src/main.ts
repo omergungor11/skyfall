@@ -21,6 +21,7 @@ import { scoring } from "./ui/score";
 import { num, T } from "./ui/text";
 import { translate } from "./ui/page";
 import { focus, framed, host } from "./ui/host";
+import { meter } from "./ui/meter";
 import { routeOf } from "./world/routes";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -447,6 +448,7 @@ const start = async () => {
     else dist = clamp(dist * Math.exp(e.deltaY * 0.001), 2.5, 400);
   }, { passive: true });
 
+  const readout = q.has("fps") ? meter(gl, canvas, r) : null;
   let last = performance.now();
   let slow = 0;
   let easy = 0; // seconds without a late frame
@@ -464,6 +466,7 @@ const start = async () => {
     const raw = now - last;
     last = now;
     if (gone) return void requestAnimationFrame(loop);
+    readout?.(now, flying ? (!paused && !player.over && player.sim.phase !== Phase.Ready ? player.sim : null) : playing ? director : null);
     if (playing) {
       if (mode === 0) film += dt;
       else sim += dt;

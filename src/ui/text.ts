@@ -45,6 +45,18 @@ const en = {
     landed: "Landed",
     landedHow: (speed: string, close: string) => `Down at ${speed} m/s, ${close} m off the rock at the closest`,
   },
+  /** the readout that `?fps` adds */
+  fps: {
+    run: (mean: string, worst: string, longest: string, seconds: string) => `run: ${mean} mean, ${worst} worst second\nlongest frame ${longest} ms, over ${seconds} s`,
+    noRun: "run: fly, or play the film",
+    level: "level",
+    auto: "auto",
+    byHand: "by hand",
+    drawn: "drawn",
+    scene: "scene",
+    window: "window",
+    menu: (seconds: string) => `menu after ${seconds} s`,
+  },
   /** what stands in index.html, by the names its data-t attributes give */
   page: {
     fly: "Fly it yourself",
@@ -131,6 +143,17 @@ const tr: Words = {
     perfect: "Kusursuz iniş",
     landed: "İndin",
     landedHow: (speed, close) => `İniş hızın ${comma(speed)} m/s, kayaya en çok ${close} m yaklaştın`,
+  },
+  fps: {
+    run: (mean, worst, longest, seconds) => `uçuş: ortalama ${mean}, en kötü saniye ${worst}\nen uzun kare ${longest} ms, süre ${seconds} sn`,
+    noRun: "uçuş: uç ya da filmi oynat",
+    level: "seviye",
+    auto: "otomatik",
+    byHand: "elle",
+    drawn: "çizim",
+    scene: "sahne",
+    window: "pencere",
+    menu: (seconds) => `menü ${seconds} sn’de açıldı`,
   },
   page: {
     fly: "Kendin uç",
