@@ -7,13 +7,14 @@ import { createProgram, use } from "../gfx/gl";
 import { Q } from "../gfx/quality";
 import { Bins, Book, point, weld } from "./bins";
 import { ATMOS, DEPTH, HEIGHT } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { CLOUDSHADE } from "./land";
 import { Chalets } from "./chalets";
 import { inStream } from "./water";
 import { boulder, SOLID } from "./stones";
 import type { Stone } from "./stones";
 import { keepOut } from "./keepout";
-import { couloir, EDGE_X, heightAt } from "../world/terrain";
+import { couloir, heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import type { Flight } from "../physics/flight";
 import { fbm, noise2, rng } from "../math/noise";
@@ -95,8 +96,9 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
   const none = { data: new Float32Array(0), lo: 0, hi: 0 };
   const x0 = i * TILE;
   const z0 = k * TILE;
+  const { from: EDGE_X, line, rubble } = t.route;
   const s0 = x0 - EDGE_X;
-  if (s0 < -TILE - 20 || s0 > 2600 || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2))) > WIDE + TILE) return none;
+  if (s0 < -TILE - 20 || s0 > rubble.small || Math.abs(z0 + TILE / 2 - couloir(Math.max(0, s0 + TILE / 2), line)) > WIDE + TILE) return none;
   // how steep, how hollow, and whether a wall stands above
   const h = lie(t, i, k);
   const H = (x: number, z: number) => {
@@ -119,8 +121,8 @@ export const layTile = (t: Terrain, f: Flight, kind: Kind, i: number, k: number,
       const z = z0 + ((b + rand()) / n) * TILE;
       const [keep, big, r1, r2] = [rand(), rand(), rand(), rand()];
       const s = x - EDGE_X;
-      if (s < -20 || s > 2600) continue;
-      const aside = Math.abs(z - couloir(Math.max(0, s)));
+      if (s < -20 || s > rubble.small) continue;
+      const aside = Math.abs(z - couloir(Math.max(0, s), line));
       if (aside > WIDE) continue;
       const gx = (H(x + 2, z) - H(x - 2, z)) / 4;
       const gz = (H(x, z + 2) - H(x, z - 2)) / 4;
@@ -296,6 +298,7 @@ void main(){
   float green = smoothstep(.02,.10, (flat_.g-max(flat_.r,flat_.b)*1.02)/max(.03,lum))*(1.-steep);
   float forest = green*smoothstep(.085,.045,lum);
   float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep)*smoothstep(150.,450.,at.y);
+  white *= 1.-strip*(1.-green)*smoothstep(.13,.24,fl)*smoothstep(.55,.25,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*smoothstep(1180.,1040.,at.y)*smoothstep(420.,560.,at.y)*smoothstep(1100.,700.,dist);
   float n0 = textureLod(uDetail,at.xz/310.,0.).b, n1 = textureLod(uDetail,at.xz/47.,0.).b, n2 = textureLod(uDetail,at.xz/7.3,0.).b;
   float line = smoothstep(1050., 2050., at.y + 260.*(n0-.5) + 70.*(n1-.5));
   float lit = clamp(fl/max(.03,gray)-1., -.7, .7), lean = dot(N.xz, vec2(.944,-.330));
@@ -326,16 +329,14 @@ const HEAD = `layout(location=0) in vec4 aP; layout(location=1) in vec4 iP; layo
 out vec3 vRel, vAlb, vN; out float vSun, vAo, vSnow, vT, vY;
 `;
 const LIGHT = `in vec3 vRel, vAlb, vN; in float vSun, vAo, vSnow, vT, vY; out vec4 o; uniform sampler2D uDetail, uRock; uniform vec3 uCam; uniform float uTime;
-${ATMOS}${CLOUDSHADE}
+${ATMOS}${AMBIENT}${CLOUDSHADE}
 const vec3 SNOW = vec3(.60,.64,.69);
 void shade(vec3 alb, vec3 n, float ao, float soft, float back){
   float dist = length(vRel); vec3 V = -vRel/dist, P = vRel+uCam;
   float sun = vSun*cloudShade(P);
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.6+.4, soft);
-  float up = .5+.5*n.y;
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up) + SUNLIGHT*.085*ao*(1.-up*.6);
   vec3 direct = alb/PI*SUNLIGHT*(nl + back*pow(max(0.,dot(-V,SUN)),3.))*sun;
-  vec3 col = direct + alb/PI*amb*PI*.45;
+  vec3 col = direct + alb/PI*ambient(P, n, ao);
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }`;
 

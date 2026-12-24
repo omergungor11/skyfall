@@ -4,12 +4,15 @@ import type { GL } from "./gfx/gl";
 import { SUN } from "./gfx/glsl";
 import { Renderer } from "./gfx/renderer";
 import type { Flight } from "./physics/flight";
+import { Course, gatesOf } from "./play/gates";
 import { Player } from "./play/player";
 import { Walls } from "./play/walls";
 import { SHADE } from "./scene/things";
 import { run, take } from "./steps";
 import type { Steps } from "./steps";
 import { loadWorld } from "./world/load";
+import { routeOf, ROUTES } from "./world/routes";
+import { T } from "./ui/text";
 import type { World } from "./world/load";
 import type { Terrain } from "./world/terrain";
 
@@ -38,7 +41,9 @@ function* steps(gl: GL, world: World): Steps<Game> {
   yield "film";
   const walls = chunks ? new Walls(lay, chunks) : undefined;
   yield "walls to hit";
-  const player = new Player(terrain, r.crags.boxes, r.solids(walls));
+  const solids = r.solids(walls);
+  const player = new Player(terrain, r.crags.boxes, solids);
+  player.course = new Course(gatesOf(flight, terrain, solids));
   yield "player";
   yield* built(gl);
   return { gl, r, terrain, flight, director, player };
@@ -49,10 +54,11 @@ const ASKED = new URLSearchParams(location.search);
 const LOUD = ASKED.has("steps");
 
 export const boot = async (canvas: HTMLCanvasElement, say: (words: string) => void): Promise<Game & { reveal: () => void }> => {
-  const reveal = ASKED.has("bare") ? () => {} : curtain(canvas);
+  const route = routeOf(location.search);
+  const reveal = ASKED.has("bare") || !ROUTES[route].film ? () => {} : curtain(canvas); // the picture is of the film's cliff
   const gl = createContext(canvas);
   let over = false; // what is still coming in must not talk over the message of a failure
-  const world = loadWorld((p) => over || say(p < 1 ? `Loading the mountain, ${Math.round(p * 100)}%` : "Building the mountain"), SHADE, SUN);
+  const world = loadWorld((p) => over || say(p < 1 ? T.loading(Math.round(p * 100)) : T.building), SHADE, SUN, route);
   const { photo, ...rest } = world;
   const pieces = Object.entries({ ...rest, ...photo }) as [string, Promise<unknown>][];
   const tell = (words: string) => LOUD && console.log(`[step] ${performance.now().toFixed(0)} ms: ${words}`);

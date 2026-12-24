@@ -1,5 +1,7 @@
 import { clamp, mix, smoothstep } from "../math/vec";
 import type { Vec3 } from "../math/vec";
+import { ROUTES } from "./routes";
+import type { Route } from "./routes";
 
 /** Real ground: the west side of the Jungfrau, Switzerland. x runs west, z north. Built by scripts/world/build.py. */
 export const SIZE = 8192;
@@ -11,12 +13,8 @@ export const FAR_N = 1536;
 export const STRIP = { x: -2620, z: -400, w: 3520, d: 800 };
 /** Metres above sea level at y = 0. */
 export const SEA = 780;
-/** Where the flown line is measured from; the flight heads towards +x. */
-export const EDGE_X = -2500;
-/** The jump goes off a sheer wall at an angle to the line, then curves into it. */
-export const LEAP: Vec3 = [Math.cos(0.7), 0, -Math.sin(0.7)];
-/** Metres past the edge where the slope breaks off into the valley. */
-export const EDGE2 = 2290;
+/** The film's route, for what is only ever about that one; anything else asks the terrain for its own. */
+export const { from: EDGE_X, leap: LEAP, end: EDGE2 } = ROUTES.a;
 
 export interface Terrain {
   n: number;
@@ -26,14 +24,14 @@ export interface Terrain {
   far: Float32Array;
   /** where the pilot stands */
   exit: Vec3;
+  route: Route;
 }
 
-/** Lateral offset of the flown line every 40 m, searched offline for slopes a wingsuit can follow closely. */
-const ROUTE = [0, 0, 0, 2, 4, 5, -4, -20, -36, -45, -49, -50, -50, -50, -50, -50, -51, -52, -56, -59, -60, -58, -51, -38, -22, -8, 0, 8, 17, 24, 21, 8, -10, -28, -41, -48, -50, -50, -50, -50, -50, -50, -51, -52, -56, -59, -60, -60, -60, -60, -60, -58, -55, -51, -49, -51, -54, -64, -79, -91, -91, -78, -60, -40, -20, 0, 20, 40, 58, 71, 78, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80, 80];
-export const couloir = (s: number) => {
-  const u = clamp(s / 40, 0, ROUTE.length - 1.001);
+/** Lateral offset of a route's line, s metres along it. */
+export const couloir = (s: number, line: readonly number[] = ROUTES.a.line) => {
+  const u = clamp(s / 40, 0, line.length - 1.001);
   const i = Math.floor(u);
-  const g = (k: number) => ROUTE[clamp(k, 0, ROUTE.length - 1)]!;
+  const g = (k: number) => line[clamp(k, 0, line.length - 1)]!;
   const [a, b, c, d, t] = [g(i - 1), g(i), g(i + 1), g(i + 2), u - i];
   return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 };
@@ -64,14 +62,15 @@ export const unpack = (raw: Uint8Array, w: number, d: number): Float32Array => {
   return out;
 };
 
-export const assemble = (base: Uint8Array, strip: Uint8Array, far: Uint8Array): Terrain => {
+export const assemble = (base: Uint8Array, strip: Uint8Array, far: Uint8Array, route: Route = ROUTES.a): Terrain => {
   const t: Terrain = {
-    n: BASE_N, cell: SIZE / BASE_N, exit: [0, 0, 0],
+    n: BASE_N, cell: SIZE / BASE_N, exit: [0, 0, 0], route,
     h: unpack(base, BASE_N, BASE_N), strip: unpack(strip, STRIP.w, STRIP.d), far: unpack(far, FAR_N, FAR_N),
   };
   t.exit = findExit(t);
   // trodden platform behind the lip, rounded snow in front of it
   const [ex, ey, ez] = t.exit;
+  const LEAP = route.leap;
   for (let j = -16; j <= 16; j++)
     for (let i = -16; i <= 16; i++) {
       const v = Math.floor(ez - STRIP.z) + j;
@@ -136,9 +135,11 @@ export const normalAt = (t: Terrain, x: number, z: number, e = 4): Vec3 => {
 /** Best launch point: the spot on the lip with the deepest clean drop below it. */
 export const findExit = (t: Terrain): Vec3 => {
   let best = -Infinity;
-  let p: Vec3 = [-2030, 0, 135];
-  for (let z = 115; z <= 155; z += 1)
-    for (let x = -2050; x <= -2010; x += 1) {
+  const LEAP = t.route.leap;
+  const [x0, x1, z0, z1] = t.route.seek;
+  let p: Vec3 = [(x0 + x1) / 2, 0, (z0 + z1) / 2];
+  for (let z = z0; z <= z1; z += 1)
+    for (let x = x0; x <= x1; x += 1) {
       const h = heightAt(t, x, z);
       // nothing may stick out on the way down
       const drop = (d: number) => h - heightAt(t, x + d * LEAP[0], z + d * LEAP[2]);

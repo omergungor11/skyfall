@@ -1,0 +1,36 @@
+#end:has(#score:not([hidden])) { background: #0a0e1473; }
+body:has(#end:not([hidden])) :is(#hud, #hint) { display: none; } /* the card says all of it */
+#score { grid-column: 1 / -1; display: grid; gap: 4px 48px; width: min(400px, 100vw - 40px); margin-bottom: 14px; font-size: 18px; text-align: left; }
+#score > .side { display: grid; align-content: space-between; gap: 6px; }
+#end #score p { margin: 0; font-size: 16px; text-wrap: balance; }
+#score table { width: 100%; border-collapse: collapse; align-self: start; font-variant-numeric: tabular-nums; }
+#score th, #score td { padding: 3px 0; font-weight: 500; }
+#score td { text-align: right; opacity: 0.85; }
+#score td:last-child { width: 84px; font-weight: 700; opacity: 1; }
+#score tfoot :is(th, td) { padding-top: 6px; border-top: 1px solid #f4f1ea66; font-size: 26px; font-weight: 700; }
+#score ol { margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+#score li { display: flex; justify-content: space-between; padding: 2px 10px; }
+#score li[aria-current] { background: #10151cb8; box-shadow: inset 2px 0 #f0480f; font-weight: 700; }
+#score li span { opacity: 0.85; }
+#end #score button { width: 100%; padding: 10px 20px; font-size: 18px; min-height: 46px; background: #10151cb8; }
+#end #score button:hover { background: #10151ce6; }
+#score input { width: 100%; min-height: 44px; font: inherit; font-size: 16px; color: inherit; background: #10151ce6; border: 0; padding: 8px 10px; user-select: text; -webkit-user-select: text; }
+#menu #sent { grid-column: 1 / -1; }
+#menu #sent ~ #fly { background: #10151cb8; }
+#menu #sent ~ #fly:hover { background: #10151ce6; }
+@media (min-width: 600px) { #score { width: min(760px, 100vw - 60px); grid-template-columns: 1fr 1fr; } }
+/* a phone held sideways: the whole card without scrolling */
+@media (max-height: 480px) {
+  .touch #menu:has(#sent) { grid-template-columns: auto auto auto; } /* the flight that was sent, one's own and the film in one row */
+  .touch #menu #sent, .touch #menu #sent ~ #fly { grid-column: auto; }
+  .touch #menu:has(#sent) > button { padding: 12px 18px; font-size: 17px; }
+  #end { gap: 6px 12px; }
+  #end h2 { font-size: 32px; }
+  #end p { font-size: 16px; margin: 0 0 4px; }
+  #score { margin-bottom: 4px; font-size: 16px; }
+  #score th, #score td { padding: 1px 0; }
+  #score li { padding: 0 10px; }
+  #score tfoot :is(th, td) { padding-top: 2px; font-size: 20px; }
+  #end > button { padding: 9px 34px; min-height: 46px; }
+}
+@media (max-width: 480px) { .tele p:last-child { display: none; } } /* there is room for four */

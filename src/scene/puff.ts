@@ -2,7 +2,6 @@ import type { GL, Mesh, Program, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH } from "../gfx/glsl";
 import { rng } from "../math/noise";
-import { LEAP } from "../world/terrain";
 import type { Flight } from "../physics/flight";
 
 const N = 900;
@@ -22,10 +21,10 @@ export class Puff {
     }
     this.mesh = createMesh(gl, [4, 2], new Float32Array(v), new Uint32Array(idx));
     this.prog = createProgram(gl, "puff",
-      `layout(location=0) in vec4 aS; layout(location=1) in vec2 aQ; uniform mat4 uVP; uniform vec3 uCam, uExit; uniform float uAge, uPix; ${DEPTH}
+      `layout(location=0) in vec4 aS; layout(location=1) in vec2 aQ; uniform mat4 uVP; uniform vec3 uCam, uExit, uLeap; uniform float uAge, uPix; ${DEPTH}
 out vec2 vQ; out float vA; out vec3 vRel;
 void main(){
-  float dust = step(.55,aS.w), t = max(0., uAge + .16 - aS.z*.16), side = (aS.x-.5)*2.; const vec3 F = vec3(${LEAP.map((x) => x.toFixed(4)).join(",")}); vec3 R = vec3(-F.z,0.,F.x);
+  float dust = step(.55,aS.w), t = max(0., uAge + .16 - aS.z*.16), side = (aS.x-.5)*2.; vec3 F = uLeap; vec3 R = vec3(-F.z,0.,F.x);
   // the feet push back and down, so most of it goes backwards and sideways, some falls over the edge
   vec3 v = F*mix(-2.6,1.7,aS.y) + R*side*1.5 + vec3(0.,.5+2.2*aS.z*aS.y,0.); float drag = mix(.6, 3.2, dust);
   vec3 p = uExit + R*side*.22 + F*.05 + v*(1.-exp(-drag*t))/drag; p.y += .03 - mix(4.9,.35,dust)*t*t; p += vec3(1.2,.2,-.4)*dust*t*t*.5;
@@ -43,7 +42,7 @@ void main(){ float r = dot(vQ,vQ); float a = vA*smoothstep(1.,.0,r); if (a < .00
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
-    use(gl, this.prog, frame, { uAge: age });
+    use(gl, this.prog, frame, { uAge: age, uLeap: f.leap });
     drawMesh(gl, this.mesh);
     gl.depthMask(true);
     gl.disable(gl.BLEND);

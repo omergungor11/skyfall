@@ -38,4 +38,6 @@ for (const at of [0.02, 0.35, 0.95]) {
   console.log("film at", at, "fps", await fps(), await p.evaluate(() => { const c = document.querySelector("canvas")!; return c.width + "x" + c.height; }));
 }
 for (const m of ["Chase", "Helmet", "Orbit", "Film"]) { await p.keyboard.press("c"); await p.waitForTimeout(200); console.log(m, await p.textContent("#cam")); }
-await b.close();
+// Chrome sometimes leaves a helper behind that keeps the pipe open, and close() then waits for good
+await Promise.race([b.close(), new Promise((r) => setTimeout(r, 5000))]);
+process.exit();

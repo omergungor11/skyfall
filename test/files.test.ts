@@ -32,7 +32,7 @@ describe("what is downloaded", () => {
     const lay = survey(terrain, flight.samples.map((s) => s.p));
     expect(crags).toEqual(placeCrags(terrain, flight, parseShapes(new Uint8Array(gunzipSync(file("crags.bin")))), lay));
     const told = (k: Chunk) => ({ ...k, v: sha(k.v), i: sha(k.i) });
-    const read = parts.flatMap(readPart);
+    const read = parts.flatMap((p) => readPart(p));
     let n = 0;
     for (const [a, c] of columns(lay)) for (const k of mesh(lay, a, c)) expect(told(read[n++]!)).toEqual(told(k));
     expect(read.length).toBe(n);

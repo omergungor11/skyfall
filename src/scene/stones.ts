@@ -3,7 +3,7 @@
 import { fbm, noise2, rng } from "../math/noise";
 import { add, norm, scale, sub } from "../math/vec";
 import type { Vec3 } from "../math/vec";
-import { couloir, EDGE_X, heightAt, normalAt } from "../world/terrain";
+import { couloir, heightAt, normalAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import type { Flight } from "../physics/flight";
 import { keepOut } from "./keepout";
@@ -68,6 +68,7 @@ export const placeStone = (s: Stone, x: number, y: number, z: number): Vec3 => {
 export const placeStones = (t: Terrain, f: Flight): Stone[] => {
   const out: Stone[] = [];
   const rand = rng(17);
+  const { from: EDGE_X, line, rubble } = t.route;
   const put = (x: number, z: number, size: number, steepest: number, rand: () => number) => {
     const n = normalAt(t, x, z, 5);
     if (n[1] < steepest || Math.hypot(x - f.exit[0], z - f.exit[2]) < 7) return;
@@ -78,13 +79,13 @@ export const placeStones = (t: Terrain, f: Flight): Stone[] => {
     const F = Math.fround;
     out.push({ x: F(x), y: F(h - size * sunk), z: F(z), size: F(size), turn: F(rand()), tip: F(rand()), sunk: F(sunk), shape });
   };
-  for (let i = 0; i < 90000; i++) {
+  for (let i = 0; i < 30 * rubble.reach; i++) {
     // most lie in the couloir and at the foot of its walls, in drifts
-    const s = -60 + 3000 * rand();
+    const s = -60 + rubble.reach * rand();
     const off = (rand() - 0.5) * 2;
     const x = EDGE_X + s;
-    if (s > 2350 && rand() < 0.8) continue;
-    const z = couloir(Math.max(0, s)) + Math.sign(off) * Math.pow(Math.abs(off), 1.3) * 190;
+    if (s > rubble.foot && rand() < 0.8) continue;
+    const z = couloir(Math.max(0, s), line) + Math.sign(off) * Math.pow(Math.abs(off), 1.3) * 190;
     const drift = fbm(x / 38, z / 38, 3) + 0.25 * noise2(x / 9, z / 9);
     if (drift + 0.35 * rand() < 0.16) continue;
     put(x, z, Math.min(3.6, 0.16 / Math.pow(1 - rand() * 0.9985, 0.52)), 0.6, rand);
@@ -98,16 +99,17 @@ export const placeStones = (t: Terrain, f: Flight): Stone[] => {
   // stay where they were. Never nearer the low line than a few metres: no wall across it
   const more = rng(29);
   const clear = keepOut(t, f);
-  for (let i = 0; i < 170; i++) {
-    const s = 450 + 1900 * more();
+  const [near, far] = rubble.blocks;
+  for (let i = 0; i < Math.round((far - near) * (17 / 190)); i++) {
+    const s = near + (far - near) * more();
     const off = (more() < 0.5 ? -1 : 1) * (6 + 32 * more() ** 1.3);
-    const [x, z] = [EDGE_X + s, couloir(s) + off];
+    const [x, z] = [EDGE_X + s, couloir(s, line) + off];
     for (let n = 4 + Math.floor(5 * more()), lead = true; n > 0; n--, lead = false) {
       const a = more() * 6.283;
       const d = lead ? 0 : 1.4 + 3.2 * more();
       const [px, pz] = [x + Math.cos(a) * d * 1.6, z + Math.sin(a) * d * 0.8];
       const size = lead ? 0.85 + 0.45 * more() : 0.28 + 0.5 * more() ** 2;
-      if (Math.abs(pz - couloir(Math.max(0, px - EDGE_X))) < 4) continue;
+      if (Math.abs(pz - couloir(Math.max(0, px - EDGE_X), line)) < 4) continue;
       // not on the film's flight nor before its cameras
       const y = heightAt(t, px, pz);
       if ([-2, 0, 2].some((e) => clear(px + e * size, y + size, pz) || clear(px, y + size, pz + e * size))) continue;

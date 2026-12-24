@@ -227,7 +227,8 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
         }
       }
       // like those round it
-      const [n0, n1, n2] = [id[k - 1]!, id[k - S]!, id[k - S2]!].map((i) => (i >= 0 ? kind[i]! + 1 : 0)) as [number, number, number];
+      const i0 = id[k - 1]!, i1 = id[k - S]!, i2 = id[k - S2]!;
+      const n0 = i0 >= 0 ? kind[i0]! + 1 : 0, n1 = i1 >= 0 ? kind[i1]! + 1 : 0, n2 = i2 >= 0 ? kind[i2]! + 1 : 0;
       const kc = KIND + Math.min(8, Math.max(n0, n1, n2) * 2 + (was > 0 ? 1 : 0)) * 3;
       how = io.bit(kc, how ? 1 : 0) ? 1 + io.bit(kc + 1, how - 1) : 0;
       kind[v] = was = how;
@@ -241,8 +242,9 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
           let got = 0, sum = 0, least = 1e9, most = -1e9;
           for (let g = 0; g < 3; g++) {
             if (g === d) continue;
-            for (const w of [-STEP[g]!, STEP[g]!])
-              for (const o of [0, -1, 1]) {
+            for (let w = -STEP[g]!; w <= STEP[g]!; w += 2 * STEP[g]!)
+              for (let u = 0; u < 3; u++) {
+                const o = u === 2 ? 1 : 0 - u; // level, then one down, then one up
                 const i = id[k + w + o * STEP[d]!];
                 if (i === undefined || i < 0 || kind[i] !== 0 || !CROSS[pat[i]!]!.along[d]) continue;
                 const y = pos[i * 3 + d]! + o * UNIT;
@@ -261,7 +263,7 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
       }
       for (let i = 0; i < 4; i++) {
         let got = 0, sum_ = 0, least = 1e9, most = -1e9;
-        for (let d = 0; d < 3; d++) for (const w of [-STEP[d]!, STEP[d]!]) {
+        for (let d = 0; d < 3; d++) for (let w = -STEP[d]!; w <= STEP[d]!; w += 2 * STEP[d]!) {
           const j = id[k + w]!;
           if (!(j >= 0) || kind[j] !== 0) continue;
           const y = i < 2 ? s8(byt[j * 4 + i]!) : byt[j * 4 + i]!;
@@ -283,13 +285,13 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
   const tri: number[] = [];
   const far2 = (m: number, k: number) => {
     let s = 0;
-    const [p, q] = [lat[m]!, lat[k]!];
+    const p = lat[m]!, q = lat[k]!;
     const off = [(p % S) - (q % S), ((p / S2) | 0) - ((q / S2) | 0), (((p / S) | 0) % S) - (((q / S) | 0) % S)];
     for (let d = 0; d < 3; d++) s += (off[d]! * UNIT + (kind[m] ? 256 : pos[m * 3 + d]!) - (kind[k] ? 256 : pos[k * 3 + d]!)) ** 2;
     return s;
   };
   for (let i = 0, was = 0; i < quads.length; i += 5) {
-    const [a, p, c, q, how] = [quads[i]!, quads[i + 1]!, quads[i + 2]!, quads[i + 3]!, quads[i + 4]!];
+    const a = quads[i]!, p = quads[i + 1]!, c = quads[i + 2]!, q = quads[i + 3]!, how = quads[i + 4]!;
     const sure = !kind[a] && !kind[p] && !kind[c] && !kind[q];
     const d = far2(a, c) - far2(p, q);
     was = io.bit(SPLIT + (sure ? 0 : 8) + (d < 0 ? 0 : d > 0 ? 1 : 2 + was), how === 1 ? 1 : 0);
@@ -305,13 +307,15 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
   for (let i = 0; i < tri.length; i += 3) {
     const p = blk[tri[i]!]!, q = blk[tri[i + 1]!]!, r = blk[tri[i + 2]!]!;
     if (p === q || q === r || p === r) continue;
-    for (const c of [p, q, r]) {
+    for (let j = 0; j < 3; j++) {
+      const c = j === 0 ? p : j === 1 ? q : r;
       if (cellAt[c]! < 0) (cellAt[c] = own.length + cells.length), cells.push(c), wants.add(c);
       i2.push(cellAt[c]!);
     }
     const P = four(p), Q = four(q), R = four(r);
     if (P === Q || Q === R || P === R) continue;
-    for (const c of [p, q, r]) {
+    for (let j = 0; j < 3; j++) {
+      const c = j === 0 ? p : j === 1 ? q : r;
       const w = four(c);
       if (fourAt[w]! < 0) fourAt[w] = cellAt[c]!;
       i4.push(fourAt[w]!);
@@ -330,7 +334,7 @@ const chunk = (io: Coder, src: { k: Chunk; raw: Raw } | null): Chunk => {
       else {
         let got = 0, s = 0;
         const g = i < 3 ? base[i]! + guess[b * 3 + i]! / many[b]! : 0;
-        for (let d = 0; d < 3; d++) for (const w of [-BSTEP[d]!, BSTEP[d]!]) {
+        for (let d = 0; d < 3; d++) for (let w = -BSTEP[d]!; w <= BSTEP[d]!; w += 2 * BSTEP[d]!) {
           const j = b + w;
           if (!done.has(j)) continue;
           got++;
@@ -455,7 +459,12 @@ export const openWalls = (file: ArrayBuffer): { parts: Part[]; crags: Crag[] } =
   if (at !== file.byteLength) throw new Error("the walls' file has the wrong size");
   return { parts, crags };
 };
-export const readPart = ({ n, bytes }: Part): Chunk[] => {
+/** `told` is called after every chunk. */
+export const readPart = ({ n, bytes }: Part, told = () => {}): Chunk[] => {
   const io = new Reader(bytes, CONTEXTS);
-  return Array.from({ length: n }, () => chunk(io, null));
+  return Array.from({ length: n }, () => {
+    const c = chunk(io, null);
+    told();
+    return c;
+  });
 };

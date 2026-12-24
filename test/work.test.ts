@@ -65,6 +65,17 @@ describe("work for other threads", () => {
     expect(slow?.v).toBeNull();
     expect(slow!.s).toBeLessThan(PATIENCE.all + 1);
   });
+  it("waits for workers that take long over a job, as long as they are heard from", async () => {
+    const busy = (beats: boolean): Hand => {
+      const w: Hand = { onmessage: null, onerror: null, onmessageerror: null, terminate: () => clearInterval(id), postMessage: (m) => void (typeof m === "number" && setTimeout(() => say(m * 2), 40_000)) };
+      const say = (data: unknown) => w.onmessage?.call(w as Worker, { data } as MessageEvent);
+      const id = setInterval(() => beats && say(AT_WORK), 3000);
+      return w;
+    };
+    const slow = await see(share("t", 4, () => busy(true), {}, jobs.slice(0, 4)));
+    expect(slow?.v).toEqual(want.slice(0, 4));
+    expect((await see(share("t", 4, () => busy(false), {}, jobs.slice(0, 4))))?.v).toBeNull();
+  });
   it("is done on this thread when its only worker fails or says nothing", async () => {
     for (const bad of ["throws", "garbled", "silent"] as const) expect((await see(ask("t", () => hand(bad), 4, () => 7)))?.v).toBe(7);
     expect((await see(ask("t", () => { throw new Error("no"); }, 4, () => 7)))?.v).toBe(7);

@@ -68,3 +68,11 @@
 - Yüklü makinede süre sınırlı testler düşer: `pnpm test --maxWorkers=3`. `play`'in uçuş fps'i de makine yüküyle 15'e iner; `level.ts` COST'u sakin makinede ölç.
 - TAA'da kare gecikince canvas boyutu değil `r.scale` küçülür; çözünürlük düştü mü diye canvas'a bakma.
 - İki kol aynı dosyaya aynı adı eklerse git çakışma demeden birleştirir: her merge'den sonra typecheck.
+- Duvarı yalnız karşıdan değil tepeden de değerlendir (chase 9-12 sn): katman çizgileri orada kontur çizgisine sıkışır, kaya erimiş mum gibi görünür. `land.ts` bakış yönüne göre izdüşüm seçer; karşıdan (film 5, 18, 66. sn) değişmemeli.
+- Shader terimi ayıklarken derlenmiş bundle'ın metnini tarayıcıda değiştir (`page.route`): yeniden build gerekmez, eski ve yeni yan yana alınır.
+- Gölgedeki ışık `gfx/skylight.ts` `AMBIENT`'tan gelir: malzemede `ambient(P, n, ao)` çağır, `SKYLIGHT` sabitini yalnız duman, serpinti ve toz kullanır. `land.ts` parça shader'ında 16 sampler'ın 15'i dolu.
+- `scene/casts.ts` gölge haritasına yalnız gölge düşüren (ağaç, kaya, ev) çizilir, zemin çizilmez; harita yalnız OCCLUSION geçişinde okunur. Yeni bir büyük nesne eklenince `cast()` de yaz. `uShade`'i `remembered(dist)` ile çarp, yoksa 300 m içinde ağaç iki kez gölge düşürür.
+- GLSL'de `cast` ayrılmış sözcük. `depthExp()` 40 ölçek yüksekliğinde sayımı keser: ince bir katman (pus) için `clouds.ts` `crossed()`, yoksa iki km yukarıdan siyah kareler çıkar.
+- Köşesi kameranın arkasında kalan upuzun üçgenin derinliği köşelerden bulunamaz (`logz`), görünen kısmı kırpılır: duvarsız zeminde bu yüzden `TALL` ile piksel başına derinlik yazılır (`land.ts`).
+- Firefox ve WebKit denetimleri sesi hoparlöre verir (Playwright yalnız Chrome'u susturur): yeni betikte `scripts/quiet.ts` `QUIET`'i init script yap.
+- Denetim olağandan çok uzarsa önce `pmset -g log`'a bak: kapağı kapalı Mac uyur ve testler zaman aşımına düşer.

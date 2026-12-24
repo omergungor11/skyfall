@@ -14,6 +14,7 @@ import type { Steps } from "../steps";
 import { Scree } from "../scene/scree";
 import { readStones } from "../scene/stones";
 import { Land, prepare, warmLand } from "../scene/land";
+import { Casts, CASTSHADOW } from "../scene/casts";
 import { Chalets } from "../scene/chalets";
 import { Crags } from "../scene/crags";
 import { Solids } from "../play/hit";
@@ -21,11 +22,14 @@ import type { Walls } from "../play/walls";
 import { Water } from "../scene/water";
 import { Hero } from "../scene/hero";
 import { Puff } from "../scene/puff";
+import { Gates } from "../scene/gates";
 import { Spray } from "../scene/spray";
 import type { Touch } from "../play/near";
+import type { Gate } from "../play/mode";
 import { cloudVolume, Flecks, Grass, Rocks, Smoke, Trees } from "../scene/things";
 import type { World } from "../world/load";
 import type { Terrain } from "../world/terrain";
+import { sampleFlight } from "../film/director";
 import type { Flight, Sample } from "../physics/flight";
 import { heightAt } from "../world/terrain";
 import { add, clamp, cross, dot, invert4, len, lookAt, mix, mul4, norm, ortho, perspective, scale, smoothstep, sub } from "../math/vec";
@@ -56,6 +60,10 @@ export interface FrameState {
   cut?: string;
   /** a player's flight close to the mountain: how close (0..1), and where the suit's air has touched it lately */
   near?: { grip: number; /** something is just going by, 0..1 */ burst: number; touches: readonly Touch[] };
+  /** a player's flight has rings to fly through */
+  gates?: readonly Gate[];
+  /** and an earlier one beside it: its record and its own clock */
+  ghost?: { flight: Flight; t: number } | null;
 }
 
 /** What the address asks for, read once. */
@@ -93,6 +101,7 @@ const rays = (c: Camera, fwd: Vec3, up: Vec3, aspect: number, jit: readonly numb
 export class Renderer {
   land!: Land;
   private hero!: Hero;
+  private ghost!: Hero;
   private trees!: Trees;
   private rocks!: Rocks;
   crags!: Crags;
@@ -102,9 +111,11 @@ export class Renderer {
   private smoke!: Smoke;
   private flecks!: Flecks;
   private puff!: Puff;
+  private gates!: Gates;
   private spray!: Spray;
   private volume!: Tex;
   private shadow!: Target;
+  private casts!: Casts;
   private p!: Record<string, Program>;
   private msaa!: Target;
   private scene!: Target;
@@ -154,8 +165,10 @@ export class Renderer {
     this.smoke = new Smoke(gl);
     this.flecks = new Flecks(gl);
     this.puff = new Puff(gl);
+    this.gates = new Gates(gl);
     this.spray = new Spray(gl);
     this.shadow = createTarget(gl, Q.shadow, Q.shadow, null, "shadow");
+    this.casts = new Casts(gl);
     this.maxSamples = gl.getParameter(gl.MAX_SAMPLES) as number;
     const mk = (n: string, fs: string) => createProgram(gl, n, FULLSCREEN, fs);
     this.p = {
@@ -188,6 +201,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.land = new Land(gl, terrain, yield* prepare(gl, world));
     yield "land";
     this.hero = new Hero(gl, yield* take(world.body));
+    this.ghost = this.hero.twin();
     yield "pilot";
     const wood = yield* take(world.wood);
     const stones = readStones(wood.stones);
@@ -335,7 +349,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const grip = f.near?.grip ?? 0;
     const frame: Record<string, UniformValue> = {
       uCam: cam, uVP: vp, uTime: f.time, uHero: heroRel, uFocus: f.sample.p, uShadowM: shadowM, uShadow: this.shadow.depth!,
-      uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uDetail: this.land.maps.uDetail!, uRes: [iw, ih],
+      uSunVis: this.sunAt(f.sample.p), uExit: this.flight.exit, uLeap: this.flight.leap, uDetail: this.land.maps.uDetail!, uGlow: this.land.maps.uGlow!, uRes: [iw, ih],
       uCamVel: scale(sub(cam, f.prevCam.eye), f.near ? 60 / Math.sqrt(150 * Math.max(1e-4, f.time - f.prevSample.t)) : 60), uPix: (2 * Math.tan((f.cam.fov * Math.PI) / 360)) / ih,
       uFleck: smoothstep(500, 1300, cam[1]) * 0.8 + 0.06 + 0.7 * grip, uNear: grip, uMip: Math.log2(iw / w),
       uThin: taa ? 1 : 0,
@@ -348,6 +362,13 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     gl.disable(gl.CULL_FACE);
     this.hero.drawShadow(frame);
 
+    const casts = this.casts.draw(cam, fwd, (set, inside, near) => {
+      set.uTime = f.time;
+      this.trees.cast(set, inside);
+      this.rocks.cast(set, inside, near);
+      this.chalets.cast(set, inside);
+    });
+
     bind(gl, this.msaa);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -359,11 +380,20 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     this.crags.draw(frame, this.land.maps, cam, see, h / 2 / Math.tan((f.cam.fov * Math.PI) / 360));
     this.chalets.draw(frame, this.land.maps);
     this.water.draw(frame, this.land.maps, cam, see);
-    this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]));
-    this.trees.draw(frame, this.land.maps, cam, see, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
+    this.grass.draw(frame, this.land.maps, cam, cam[1] - heightAt(this.terrain, cam[0], cam[2]), this.flight, f.time);
+    this.trees.draw(frame, this.land.maps, cam, 1 / Math.tan((f.cam.fov * Math.PI) / 360) / 1.7);
+    if (f.gates) this.gates.draw(frame, this.land.maps, f.gates, see, this.terrain, (p) => this.sunAt(p));
     use(gl, this.p.sky!, frame, { uInv: invert4(vp) });
     gl.disable(gl.CULL_FACE);
     fullscreen(gl);
+    // someone else's place is never where the player or the camera is
+    const other = f.ghost && sampleFlight(f.ghost.flight, f.ghost.t);
+    const there = other && { ...frame, uHero: sub(other.p, cam) };
+    const shown = other ? smoothstep(2.5, 9, len(there!.uHero)) * smoothstep(1.5, 6, len(sub(other.p, f.sample.p))) * smoothstep(0, 1, f.ghost!.flight.events.end - f.ghost!.t) : 0;
+    if (shown > 0) {
+      this.ghost.update(other!, f.ghost!.flight, this.terrain);
+      this.ghost.drawGhost(there!, shown);
+    } else this.ghost.forget();
     this.smoke.update(this.flight, f.time, cam);
     this.smoke.draw(frame, this.land.maps);
     this.flecks.draw(frame, grip);
@@ -383,6 +413,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
       this.open(this.vel, f.bars, false);
       gl.depthMask(false);
       if (!f.cam.hideHero) this.hero.drawVelocity(frame, still, jit, cut);
+      if (shown > 0) this.ghost.drawDrift(there!, still, jit, cut);
       gl.depthMask(true);
     }
 
@@ -398,7 +429,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
     const zoom = 1 / Math.tan((f.cam.fov * Math.PI) / 360);
     bind(gl, this.ao);
     this.open(this.ao, f.bars);
-    use(gl, this.p.ao!, frame, src, { uZoom: zoom, uMip: 0, uSeed: dither, uCoarse: w / iw });
+    use(gl, this.p.ao!, frame, src, casts, { uZoom: zoom, uMip: 0, uSeed: dither, uCoarse: w / iw });
     fullscreen(gl);
 
     // the marches above are dithered; average each pattern away without crossing an edge in depth
@@ -486,7 +517,7 @@ s += texture(uSrc,uv+e)+texture(uSrc,uv-e)+texture(uSrc,uv+vec2(e.x,-e.y))+textu
 
 // Horizon-based ambient occlusion, half resolution: seats boulders, trees and limbs on what they touch.
 const OCCLUSION = `out vec4 o; uniform sampler2D uDepth; uniform mat4 uVP; uniform vec2 uRes; uniform vec3 uHero; uniform float uZoom, uSeed, uCoarse; // uCoarse: output pixels per drawn one; coarser depth needs more room before it counts as a shadow
-${DEPTH}${NOISE}${REL}
+${DEPTH}${NOISE}${REL}${CASTSHADOW}
 const vec3 SUN = vec3(${SUN.map((x) => x.toFixed(6)).join(",")});
 // always read and rebuild at texel centres: a half-res pixel otherwise sits exactly between four
 vec3 at(vec2 p){ ivec2 i = clamp(ivec2(p*uRes), ivec2(0), ivec2(uRes)-1); return rel((vec2(i)+.5)/uRes, viewZ(texelFetch(uDepth,i,0).r)); }
@@ -503,9 +534,11 @@ void main(){
         if (z < 260. && dot(rel(s,zz)-P, N) < .03*t + z*.002) continue; // flat ground seen at a low angle: one pixel of it spans more depth than the ray has climbed
         lit = smoothstep(.55,1.,k); break; } }
     o.g = mix(lit, 1., smoothstep(900.,1400.,z)); }
+  o.g = min(o.g, castShadow(P, fract(ign(gl_FragCoord.xy+uSeed*3.3)), fract(ign(gl_FragCoord.yx+uSeed*1.9))));
 #if ${Q.ao[0]}
   if (z > 260.) return;
-  float R = mix(.35, 1.6, smoothstep(2.,25.,z)), pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
+  float R = mix(.35, 1.6, smoothstep(2.,25.,z)); R = min(R, mix(.24, 1.6, smoothstep(1.3,2.2,distance(P,uHero)))); // on a person, what is a hand away counts, not a metre
+  float pr = min(.09, R*uZoom*.5/z); if (pr*uRes.y < 1.5) return;
   float th = ign(gl_FragCoord.xy+uSeed*5.588)*1.5708, j = fract(ign(gl_FragCoord.yx+uSeed*3.1)+.5), occ = 0.;
   for(int k=0;k<${Q.ao[0]};k++){ vec2 dir = vec2(cos(th),sin(th)); th += ${(6.2832 / Math.max(1, Q.ao[0])).toFixed(4)}; float m = 0.;
     for(int i=0;i<${Q.ao[1]};i++){ float r = (float(i)+.3+.7*j)/${Q.ao[1]}.; vec3 v = at(uv + dir*vec2(uRes.y/uRes.x,1.)*pr*r) - P; float l = length(v); m = max(m, (dot(v,N)/max(l,1e-3)-.12)*smoothstep(R*1.6,R*.4,l)); }

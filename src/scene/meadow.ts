@@ -34,10 +34,12 @@ vec3 meadowGround(vec3 alb, vec2 w, float amount, float flat_, float dist, float
   vec3 col = alb*m.tint;
   // tufts and bare bits close to, the speckle of flowers a little further
   float near = exp(-dist/70.);
-  if (near > .03) col *= 1. + ((c-.5)*.5 + textureLod(uDetail, w/.9+.4, log2(max(1., dist/4.))).b - .5)*1.2*near*(1.-.6*m.mown);
+  float tuft = near > .03 ? textureLod(uDetail, w/.9+.4, log2(max(1., dist/4.))).b : .5;
+  if (near > .03) col *= 1. + ((c-.5)*.5 + tuft - .5)*1.2*near*(1.-.6*m.mown);
   if (m.drift > 0.) {
     float speck = exp(-dist/90.);
     float dots = speck > .05 ? smoothstep(.62,.74, textureLod(uDetail, w/3.1+.23, log2(max(1., dist/8.))).b) : 0.;
+    dots = mix(dots, smoothstep(.70,.80, tuft)*.8, smoothstep(26.,9.,dist)); // patches of flowers from afar, close by one by one
     col = mix(col, m.bloom*.55, m.drift*mix(.035, dots*.3, speck));
   }
   return mix(alb, col, amount);

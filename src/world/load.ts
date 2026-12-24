@@ -14,6 +14,8 @@ import type { Ground, Heights, Seeds, Wood } from "./ground";
 import { openWalls, readPart } from "./wallfile";
 import type { Part } from "./wallfile";
 import { ask, share } from "./work";
+import { ROUTES } from "./routes";
+import type { RouteId } from "./routes";
 
 /** Everything the picture is built from, each piece on its way until its own moment. */
 export interface World {
@@ -41,7 +43,7 @@ const helper = {
 const readWalls = async (file: Blob) => {
   const { parts, crags } = openWalls(await file.arrayBuffer());
   const read = await share<Part, Chunk[]>("Reading the cliffs", parts.length, helper.walls, null, parts);
-  return { chunks: (read ?? parts.map(readPart)).flat(), crags };
+  return { chunks: (read ?? parts.map((p) => readPart(p))).flat(), crags };
 };
 /** The same worked out here, which takes several times as long. */
 const carveWalls = async ({ terrain, flight, lay }: Ground, shapes: Shape[]) => {
@@ -51,7 +53,7 @@ const carveWalls = async ({ terrain, flight, lay }: Ground, shapes: Shape[]) => 
 };
 
 /** Sends for everything at once. `side` and `sun` are for the shade of the wood. */
-export const loadWorld = (progress: (share: number) => void, side: number, sun: Vec3): World => {
+export const loadWorld = (progress: (share: number) => void, side: number, sun: Vec3, route: RouteId = "a"): World => {
   heard.progress = progress;
   const picture = async (name: Name) => {
     const b = await get(name);
@@ -60,10 +62,10 @@ export const loadWorld = (progress: (share: number) => void, side: number, sun: 
     });
   };
   // in the order they stand in line: first whatever still takes long once it is here
-  const files = Promise.all(heights).then(([base, strip, far]): Heights => ({ base, strip, far }));
+  const files = Promise.all(heights).then(([base, strip, far]): Heights => ({ base, strip, far, route }));
   const seeds = Promise.all([files, get("wood.bin")]).then(([heights, wood]): Seeds => ({ heights, wood, side, sun }));
   const shapes = get("crags.bin").then(open).then(parseShapes);
-  const file = get("walls.bin");
+  const file = get(ROUTES[route].walls);
   const photo = { base: picture(Q.coarse.photo ? "base-half.avif" : "base.avif"), strip: picture("strip.avif"), far: picture("far.avif") };
   const ground = files.then((f) => ask<Ground>("Laying the ground", helper.ground, f, () => layGround(f)));
   return {

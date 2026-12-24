@@ -2,14 +2,19 @@
 
 A wingsuit flight that runs in your browser: fly it yourself, or watch the two-minute film. A pilot jumps off a cliff at 3,314 m on the west side of the Jungfrau, dives down the face about ten metres above the rock at the closest, shoots over a second cliff, opens a parachute and lands in a meadow 2,300 m below.
 
+**[Play it](https://skyfall-wingsuit.vercel.app)** — the first visit loads about 21 MB.
+
 The mountain is real: measured heights and aerial photographs of the Swiss Alps, relit for the time of day in the film. Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the pilot, trees, clouds, snow and sound are generated in code. There are no runtime dependencies.
 
 ![The jump](docs/edge.jpg)
+![Through a gate on the face](docs/gates.jpg)
 ![The face under the exit](docs/wall.jpg)
 ![Close to the rock](docs/close.jpg)
 ![Low over snow and heath](docs/low.jpg)
 ![Off the mountain](docs/cliff.jpg)
+![The second route, off the lower cliff](docs/lower.jpg)
 ![Under the parachute](docs/valley.jpg)
+![Coming in over the meadow](docs/meadow.jpg)
 
 ## Run it
 
@@ -22,9 +27,21 @@ pnpm install
 pnpm dev
 ```
 
-Open the printed address in a desktop browser with WebGL2 and AVIF pictures, and choose **Fly it yourself** or **Watch the film**. The first visit loads about 21 MB (18 MB on the low picture). It has been tried in Chrome only so far.
+Open the printed address in a desktop browser with WebGL2 and AVIF pictures, and choose **Fly it yourself** or **Watch the film**. The first visit loads about 21 MB (18 MB on the low picture). It has been tried in Chrome, Firefox and WebKit, the engine of Safari, on one Mac; not yet on a real phone.
 
-**Picture** on the title screen has three levels. Auto picks one with a test of about 0.2 seconds on the first visit. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can; if that is not enough, the next visit starts one level lower. Phones and tablets play the film; flying needs a keyboard.
+**Picture** on the title screen has three levels. Auto picks one with a test of about 0.2 seconds on the first visit. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can; if that is not enough, the next visit starts one level lower. Phones and tablets start on low.
+
+**Two cliffs.** The long flight starts at the top of the face and takes about a minute in the suit. The short drop, off a lower cliff at about 1,750 m, takes 15 seconds. The film belongs to the first.
+
+**A score.** Orange gates stand along both lines, and a circle lies on the meadow. A flight gives up to 10,000 points: 4,000 for the gates, 2,000 for passing close to the rock, 1,500 for speed, 1,500 for landing near the circle and 1,000 for a soft touchdown. The five best flights of each cliff are kept in your browser, and the best one flies beside you as a ghost. **Share this flight** makes a link: whoever opens it watches your flight, flown again from your key presses.
+
+**In English and Turkish**, chosen by the browser's language or the button in the corner; `?lang=tr` and `?lang=en` fix it.
+
+**Without a connection.** On the published page, *Save for offline* keeps the chosen cliff on the device. Nothing is kept unless you ask.
+
+**In your own page.** Put it in an `iframe`; [public/embed.html](public/embed.html) shows how. `?fps` adds a readout of the frame rate.
+
+**On a phone** drag anywhere to steer: up dives, down pulls up, sideways turns. The round button jumps, then opens the parachute.
 
 | Key | Flying | Film |
 |---|---|---|
@@ -70,7 +87,10 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 - fresh snow by altitude, slope and the ledges visible in the photograph
 - about 183,000 trees of five kinds, standing where the photograph shows forest; the farm at the landing stands where it really is
 - 27 streams found from the heights and the photograph, with flow, foam and gravel banks
-- meadows with mown fields, seed heads and flowers
+- meadows with mown fields, tufts of grass, seed heads and flowers
+- close by, a tree is branches hung with shoots that are painted on the graphics card at load; far off it is a picture of itself, taken from 16 directions, so nothing more is downloaded
+- the light of the sky comes from its own sides, warm towards the sun and blue away from it, and the ground colours what faces down
+- two shadow maps, to 60 and to 300 m, keep the shadow of a tree when the tree itself leaves the picture
 - closed-form atmospheric scattering shared by sky and haze
 - the pilot is modelled as a volume: distance functions for body, harness, gloves, boots and helmet are turned into one 190,000-triangle mesh at load (fewer on lower levels), then skinned on the GPU
 - folds follow the pose at elbow, shoulder, waist and knee, computed the same way for shape and for shading
@@ -99,7 +119,7 @@ pnpm test        # physics limits, a simple bot flying with four keys, and every
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, `pnpm menu` goes through the title screen, the picture levels and phones, `pnpm exec tsx scripts/weight.ts --query "level=high"` measures download, time to the menu, graphics memory and draw calls, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, `pnpm menu` goes through the title screen, the picture levels and phones, `pnpm exec tsx scripts/weight.ts --query "level=high"` measures download, time to the menu, graphics memory and draw calls, `pnpm exec tsx scripts/browsers.ts firefox` (or `webkit`) walks through the game in another engine, `pnpm exec tsx scripts/clip.ts` cuts the short video with sound, `pnpm exec tsx scripts/card.ts` takes the picture for links, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
 
 ## Rebuilding the terrain
 
@@ -121,6 +141,25 @@ The last four make the half-size photograph for the low level, the carved walls 
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
 ## Versions
+
+**v1.1**
+
+- a score: gates to fly through, points for closeness, speed and landing, your five best flights, and the best of them beside you as a ghost
+- a link that lets somebody else watch your flight
+- a second route: a short, steep drop off the lower cliff
+- trees with real branches from close by and real crowns on the broad-leaved ones; tufts of grass, now on low too
+- light that depends on where it comes from, shadows that stay when the camera turns, footprints on the ledge, thin mist in the valley
+- Turkish; a copy to keep offline; a page that behaves inside another page; the menu by keyboard alone; calmer cameras for whoever has asked their system for less motion
+- fixed: with no walls loaded, part of a sheer cliff could be missing under the pilot; hints ran into the flight data on small windows
+- faster than v1.0 for all that: clouds no longer look up detail where there is no cloud. The heaviest moment, film second 38, takes 9.8 ms on high, where v1.0 took 11.8, and 5.2 ms on low, where it took 5.9 (2160x1215, Apple M5); graphics memory is 317 and 157 MB, and the first visit still loads about 21 MB
+
+**v1.0** (came out as part of v1.1)
+
+- W and A or D together make a diving turn; before, the dive took away the lift that the turn needs, and the cameras first swung the wrong way
+- flying on phones and tablets, with a thumb
+- Firefox draws the ground as it should, and reads the cliffs three times faster; the menu and the film bar stand right in Safari
+- rock seen from above looks broken, not molten
+- the sources of the ground are named on the title screen
 
 **v0.9** (23 December 2026)
 - three picture levels, chosen by a short test or by hand; high looks as v0.8 did
@@ -192,14 +231,15 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 
 **Known rough edges**
 - measured on one computer only, an Apple M5, in Chrome: the low level is made for weaker computers but has not run on one yet
-- on low, autumn trees look bulky from about 100 m, the meadow has no grass, and a wing can touch rock up to a metre from where it is drawn
-- the slope right under the jump still looks too smooth and rounded from close by
+- on low, a wing can touch rock up to a metre from where it is drawn
+- the slope right under the jump still looks rounded from close by, and so do the big boulders in the meadow
+- the leaves of broad-leaved trees look flat from about 15 m
+- the shadow of rock that stands out of a wall goes when the rock leaves the picture
 - tree crowns, bushes, houses and fences do not stop you
 - the closeness effects fade out above about eight metres
 
 **Next**
 - a public demo, tried in more browsers and on weaker computers
-- trees that hold up from close by
 - water that looks deep from close by
 - houses, fences and water that you can touch
 

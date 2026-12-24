@@ -16,6 +16,21 @@ interface Way {
 /** `?pack=bc1|etc|none` tries the ways this computer would not choose by itself */
 const asked = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("pack");
 
+/** Firefox keeps RGTC in single pictures only, not in layers, and says so only when asked to make one. */
+const layered = new WeakMap<GL, boolean>();
+const takesLayers = (gl: GL, internal: number): boolean => {
+  const known = layered.get(gl);
+  if (known !== undefined) return known;
+  while (gl.getError() !== gl.NO_ERROR && !gl.isContextLost());
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, internal, 4, 4, 2);
+  const yes = gl.getError() === gl.NO_ERROR;
+  gl.deleteTexture(t);
+  layered.set(gl, yes);
+  return yes;
+};
+
 /** How this card can keep such a picture, or null. */
 const wayFor = (gl: GL, kind: Kind): Way | null => {
   if (asked === "none") return null;
@@ -25,7 +40,7 @@ const wayFor = (gl: GL, kind: Kind): Way | null => {
       return x && { internal: x.COMPRESSED_RED_RGTC1_EXT, bytes: 8, code: BC4 };
     } else if (kind === "pair") {
       const x = gl.getExtension("EXT_texture_compression_rgtc");
-      if (x) return { internal: x.COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT, bytes: 16, code: BC5 };
+      if (x && takesLayers(gl, x.COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT)) return { internal: x.COMPRESSED_SIGNED_RED_GREEN_RGTC2_EXT, bytes: 16, code: BC5 };
     } else {
       const y = kind === "fine" && asked !== "bc1" && gl.getExtension("EXT_texture_compression_bptc");
       if (y) return { internal: y.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT, bytes: 16, code: BC7 };

@@ -1,6 +1,7 @@
 import type { GL, Mesh, Program, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, use } from "../gfx/gl";
 import { ATMOS, DEPTH, NOISE } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { GRADE } from "../gfx/grade";
 import { Q } from "../gfx/quality";
 import { SHADOW } from "./land";
@@ -135,11 +136,14 @@ const moving = (vs: string) => {
   return `out vec4 vNow, vWas;\n${src.replace("void main()", "void shape()")}
 void main(){ ${now.join(" ")} shape(); vNow = gl_Position; ${was.join(" ")} shape(); vWas = gl_Position; float w = vNow.w; gl_Position = vec4(vNow.xy, (2.*log2(w - min(${PROUD}, w*.5) + 1.)*LC - 1.)*w, w); }`;
 };
+/** The same for a pilot too far off for one limb's own motion to count: worked out once, and moved as a whole. */
+const drifting = (vs: string) => `out vec4 vNow, vWas; uniform mat4 uVPWas; uniform vec3 uHeroWas;\n${vs.replace("void main()", "void shape()")}
+void main(){ shape(); vNow = gl_Position; vWas = uVPWas*vec4(vRel-uHero+uHeroWas,1.); float w = vNow.w; gl_Position = vec4(vNow.xy, (2.*log2(w - min(${PROUD}, w*.5) + 1.)*LC - 1.)*w, w); }`;
 const VELOCITY = `in vec4 vNow, vWas; out vec4 o; uniform vec2 uJit;
 void main(){ o = vec4((vNow.xy/vNow.w)*.5 - uJit - (vWas.xy/vWas.w)*.5, 0., 1.); }`;
 
 const FS = `in vec3 vRel, vN, vB, vC; in float vPart, vAO; out vec4 o; uniform float uSunVis, uTime, uInflate, uPix; uniform vec3 uCam; uniform sampler2D uDetail;
-${ATMOS}${NOISE}${SHADOW}${SUIT_FOLDS}${WING_FOLDS.replace(NOISES, "")}
+${ATMOS}${AMBIENT}${NOISE}${SHADOW}${SUIT_FOLDS}${WING_FOLDS.replace(NOISES, "")}
 const vec3 RED = vec3(.46,.012,.015), INK = vec3(.020,.0215,.025), CHALK = vec3(.66,.67,.69), GREY = vec3(.085,.09,.10), WEB = vec3(.050,.052,.056);
 float band(float x, float w){ float a = fwidth(x)+1e-5; return smoothstep(w+a, w-a, abs(x)); }
 float ggx(float nh, float r){ float a = r*r; a *= a; float d = nh*nh*(a-1.)+1.; return a/(PI*d*d); }
@@ -281,11 +285,7 @@ void main(){
   float cs = heroShadow(vRel + Ng*(suit_ ? mix(.028,.010,smoothstep(.0,.45,dot(Ng,SUN))) : .010), .0008); float sh = mix(cs, 1., part == 11 ? .6 : 0.)*uSunVis;
   float nlr = dot(N,SUN), nl = max(0.,nlr), nv = max(.02,dot(N,V)); vec3 Hv = normalize(SUN+V); float nh = max(0.,dot(N,Hv)), vh = max(0.,dot(V,Hv));
   float snowy = smoothstep(700.,1300.,uCam.y);
-  vec3 snow = SUNLIGHT*.13*uSunVis, amb;
-  if (suit_) { // sky above, sunlit snow or grass below, the bright side of the valley against the dark wall
-    vec3 low = mix(snow*vec3(.45,.55,.28), snow*vec3(.95,1.,1.12), snowy)+SKYLIGHT*.30; amb = mix(low, SKYLIGHT*1.55, smoothstep(-1.,1.,N.y));
-    amb *= .92+.42*dot(N, vec3(.62,.12,-.77)); amb *= 1.25;
-  } else amb = mix(snow*vec3(.8,.85,1.), SKYLIGHT*1.5, .5+.5*N.y)*1.4;
+  vec3 snow = SUNLIGHT*.13*uSunVis, amb = ambient(vRel+uCam, N, 1.)*1.25; // sky above, sunlit snow or grass below
   ao = ao*ao*.75+.25*ao;
   nl *= clamp((dot(Ng,SUN)+.12)*6.,0.,1.);
   vec3 dif = alb*(1.-metal), F0 = mix(vec3(f0), alb, metal);
@@ -311,6 +311,14 @@ void main(){
     float Fc = .05+.95*pow(1.-nv,5.); col = col*(1.-Fc) + SKYLIGHT*.3*Fc;
   }
   o = vec4(aerial(min(col,vec3(300.)), uCam.y, -V, dist),0.);
+}`;
+/** An earlier flight beside the player's: the same pilot in plain blue. The mountain shows through, but never the far side of the body. */
+const GHOST = `in vec3 vRel; out vec4 o; uniform float uSunVis; uniform vec3 uCam;
+${ATMOS}${AMBIENT}
+void main(){
+  float dist = length(vRel); vec3 V = -vRel/dist, N = normalize(cross(dFdx(vRel), dFdy(vRel))); if (dot(N,V) < 0.) N = -N;
+  vec3 alb = mix(vec3(.030,.095,.22), vec3(.22,.32,.42), pow(1.-max(0.,dot(N,V)),2.)); float nl = dot(N,SUN); vec3 direct = alb/PI*SUNLIGHT*(max(0.,nl)+.4*max(0.,-nl))*uSunVis;
+  vec3 col = direct + alb/PI*ambient(vRel+uCam, N, 1.)*.9; o = vec4(aerial(col, uCam.y, -V, dist), sunShare(direct, col));
 }`;
 /** Drawn after the lens pass, into light; where a level has no such pass they come last and are graded here. */
 const LINES = `${DEPTH}${Q.lens[0] + Q.lens[1] > 0 ? "" : GRADE}uniform sampler2D uDepth; uniform vec2 uRes, uJit;
@@ -375,14 +383,41 @@ export class Hero {
     this.lines = createProgram(gl, "lines", CANOPY_VS, LINES);
     this.firstLine = c.lines;
     // the shadow pass must not reference the shadow map it is writing
-    this.progs = [FS, "void main(){}", VELOCITY].map((fs) => {
-      const vs = (v: string) => (fs === FS ? v : "#define BARE\n" + (fs === VELOCITY ? moving(v) : v)); // no normals where only the place counts
+    this.progs = ([[FS], ["void main(){}"], [VELOCITY, moving], [GHOST], [VELOCITY, drifting]] as [string, ((v: string) => string)?][]).map(([fs, turn]) => {
+      const vs = (v: string) => (fs === FS ? v : "#define BARE\n" + (turn ? turn(v) : v)); // no normals where only the place counts
       return {
         body: createProgram(gl, "body", vs(BODY_VS), fs),
         wing: createProgram(gl, "wing", vs(WING_VS), fs),
         sail: createProgram(gl, "sail", vs(CANOPY_VS), fs),
       };
     });
+  }
+  /** Another pilot from the same meshes and programs, with a pose and a past of their own. */
+  twin(): Hero {
+    return Object.assign(Object.create(this) as Hero, { u: {}, was: {}, moved: {}, flying: false });
+  }
+  /** Over what is there already. `seen`: 0 gone .. 1 as much there as a ghost gets. */
+  drawGhost(frame: U, seen: number) {
+    const gl = this.gl;
+    this.u.uShadowPass = 0;
+    gl.colorMask(false, false, false, false);
+    this.pass(3, frame, this.u, true); // the near side alone
+    gl.colorMask(true, true, true, true);
+    gl.enable(gl.BLEND);
+    gl.blendColor(0, 0, 0, 0.62 * seen);
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    this.pass(3, frame, this.u, true);
+    gl.disable(gl.BLEND);
+  }
+  /** `drawVelocity` for a ghost, at half its cost. */
+  drawDrift(frame: U, vp: Float32Array, jit: number[], cut: boolean) {
+    const past = !cut && this.was.uVPWas ? this.was : { uVPWas: vp, uHeroWas: frame.uHero! };
+    this.pass(4, frame, { ...this.u, ...past, uJit: jit }, true);
+    this.was = { uVPWas: vp, uHeroWas: frame.uHero! };
+  }
+  /** Not drawn this time: the next time it comes from nowhere. */
+  forget() {
+    this.was = {};
   }
   /** For the folds: which way and how far each joint is bent, in the bind space of the limb above it. */
   private folds(bones: Float32Array) {

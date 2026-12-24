@@ -1,10 +1,13 @@
 import type { GL, Mesh, Program, UniformValue } from "../gfx/gl";
 import { createMesh, createProgram, drawMesh, frustum, use } from "../gfx/gl";
 import { ATMOS, DEPTH, HEIGHT, NOISE } from "../gfx/glsl";
+import { AMBIENT } from "../gfx/skylight";
 import { heightAt } from "../world/terrain";
 import type { Terrain } from "../world/terrain";
 import { rng } from "../math/noise";
 import type { Vec3 } from "../math/vec";
+import { CAST, REMEMBERED } from "./casts";
+import type { Inside } from "./casts";
 import { CLOUDSHADE } from "./land";
 import { inStream } from "./water";
 
@@ -25,6 +28,7 @@ export class Chalets {
   private hi: Vec3 = [-1e9, -1e9, -1e9];
   private mesh: Mesh;
   private prog: Program;
+  private shadow: Program;
   constructor(private gl: GL, t: Terrain) {
     const v: number[] = [];
     const rand = rng(23);
@@ -179,10 +183,12 @@ export class Chalets {
 
     for (let i = 0; i < v.length; i += 10) for (let a = 0; a < 3; a++) (this.lo[a] = Math.min(this.lo[a]!, v[i + a]!)), (this.hi[a] = Math.max(this.hi[a]!, v[i + a]!));
     this.mesh = createMesh(gl, [3, 3, 4], new Float32Array(v));
+    this.shadow = createProgram(gl, "chaletcasts", `layout(location=0) in vec3 aP; layout(location=2) in vec4 aC; uniform vec3 uCam; ${CAST}
+void main(){ gl_Position = aC.a > ${GRAVEL - 0.5} ? vec4(2.) : thrownTo(aP-uCam, .35); }`, "void main(){}");
     this.prog = createProgram(gl, "chalets", `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec4 aC;
 uniform vec3 uCam; uniform mat4 uVP;${DEPTH} out vec3 vRel, vN; out vec4 vC;
 void main(){ vRel = aP-uCam; vN = aN; vC = aC; float d = length(vRel); gl_Position = logz(uVP*vec4(vRel*(1.-clamp(d*.00002, .0002, .01)),1.)); }`,
-      `in vec3 vRel, vN; in vec4 vC; out vec4 o; uniform vec3 uCam; uniform float uTime; uniform sampler2D uDetail, uShade;${ATMOS}${HEIGHT}${NOISE}${CLOUDSHADE}
+      `in vec3 vRel, vN; in vec4 vC; out vec4 o; uniform vec3 uCam; uniform float uTime; uniform sampler2D uDetail, uShade;${ATMOS}${AMBIENT}${HEIGHT}${NOISE}${CLOUDSHADE}${REMEMBERED}
 void main(){
   vec3 P = vRel+uCam; float dist = length(vRel); vec3 V = -vRel/dist, N = normalize(vN); if (dot(N,V) < 0.) N = -N;
   vec3 n; float sun, ao; surface(P.xz, n, sun, ao); vec3 alb = vC.rgb; float near = exp(-dist/120.), along = abs(N.x) > .5 ? P.z : P.x;
@@ -211,7 +217,7 @@ void main(){
     vec4 s = texture(uDetail,P.xz/.9), big = texture(uDetail,P.xz/4.7+.2);
     alb = mix(vec3(.105,.088,.058), vec3(.175,.155,.12), rut)*(.55+.9*big.b)*mix(1., .7+.6*s.b, near);
     alb = mix(alb, vec3(.055,.085,.022), smoothstep(.55,.72,texture(uDetail,P.xz/2.1+.6).b)*(yard ? .8 : .35));
-    sun *= 1.-.85*texture(uShade, P.xz/SZ+.5).r;
+    sun *= 1.-.85*texture(uShade, P.xz/SZ+.5).r*remembered(dist);
   } else if (kind == ${GLASS}) {
     vec3 R = reflect(-V, N);
     float F = .05 + .95*pow(1.-max(0.,dot(N,V)),5.);
@@ -220,10 +226,15 @@ void main(){
     shine = F + .12;
     o = vec4(aerial(mix(alb, refl*.7, shine) + SUNLIGHT*sun*.4*pow(max(0.,dot(R,SUN)),200.), uCam.y, -V, dist), 0.); return;
   }
-  float up = .5+.5*N.y; float lit = max(0.,dot(N,SUN))*sun*cloudShade(P);
-  vec3 col = alb/PI*(SUNLIGHT*lit + SKYLIGHT*1.5*ao*mix(.4,1.,up) + SUNLIGHT*.07*ao*(1.-up));
+  float lit = max(0.,dot(N,SUN))*sun*cloudShade(P);
+  vec3 col = alb/PI*(SUNLIGHT*lit + ambient(P, N, ao));
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*lit, col));
 }`);
+  }
+  cast(set: U, inside: Inside) {
+    if (!inside(this.lo, this.hi)) return;
+    use(this.gl, this.shadow, set);
+    drawMesh(this.gl, this.mesh);
   }
   draw(frame: U, maps: U) {
     const cam = frame.uCam as Vec3;

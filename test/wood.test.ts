@@ -16,7 +16,7 @@ const colour = (x: number, z: number): [number, number, number] => {
   return [k + r, k, k * 0.8];
 };
 const trees = plant(terrain, byPhoto(colour), simulate(terrain).samples.at(-1)!.p);
-const reach = { near: 60, mid: 200, lone: 1500, gone: 7000 };
+const reach = { near: 60, mid: 200, gone: 7000 };
 const stand = new Stand(trees, reach);
 
 describe("the wood", () => {
@@ -45,10 +45,9 @@ describe("the wood", () => {
       const vp = mul4(perspective(fov, 16 / 9, 0.1, 70000), lookAt([0, 0, 0], to, [0, 1, 0]));
       const zoom = 1 / Math.tan(fov / 2) / 1.7;
       stand.look(vp, cam, zoom);
-      expect(stand.cards.length + stand.lone.length).toBeLessThanOrEqual(32);
+      expect(stand.cards.length).toBeLessThanOrEqual(32);
       const card = new Uint8Array(stand.total);
-      for (const r of stand.lone) card.fill(1, r.first, r.first + r.n);
-      for (const r of stand.cards) card.fill(2, r.first, r.first + r.n);
+      for (const r of stand.cards) card.fill(1, r.first, r.first + r.n);
       const ids = (l: { data: Float32Array; n: number }) => new Set(Array.from({ length: l.n }, (_, i) => l.data[i * TREE + 5]! % KIND));
       const [near, mid] = [ids(stand.near), ids(stand.mid)];
       let seen = 0, wrong = 0;
@@ -62,8 +61,7 @@ describe("the wood", () => {
         seen++;
         if (d < reach.near && !near.has(i)) wrong++;
         if (d > reach.near * FADE + 0.01 && d < reach.mid && !mid.has(i)) wrong++;
-        if (d > reach.mid * FADE && d < reach.lone && card[i] !== 2) wrong++;
-        if (d >= reach.lone && !card[i]) wrong++;
+        if (d > reach.mid * FADE && !card[i]) wrong++;
       }
       expect(seen).toBeGreaterThan(100);
       expect(wrong).toBe(0);

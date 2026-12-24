@@ -2,7 +2,8 @@ import type { GL, Mesh, Program, Tex, UniformValue } from "../gfx/gl";
 import {
   bind, createMesh, createProgram, createTarget, filtered, fullscreen, FULLSCREEN, hdr, keptProgram, layers, photoTexture, texture2D, use,
 } from "../gfx/gl";
-import { ATMOS, DEPTH, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
+import { ATMOS, DEPTH, FAR_PLANE, HEIGHT, NOISE, PHOTO, CLOUDCOVER } from "../gfx/glsl";
+import { AMBIENT, groundGlow } from "../gfx/skylight";
 import { packHeights } from "../gfx/heights";
 import { Q } from "../gfx/quality";
 import { pairs, squeeze, warmPackers } from "../gfx/squeeze";
@@ -14,6 +15,8 @@ import type { Steps } from "../steps";
 import { DETAIL, detailNoise } from "./noises";
 import type { Vec3 } from "../math/vec";
 import type { Frustum } from "../gfx/gl";
+import { REMEMBERED } from "./casts";
+import { TRAIL, TRODDEN } from "./steps";
 import { MEADOW } from "./meadow";
 import type { Chunk } from "../world/cliff";
 import { Cliffs, ridges } from "./cliffs";
@@ -110,7 +113,8 @@ vec2 wall(vec2 uv){
   float lo = bedge(i), hi = bedge(i+1.), id = mod(i,NB), tb = (v-lo)*T, tt = (hi-v)*T, major = step(.62, h1(vec2(id,5.1)));
   h += (h1(vec2(id,7.3))-.5)*mix(1.5,.5,calm) - (.35+.75*major)*smoothstep(mix(.5,1.1,major), 0., tt) - .22*smoothstep(.22,0.,tb);
   // in broken zones the bed has come apart: uneven polygons, each its own plane
-  vec2 w = uv + vec2(h1(vec2(id,13.3)), 0.) + (vec2(vn(uv*13.,vec2(13.)), vn(uv*13.+6.5,vec2(13.)))-.5)*.05;
+  vec2 w = uv + vec2(h1(vec2(id,13.3)), 0.) + (vec2(vn(uv*13.,vec2(13.)), vn(uv*13.+6.5,vec2(13.)))-.5)*.05
+    + (vec2(vn(uv*47.,vec2(47.)), vn(uv*47.+23.5,vec2(47.)))-.5)*.022 + (vec2(vn(uv*131.,vec2(131.)), vn(uv*131.+65.5,vec2(131.)))-.5)*.004; // or the joints are ruled lines
   vec2 A = cells(w*vec2(9.,13.), vec2(9.,13.)), B = cells(w*vec2(31.,41.)+.3, vec2(31.,41.)); float loose = mix(1.,.10,calm);
   h += ((A.x-.5)*2.3 + (B.x-.5)*.75)*loose - .16*smoothstep(.05,0.,B.y)*loose;
   float f = vn(uv*96.,vec2(96.))*.5 + vn(uv*200.,vec2(200.))*.3 + vn(uv*410.,vec2(410.))*.2;
@@ -227,6 +231,8 @@ export function* prepare(gl: GL, world: World): Steps<Record<string, UniformValu
     maps[k] = squeeze(gl, plain, 0, k === "uPhotoS" && Q.coarse.strip === 0);
     yield k;
   }
+  maps.uGlow = groundGlow(gl, maps);
+  yield "glow";
   const scans = yield* take(world.scans);
   maps.uScan = layers(gl, scans);
   for (const b of scans) b.close();
@@ -269,6 +275,9 @@ export class Land {
     if (!chunks) {
       gl.deleteTexture((this.maps.uCarved as Tex).tex);
       this.maps.uCarved = texture2D(gl, 1, 1, { internal: gl.R8, format: gl.RED, type: gl.UNSIGNED_BYTE }, new Uint8Array(1));
+      // a sheer face is triangles hundreds of metres tall now. With a corner behind the eye their depth cannot be told from
+      // the corners, and the part in view was cut away: here every pixel works out its own, which costs too much elsewhere
+      this.terrain = createProgram(gl, "terrain", "#define TALL\n" + TERRAIN_VS, "#define TALL\n" + TERRAIN_FS);
       return;
     }
     this.cliffs = new Cliffs(gl, chunks, TERRAIN_FS, ridges(this.strip));
@@ -329,6 +338,9 @@ float cloudShade(vec3 P){
 const TERRAIN_VS = `layout(location=0) in vec2 aG; uniform vec4 uLevel; uniform vec3 uExit;
 ${COMMON}${DEPTH}${HEIGHT}uniform sampler2D uRock, uCarved;
 out vec3 vRel; out float vHole;
+#ifdef TALL
+out float vAhead;
+#endif
 float carved(vec2 p){ vec2 q = (p-ST.xy)/ST.zw; return any(greaterThan(abs(q-.5),vec2(.5))) ? 0. : texture(uCarved, q).r; }
 void main(){
   float c = uLevel.x; vec2 g = aG;
@@ -352,10 +364,17 @@ void main(){
   }
   vRel = P - uCam;
   vHole = uLevel.w > .5 ? max(off.x,off.y) : 1e3;
+#ifdef TALL
+  gl_Position = uVP*vec4(vRel,1.); vAhead = gl_Position.w; gl_Position.z = 0.;
+#else
   gl_Position = logz(uVP*vec4(vRel,1.));
+#endif
 }`;
 
 const TERRAIN_FS = `in vec3 vRel; uniform sampler2D uCarved;
+#ifdef TALL
+in float vAhead;
+#endif
 #ifndef CARVED
 in float vHole;
 #else
@@ -364,7 +383,7 @@ in vec3 vCarved; in vec2 vLight;
 vec3 carvedNormal(){ vec3 c = normalize(vCarved), f = normalize(cross(dFdx(vRel), dFdy(vRel))); return normalize(mix(c, dot(f,c) < 0. ? -f : f, .7*smoothstep(85.,40.,length(vRel)))); }
 #endif
  out vec4 o; uniform vec4 uLevel; uniform sampler2D uDetail, uShade, uRock, uWall; uniform highp sampler2DArray uScan; uniform vec3 uFocus;
-uniform vec3 uExit; ${COMMON}${ATMOS}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}
+uniform vec3 uExit, uLeap; ${COMMON}${ATMOS}${AMBIENT}${HEIGHT}${PHOTO}${NOISE}${SHADOW}${CLOUDSHADE}${REMEMBERED}${TRODDEN}
 vec3 gX, gY; // screen derivatives of position, taken once
 ${MEADOW}
 ${LIMESTONE}
@@ -453,9 +472,15 @@ void main(){
   vec3 field = steep >= 1. ? soft : dist < 900. ? photo(P.xz, 3.2*smoothstep(900.,250.,dist)) : flat_; float fl = dot(field, vec3(.3,.55,.15));
   float white = smoothstep(.36,.52,fl)*smoothstep(.35,.12,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*(1.-steep);
 #ifdef CARVED
-  white *= smoothstep(.55,.85,mapped);
+  white *= smoothstep(.55,.85,mapped)*smoothstep(.90,.97,smooth_); // among ledges the photograph's snow is a blur of several, and lay on them like puddles
 #endif
   white *= smoothstep(150.,450.,P.y); // in the valley what is pale is road and gravel, not snow
+  // under a wall the photograph is a pale blur of the wall itself: below the snow that ground is slabs too
+  float blur = strip*(1.-green)*smoothstep(.13,.24,fl)*smoothstep(.55,.25,(max(field.r,field.b)-min(field.r,field.b))/max(.05,fl))*smoothstep(1180.,1040.,P.y)*smoothstep(420.,560.,P.y)*smoothstep(1100.,700.,dist);
+#ifdef CARVED
+  { float shade = smoothstep(.85,.60,mapped)*smoothstep(.10,.05,lum); blur = max(blur, shade); green *= 1.-shade; forest *= 1.-shade; } // and what is dark on a wall's ledges is its own shade, not a wood
+#endif
+  white *= 1.-blur;
   float bare = max(steep, (1.-green)*.75);
 
   // the rock. A wall is hung with faces, corners and beds; anything a man could walk up is broken slabs seen from above.
@@ -465,11 +490,25 @@ void main(){
   lies += .26*smoothstep(.22,.40,lies); // beds drawn round a slope that is no wall run like contour lines, and it looks molten: there it is broken slabs
 #endif
   float hang = smoothstep(.62,.50, lies + .10*(n1.b-.5)), sheer = smoothstep(.62,.50, F.y + .10*(n1.b-.5)), cast_ = 0., slab = .5, cave = 1.;
+#ifdef CARVED
+  float blocky = 0., tall = 0.; // tall: where a wall is seen down its own fall line
+  // seen from above, down the fall line, a wall's beds close up into contour lines round every bulge and it looks like wax.
+  // What is drawn from above is stretched there, but the eye does not see it: take the one that is less out of shape on the screen
+  if (steep > 0. && dist < 400. && V.y > .3) {
+    float up = sqrt(max(.0025,1.-F.y*F.y)), down = (V.y - dot(V,F)*F.y)/up; // up: also how much of the fall line is height
+    float r = sqrt((1.-min(1.,down*down))/(max(.02,F.y)*up)), k = smoothstep(400.,200.,dist)*smoothstep(.3,.65,V.y);
+    tall = smoothstep(.70,.40, sqrt(1.-min(1.,down*down)))*k; hang *= mix(1., smoothstep(1.2,1.6,r), k); blocky = steep*smoothstep(1.7,1.3,r)*k;
+  }
+#endif
   vec3 RG = vec3(0.), rock = vec3(.2); float ragged = 0.; // ragged: where the wind has cleaned a ledge
-  float bed = steep > 0. ? bedAt(P) : 0.;
-  if (steep > 0.) {
+  float bed = max(steep,blur) > 0. ? bedAt(P) : 0.;
+  if (max(steep,blur) > 0.) {
     float tone = mix(1., clamp(gray/.12, .8, 1.2), .8);
+#ifdef CARVED
+    rock = limestone(P, bed, vec3(F.x,lies+.5*tall,F.z))*tone;
+#else
     rock = limestone(P, bed, vec3(F.x,lies,F.z))*tone;
+#endif
 #ifdef CARVED
     rock *= mix(.34, 1.12, vLight.y); // dirt and damp gather in corners
 #endif
@@ -481,15 +520,33 @@ void main(){
     float big = smoothstep(150.,900.,dist), lod = .5*log2(max(1e-6, .5*(dot(dx,dx)+dot(dy,dy)))) + 3.6;
     vec4 t = vec4(0.,0.,4.,.5), u = t; float s = 0.;
     vec2 h = normalize(F.xz + 1e-4); float out_ = dot(h, SUN.xz); vec2 toSun = vec2(wx > .5 ? SUN.z : SUN.x, SUN.y)/max(.3, out_);
+    // what stands out hides what is behind it: seen aslant the beds break at every corner, as they do on a real wall
+    if (dist < 500. && V.y > .2) {
+      vec2 e = vec2(wx > .5 ? V.z : V.x, dot(V,DIP)) - vec2(wx > .5 ? F.z : F.x, dot(F,DIP))*dot(V,F);
+      q += e*(textureLod(uWall, q/128., max(0.,lod-1.)).b*8.-3.3)/max(.35,dot(V,F))*smoothstep(500.,250.,dist)*smoothstep(.2,.6,V.y);
+    }
     if (big < 1.) { t = faces(q, dx, dy, 128.); if (out_ > 0. && dist < 500.) s = thrown(q, toSun, t.z, 128., max(1.,lod))*smoothstep(500.,300.,dist); }
     if (big > 0.) { q += vec2(171.,63.); u = faces(q, dx, dy, 531.); if (out_ > 0.) s = max(s, big*thrown(q, toSun, u.z, 531., max(1.,lod-2.))); }
+#ifdef CARVED
+    // looking down it the beds are packed five to one: there the pattern is drawn as much taller, so that on the screen it keeps its shape
+    const float K = .2;
+    if (tall > 0.) { vec4 w = faces(vec2(a+37., bed*K), vec2(dx.x, dx.y*K), vec2(dy.x, dy.y*K), 61.); t = mix(t, vec4(w.x*1.4, w.y*K, w.z, w.w), tall); s *= 1.-tall; }
+#endif
     vec2 g = t.xy*(1.-big*.6) + u.xy*big*.9; float tn = mix(t.w, u.w, big*.6);
     cast_ = s*hang; ragged = 1.3*(textureLod(uDetail, q*vec2(1./83.,1./29.), max(0.,lod-1.)).b - .42);
     vec3 rg = vec3(wx > .5 ? 0. : g.x, g.y, wx > .5 ? g.x : 0.);
     float shade_ = mix(.52,1.5,smoothstep(.12,.88,tn));
     cave = mix(1., mix(.55,1.12,smoothstep(.15,.75, mix(t.z/8., u.z/33., big))), hang);
-    if (mid > .03) { vec4 r = wallScan(P, bed, bd, wx, 19., 0.); float m = smoothstep(700.,250.,dist); shade_ *= mix(1., clamp(r.w,.3,1.7), .7*m); rg -= r.xyz*.75*m; }
-    if (dist < 130.) { vec4 r = wallScan(P, bed, bd, wx, 4.3, 1.); float m = smoothstep(130.,40.,dist); shade_ *= mix(1., clamp(r.w,.4,1.6), .7*m); rg -= r.xyz*.7*m; }
+    if (mid > .03) { vec4 r = wallScan(P, bed, bd, wx, 19., 0.);
+#ifdef CARVED
+      if (tall > 0.) r = mix(r, wallScan(P, bed*K, bd*K, wx, 19., 0.)*vec4(1.,K,1.,1.), tall);
+#endif
+      float m = smoothstep(700.,250.,dist); shade_ *= mix(1., clamp(r.w,.3,1.7), .7*m); rg -= r.xyz*.75*m; }
+    if (dist < 130.) { vec4 r = wallScan(P, bed, bd, wx, 4.3, 1.);
+#ifdef CARVED
+      if (tall > 0.) r = mix(r, wallScan(P, bed*K, bd*K, wx, 4.3, 1.)*vec4(1.,K,1.,1.), tall);
+#endif
+      float m = smoothstep(130.,40.,dist); shade_ *= mix(1., clamp(r.w,.4,1.6), .7*m); rg -= r.xyz*.7*m; }
     rock *= mix(1., shade_, hang); RG += rg*hang;
   }
   if (hang < 1. && bare > .05 && smooth_ < .97) { // flatter than this the snow or the turf covers it
@@ -498,10 +555,18 @@ void main(){
     if (dist < 700.) { float m = smoothstep(700.,250.,dist); vec4 b = texture(uRock, P.xz/23.); slab = mix(slab, slab*.55+b.b*.45, m); rg.xz += (b.rg-.5)*1.5*m; shade_ *= mix(1., b.a, .6*m); }
     if (mid > .03) { vec4 r = flatScan(P, gX, gY, 11., 1.); shade_ *= mix(1., clamp(r.w,.35,1.7), .75*mid); rg -= r.xyz*.8*mid; slab += (r.w-1.)*.10*mid; }
     if (near > .03) { vec4 r = flatScan(Q, qX, qY, 2.7, 2.); shade_ *= mix(1., clamp(r.w,.4,1.6), .7*near); rg -= vec3(r.x*.79+r.z*.61, 0., r.z*.79-r.x*.61)*.6*near; }
+#ifdef CARVED
+    rg *= 1.+1.2*blocky; shade_ *= mix(1., mix(.42,1.25,smoothstep(.22,.60,slab)), blocky); // blocks with edges, where the mesh is round
+#endif
     shade_ *= mix(.62,1.38,smoothstep(.25,.78,slab));
     rock *= mix(1., shade_, 1.-hang); open *= mix(1., shade_, k*.8); RG += rg*k;
   }
-  vec3 alb = mix(open*.62, rock, steep);
+  float stone = steep;
+#ifdef CARVED
+  stone = mix(steep, smoothstep(0.,.35,steep), 1.-green); // on ledges too: there the photograph is a pale blur
+#endif
+  stone = max(stone, blur*smoothstep(.30,.55,.5+blur-.5*n2.b));
+  vec3 alb = mix(open*.62, rock, stone);
 
   // turf: scans for the blades, and what a slope of it does over a few metres
   vec3 G = vec3(0.); float turf = (1.-steep)*(1.-.75*(1.-green));
@@ -534,6 +599,17 @@ void main(){
   float shelf = mix(mix(F.y, smooth_, .65), normalize(F - RG).y*.92 - ragged, sheer);
   float hold = shelf - .5*smoothstep(.50,.28,drawn.y)*smoothstep(600.,300.,dist)*(1.-sheer) - .06*lean - .16*abs(lit) + .12*lit + .22*(n1.b-.5) + .16*(n0.b-.5) + .05*(n2.b-.5);
   hold += .3*smoothstep(3.,.6,uExit.y-P.y)*smoothstep(40.,12.,distance(P,uExit))*smoothstep(.55,.80,min(F.y,drawn.y)); // rime over the lip, not on the flanks below it
+#ifndef CARVED
+  // the wind keeps the rim of a drop bare. The drop is what falls away beyond the slope the place itself has
+  if (strip > .9 && dist < 700. && line > 0. && F.y > .5) {
+    vec2 a = vec2(17.,9.), b = vec2(-9.,17.);
+    vec2 q = P.xz-ST.xy-.5; // from the strip's own map: naming the other two would take one picture more than a shader may read
+    float low = min(min(tapH(uStrip,q+a), tapH(uStrip,q-a)), min(tapH(uStrip,q+b), tapH(uStrip,q-b)));
+    float drop = P.y - low - 25.*sqrt(max(0.,1.-smooth_*smooth_))/max(.3,smooth_);
+    float rim = smoothstep(9.,18., drop + 16.*(n1.b-.5) + 10.*(n2.b-.5))*smoothstep(700.,450.,dist), swept = rim*smoothstep(.38,.52, n1.b*.25+n2.b*.5+slab*.25);
+    white *= 1.-swept; hold -= .34*swept; alb *= mix(1., .62+.5*smoothstep(.3,.7,slab), rim*(1.-steep));
+  }
+#endif
   float deep = (hold - mix(1.04, .67, line))*mix(6.,3.,sheer) - (slab-.42)*mix(.5,4.,apart)*bare*(1.-sheer)*smoothstep(.95,.78,smooth_);
   deep = mix(deep - 1.2*forest, 1., white);
   float soft_ = min(1.4, fwidth(deep)*.7); float snow = smoothstep(-.05-soft_,.08+soft_,deep)*smoothstep(0.,.12,line); snow = max(snow, white);
@@ -550,6 +626,8 @@ void main(){
     vec3 sG = s0.xyz*.5*mid + vec3(dg.x,0.,dg.y)*wide*1.5*worked + vec3(rip-.5,0.,(rip-.5)*1.6)*.55*wide*worked + vec3(n1.r-.5,0.,n1.g-.5)*-.55 - toDeep*.9*smoothstep(.75,.05,deep);
     if (near > .03) { vec4 s1 = flatScan(Q, qX, qY, 1.9, 4.); sG += vec3(s1.x*.79+s1.z*.61, 0., s1.z*.79-s1.x*.61)*.45*near; }
     alb = mix(alb*mix(1.,.72,smoothstep(-.35,0.,deep)), vec3(.585,.63,.69)*mix(.78,1.06,smoothstep(.25,.75, n1.b*.35+rip*.65))*mix(1.,s0.w,.3*mid), snow);
+    cave = mix(cave,1.,snow);
+    if (distance(P,uExit) < ${TRAIL + 2}.) { vec4 t = trodden(P.xz)*smoothstep(.4,.9,snow)*smoothstep(60.,30.,dist); sG -= vec3(t.x,0.,t.y); cave *= 1.-.55*t.z; sun *= 1.-t.w; }
     G = mix(G - RG, sG, snow);
   } else G -= RG;
   cast_ = max(cast_, (1.-snow)*smoothstep(-.55,0.,deep)*smoothstep(.0,.35, dot(toDeep,SUN))*line);
@@ -560,17 +638,17 @@ void main(){
 
   float hs = distance(P, uFocus) < 40. ? heroShadow(vRel, .0012) : 1.;
   float shade = texture(uShade, P.xz/SZ+.5).r*step(max(abs(P.x),abs(P.z)),SZ*.5);
-  sun *= 1.-.85*shade*smoothstep(.45,.7,n.y); ao *= (1.-.35*shade)*mix(cave,1.,snow);
+  sun *= 1.-.85*shade*remembered(dist)*smoothstep(.45,.7,n.y); ao *= (1.-.35*shade)*cave;
   sun *= cloudShade(P)*(1.-.75*cast_*(1.-snow));
   float cs = sun*hs;
   float nl = max(0., dot(n,SUN)); nl = mix(nl, nl*.75+.25*max(0.,dot(N,SUN)), snow);
-  float up = .5+.5*n.y;
-  // the sky is brighter on the sun's side: this is what gives a wall in the shade its form
-  vec3 amb = SKYLIGHT*ao*mix(.35,1.,up)*max(.3, 1.12+.66*dot(n.xz, normalize(SUN.xz))) + SUNLIGHT*.085*ao*(1.-up*.6)*mix(vec3(.75,.7,.55), vec3(1.), line);
-  vec3 col = alb/PI*(SUNLIGHT*nl*cs + amb*PI*.45);
+  vec3 col = alb/PI*(SUNLIGHT*nl*cs + ambient(P, n, ao));
   vec3 H = normalize(SUN+V);
   col += snow*cs*SUNLIGHT*.05*pow(max(0.,dot(n,H)),24.);
   float glint = step(.9965, hash12(floor(P.xz*38.)))*snow*smoothstep(.7,.85,N.y)*near*pow(max(0.,dot(n,H)),60.);
   col += glint*SUNLIGHT*3.*cs;
   o = vec4(aerial(col, uCam.y, -V, dist), sunShare(alb/PI*SUNLIGHT*nl*cs, col));
+#ifdef TALL
+  gl_FragDepth = log2(max(0.,vAhead) + 1.)*${(1 / Math.log2(FAR_PLANE + 1)).toFixed(9)};
+#endif
 }`;
