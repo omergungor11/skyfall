@@ -200,9 +200,9 @@ const start = async () => {
 
   $("sub").textContent = T.route[terrain.route.id as RouteId].title;
   $("play").hidden = !terrain.route.film;
-  pick($("routes"), routeOf(location.search));
   const score = scoring($("score"), player);
   $("menu").hidden = false;
+  pick($("routes"), routeOf(location.search));
   film = 1.7;
   backdrop();
   reveal();
