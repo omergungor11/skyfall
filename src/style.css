@@ -74,11 +74,14 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 #end p { grid-column: 1 / -1; margin: 0 0 14px; font-size: 20px; font-weight: 600; }
 #title.off { opacity: 0; }
 #title.off #menu { visibility: hidden; }
-#hud { position: fixed; left: 32px; bottom: calc(max(0px, (100vh - 100vw / 2.39) / 2) + 24px); pointer-events: none; text-shadow: 0 0 2px #000, 0 0 5px #000, 0 1px 10px #000c; }
+/* over the lower of the film's two bars; there are none in flight, and in a tall window the figures would stand on the pilot */
+body { --over: max(0px, (100vh - 100vw / 2.39) / 2); }
+body:has(#bar[hidden]) { --over: min(13vh, max(0px, (100vh - 100vw / 2.39) / 2)); }
+#hud { position: fixed; left: 32px; bottom: calc(var(--over) + 24px); pointer-events: none; text-shadow: 0 0 2px #000, 0 0 5px #000, 0 1px 10px #000c; }
 /* snow is as bright as the figures: a soft shade under them, with no edge to see */
 #hud::before { content: ""; position: absolute; inset: -60px -120px; z-index: -1; background: radial-gradient(closest-side, #0009 35%, #0005 70%, #0000); }
 /* here the figures reach the middle, where the hint stands: it goes above them */
-@media (max-width: 1500px) { body:not(.touch) #hint { bottom: calc(max(19vh, max(0px, (100vh - 100vw / 2.39) / 2) + 24px + 34px + 14px * 1.4 + 22px)); } }
+@media (max-width: 1500px) { body:not(.touch) #hint { bottom: calc(max(19vh, var(--over) + 24px + 34px + 14px * 1.4 + 22px)); } }
 .tele { display: flex; gap: 30px; }
 .tele p { margin: 0; min-width: 74px; }
 .tele b { display: block; font-size: 34px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
