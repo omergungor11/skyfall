@@ -1,47 +1,67 @@
-# Skyfall
+<h1 align="center">Skyfall</h1>
 
-A wingsuit flight that runs in your browser: fly it yourself, or watch the two-minute film. A pilot jumps off a cliff at 3,314 m on the west side of the Jungfrau, dives down the face about ten metres above the rock at the closest, shoots over a second cliff, opens a parachute and lands in a meadow 2,300 m below.
+<p align="center"><b>Jump off a real Swiss mountain in a wingsuit. In your browser.</b></p>
 
-**[Play it](https://skyfall-wingsuit.vercel.app)** — the first visit loads about 21 MB.
+<p align="center">
+<a href="https://skyfall-wingsuit.vercel.app"><img src="docs/hero.webp" width="100%" alt="The flight in seven cuts: the leap, the wall, the couloir, over the ridge, the valley, the parachute and the meadow"></a>
+</p>
 
-The mountain is real: measured heights and aerial photographs of the Swiss Alps, relit for the time of day in the film. Nothing is prerecorded. The flight is simulated from aerodynamic forces, and the pilot, trees, clouds, snow and sound are generated in code. There are no runtime dependencies.
+<p align="center">
+<b><a href="https://skyfall-wingsuit.vercel.app">Play it</a></b> &nbsp;·&nbsp;
+<a href="#one-flight">One flight</a> &nbsp;·&nbsp;
+<a href="#fly-it">Fly it</a> &nbsp;·&nbsp;
+<a href="#run-it-yourself">Run it yourself</a> &nbsp;·&nbsp;
+<a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+<a href="#versions">Versions</a>
+</p>
 
-![The jump](docs/edge.jpg)
-![Through a gate on the face](docs/gates.jpg)
-![The face under the exit](docs/wall.jpg)
-![Close to the rock](docs/close.jpg)
-![Low over snow and heath](docs/low.jpg)
-![Off the mountain](docs/cliff.jpg)
-![The second route, off the lower cliff](docs/lower.jpg)
-![Under the parachute](docs/valley.jpg)
-![Coming in over the meadow](docs/meadow.jpg)
+You stand on a snowy ledge at 3,314 m, on the west side of the Jungfrau. Fly down the face yourself, or watch the two-minute film.
 
-## Run it
+- **The mountain is real.** Measured heights and aerial photographs of the Swiss Alps, relit for the time of day in the film.
+- **The flight is simulated.** Lift, drag, thin air and a suit that has to inflate, 240 times a second.
+- **The rest is made in code.** Pilot, trees, clouds, snow and sound; every picture on this page comes out of the game.
+- **It stands alone.** A WebGL2 engine written for this, with no runtime dependencies. The first visit loads about 21 MB.
 
-You need [Node.js](https://nodejs.org) (tested with version 22) and [pnpm](https://pnpm.io).
+## One flight
 
-```bash
-git clone https://github.com/omergungor11/skyfall.git
-cd skyfall
-pnpm install
-pnpm dev
-```
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/profile-dark.svg">
+<img src="docs/profile-light.svg" width="100%" alt="Side view of the flight: from 3,314 m down to a meadow at 1,005 m">
+</picture>
 
-Open the printed address in a desktop browser with WebGL2 and AVIF pictures, and choose **Fly it yourself** or **Watch the film**. The first visit loads about 21 MB (18 MB on the low picture). It has been tried in Chrome, Firefox and WebKit, the engine of Safari, on one Mac; not yet on a real phone.
+<sub>The film's flight from the side, drawn to scale: height above the sea against the way flown. Speeds and distances come from the simulation.</sub>
 
-**Picture** on the title screen has three levels. Auto picks one with a test of about 0.2 seconds on the first visit. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can; if that is not enough, the next visit starts one level lower. Phones and tablets start on low.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/edge.jpg" alt="The pilot from behind on a snowy ledge above a valley"><br><sub><b>The ledge.</b> 3,314 m, and footprints in the snow.</sub></td>
+<td width="50%" valign="top"><img src="docs/pilot.jpg" alt="The pilot in a red suit and a mirrored visor"><br><sub><b>The pilot.</b> One mesh, modelled in code and made while the page loads.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/wall.jpg" alt="A small red figure falling past a tall limestone wall"><br><sub><b>The wall.</b> For the first seconds you simply fall, until air fills the suit.</sub></td>
+<td width="50%" valign="top"><img src="docs/close.jpg" alt="The pilot diving between snow and rock"><br><sub><b>The couloir.</b> The line leads down between the rocks.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/low.jpg" alt="The pilot low over patches of snow and heath"><br><sub><b>Low over the heath.</b> Snow and dust lift off the ground when you come close.</sub></td>
+<td width="50%" valign="top"><img src="docs/cliff.jpg" alt="The pilot head on, the mountain behind"><br><sub><b>Head on.</b> The face you came down is behind you.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/river.jpg" alt="The pilot high over a wooded valley with a river"><br><sub><b>The valley.</b> Off the second cliff, with the river far below.</sub></td>
+<td width="50%" valign="top"><img src="docs/valley.jpg" alt="A red and white parachute in front of a wooded cliff"><br><sub><b>The parachute.</b> 22 cells, each line drawn.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/meadow.jpg" alt="The parachute gliding in over a meadow between spruces"><br><sub><b>The meadow.</b> Brake from about seven metres up.</sub></td>
+<td width="50%" valign="top"><img src="docs/touchdown.jpg" alt="The pilot standing in the grass, the parachute coming down"><br><sub><b>Down.</b> 2,300 m below the ledge.</sub></td>
+</tr>
+</table>
 
-**Two cliffs.** The long flight starts at the top of the face and takes about a minute in the suit. The short drop, off a lower cliff at about 1,750 m, takes 15 seconds. The film belongs to the first.
+## Fly it
 
-**A score.** Orange gates stand along both lines, and a circle lies on the meadow. A flight gives up to 10,000 points: 4,000 for the gates, 2,000 for passing close to the rock, 1,500 for speed, 1,500 for landing near the circle and 1,000 for a soft touchdown. The five best flights of each cliff are kept in your browser, and the best one flies beside you as a ghost. **Share this flight** makes a link: whoever opens it watches your flight, flown again from your key presses.
-
-**In English and Turkish**, chosen by the browser's language or the button in the corner; `?lang=tr` and `?lang=en` fix it.
-
-**Without a connection.** On the published page, *Save for offline* keeps the chosen cliff on the device. Nothing is kept unless you ask.
-
-**In your own page.** Put it in an `iframe`; [public/embed.html](public/embed.html) shows how. `?fps` adds a readout of the frame rate.
-
-**On a phone** drag anywhere to steer: up dives, down pulls up, sideways turns. The round button jumps, then opens the parachute.
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/gates.jpg" alt="The pilot flying through an orange gate high on the face"><br><sub><b>The long flight.</b> From the top of the face, about a minute in the suit.</sub></td>
+<td width="50%" valign="top"><img src="docs/lower.jpg" alt="The pilot flying through an orange gate above the forest"><br><sub><b>The short drop.</b> Off a lower cliff at about 1,750 m, 15 seconds.</sub></td>
+</tr>
+</table>
 
 | Key | Flying | Film |
 |---|---|---|
@@ -56,11 +76,59 @@ Open the printed address in a desktop browser with WebGL2 and AVIF pictures, and
 | M | sound | sound |
 | Esc | menu | menu |
 
-Arrow keys work too. The camera you pick on the title screen is remembered. Some advice: keep your hands still for the first few seconds, while the suit fills. Open the parachute with at least 200 m under you, and hold S from about seven metres up to land softly. A dive gets much faster than a glide, so start pulling out early.
 
-## The flight
+Arrow keys work too. **On a phone** drag anywhere to steer: up dives, down pulls up, sideways turns. The round button jumps, then opens the parachute.
 
-`src/physics` integrates the pilot at 240 Hz.
+**Three things worth knowing.** Keep your hands still for the first few seconds, while the suit fills. Start pulling out of a dive early: it is much faster than a glide. Open the parachute with at least 200 m under you, and hold S from about seven metres up to land softly.
+
+**The score.** Up to 10,000 points a flight:
+
+| Gates | Close to the rock | Speed | Landing near the circle | A soft touchdown |
+|:-:|:-:|:-:|:-:|:-:|
+| 4,000 | 2,000 | 1,500 | 1,500 | 1,000 |
+
+Your five best flights of each cliff are kept in your browser, and the best one flies beside you as a ghost. **Share this flight** makes a link: whoever opens it watches your flight, flown again from your key presses.
+
+<details>
+<summary><b>Picture levels, languages, playing offline, putting it in your own page</b></summary>
+<br>
+
+**Picture** on the title screen has three levels. Auto picks one with a test of about 0.2 seconds on the first visit. If frames run late, the picture gets a little softer to keep up, and sharpens again when it can; if that is not enough, the next visit starts one level lower. Phones and tablets start on low, which loads 18 MB.
+
+**English and Turkish** are chosen by the browser's language or the button in the corner; `?lang=tr` and `?lang=en` fix it.
+
+**Without a connection.** On the published page, *Save for offline* keeps the chosen cliff on the device. Nothing is kept unless you ask.
+
+**In your own page.** Put it in an `iframe`; [public/embed.html](public/embed.html) shows how. `?fps` adds a readout of the frame rate.
+
+</details>
+
+## Run it yourself
+
+You need [Node.js](https://nodejs.org) (tested with version 22) and [pnpm](https://pnpm.io).
+
+```bash
+git clone https://github.com/omergungor11/skyfall.git
+cd skyfall
+pnpm install
+pnpm dev
+```
+
+Open the printed address in a browser with WebGL2 and AVIF pictures. It has been tried in Chrome, Firefox and WebKit, the engine of Safari, on one Mac; not yet on a real phone.
+
+## How it works
+
+| Where | What |
+|---|---|
+| `src/world` | makes the ground from heights and photographs, in workers |
+| `src/physics` | the flight |
+| `src/gfx` | the WebGL2 engine: light, shadows, clouds, everything after the scene |
+| `src/scene` | what is drawn: terrain, pilot, trees, smoke, parachute |
+| `src/play` | the player: keys, thumbs, collisions, gates, score |
+| `src/film` | the shots and cameras of the film |
+| `src/audio` | wind, the wall rushing past, the parachute; all synthesised |
+
+### The flight
 
 - **Lift and drag** come from a wingsuit polar, as functions of angle of attack. Best glide is about 2.5:1 at 156 km/h.
 - **Air density** follows the ISA standard atmosphere, so the suit flies faster up high.
@@ -69,13 +137,28 @@ Arrow keys work too. The camera you pick on the title screen is remembered. Some
 - **Body pitch** has inertia and is only as controllable as the airflow allows.
 - **The parachute** opens over about four seconds, then flies as a ram-air wing with brakes and a landing flare.
 
-In the film a small autopilot plays the pilot. It chooses angle of attack and bank to follow the terrain; it never sets position or speed directly. When you fly, your keys give the same two commands to the same simulation, and they answer weakly until the suit has speed. A short tap banks gently, holding the key banks all the way, and a hard turn loads the suit to about 1.5 g and costs speed.
 
-What is simplified: the pilot is a point mass with pitch and bank states, not a full six-degree-of-freedom body. Coefficients are tuned to believable published figures, not to wind tunnel data. The height won back after a dive has no good published figure behind it and may be generous. The canopy's collapse on the ground is animated.
+In the film a small autopilot plays the pilot. It chooses angle of attack and bank to follow the terrain; it never sets position or speed directly. When you fly, your keys give the same two commands to the same simulation. Because the film's flight is computed before the first frame, the cameras can stand where the pilot is about to be, and time can be slowed or scrubbed freely.
 
-## The engine
+<details>
+<summary><b>What is simplified</b></summary>
+<br>
 
-`src/gfx` is a small WebGL2 renderer.
+The pilot is a point mass with pitch and bank states, not a full six-degree-of-freedom body. Coefficients are tuned to believable published figures, not to wind tunnel data. The height won back after a dive has no good published figure behind it and may be generous. The canopy's collapse on the ground is animated.
+
+</details>
+
+### The picture
+
+- **Terrain:** one height per metre along the flight, four metres across the 8 km around it, 32 m out to a 49 km horizon. The photographs have their own sunlight and shadows divided out, so the engine can light them again.
+- **Cliffs** near the flight are carved from a volume, because heights alone cannot make an overhang. You hit what you see.
+- **Trees:** about 183,000 of five kinds, standing where the photograph shows forest.
+- **Light:** scattering shared by sky and haze, ray-marched clouds, light shafts, and sun shadows marched through the depth buffer.
+- **Speed:** the heaviest moment we time takes 9.8 ms on high and 5.2 ms on low (2160x1215, Apple M5), in about 100 to 210 draw calls a frame.
+
+<details>
+<summary><b>Everything the engine does</b></summary>
+<br>
 
 - measured terrain: one height per metre along the flight, four metres across the 8 km around it, 32 m out to a 49 km horizon, drawn as nested grids
 - aerial photographs with their sunlight and shadows divided out, so the engine can light them again
@@ -110,18 +193,24 @@ What is simplified: the pilot is a point mass with pitch and bank states, not a 
 - few draw calls: all trees sit in one buffer and are drawn in stretches of it, and so do boulders, plants and terrain patches; about 100 to 210 calls a frame
 - photographs and baked light are packed into block formats on the graphics card while loading
 
-The film's flight is computed before the first frame, so `src/film/director.ts` can place cameras where the pilot is about to be, and time can be slowed or scrubbed freely.
+</details>
 
-## Checks
+<details>
+<summary><b>Tests and measuring scripts</b></summary>
+<br>
 
 ```bash
 pnpm test        # physics limits, a simple bot flying with four keys, and every shot: framing, line of sight, no camera inside rock
 pnpm typecheck
 ```
 
-With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, `pnpm menu` goes through the title screen, the picture levels and phones, `pnpm exec tsx scripts/weight.ts --query "level=high"` measures download, time to the menu, graphics memory and draw calls, `pnpm exec tsx scripts/browsers.ts firefox` (or `webkit`) walks through the game in another engine, `pnpm exec tsx scripts/clip.ts` cuts the short video with sound, `pnpm exec tsx scripts/card.ts` takes the picture for links, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg).
+With `pnpm exec vite --port 4181` running (set `PORT` for the scripts if you use another one), `pnpm shots` saves stills, `pnpm play` uses the page with real key presses, `pnpm look` photographs the pilot from any angle, `pnpm perf` times frames (`PORT=4180,4181` compares two copies), `pnpm shimmer` measures how much a still picture boils, `pnpm exec tsx scripts/skim.ts` flies a low pass with the same keys every time, `pnpm exec tsx scripts/hear.ts` renders its sound to a file, `pnpm motion` compares moving frames with supersampled ones, `pnpm pure` checks that the same instant always gives the same pixels, `pnpm menu` goes through the title screen, the picture levels and phones, `pnpm exec tsx scripts/weight.ts --query "level=high"` measures download, time to the menu, graphics memory and draw calls, `pnpm exec tsx scripts/browsers.ts firefox` (or `webkit`) walks through the game in another engine, `pnpm exec tsx scripts/clip.ts` cuts the short video with sound, `pnpm exec tsx scripts/card.ts` takes the picture for links, and `pnpm render` writes the film as an MP4 without sound (needs Chrome and ffmpeg). `pnpm exec tsx scripts/hero.ts` and `scripts/profile.ts` make the moving picture and the drawing on this page.
 
-## Rebuilding the terrain
+</details>
+
+<details>
+<summary><b>Rebuilding the terrain from the original data</b></summary>
+<br>
 
 The files in `public/world` are ready to use. To make them again from the original data (about 365 MB of downloads):
 
@@ -140,6 +229,8 @@ The last four make the half-size photograph for the low level, the carved walls 
 
 The snow is not in the photographs, which were taken in summer. A small ledge was levelled where the pilot stands, and the lip in front of it rounded.
 
+</details>
+
 ## Versions
 
 **v1.1** (25 December 2026)
@@ -152,6 +243,10 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - Turkish; a copy to keep offline; a page that behaves inside another page; the menu by keyboard alone; calmer cameras for whoever has asked their system for less motion
 - fixed: with no walls loaded, part of a sheer cliff could be missing under the pilot; hints ran into the flight data on small windows
 - faster than v1.0 for all that: clouds no longer look up detail where there is no cloud. The heaviest moment, film second 38, takes 9.8 ms on high, where v1.0 took 11.8, and 5.2 ms on low, where it took 5.9 (2160x1215, Apple M5); graphics memory is 317 and 157 MB, and the first visit still loads about 21 MB
+
+<details>
+<summary><b>v0.1 to v1.0</b></summary>
+<br>
 
 **v1.0** (came out as part of v1.1)
 
@@ -229,7 +324,10 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - flight physics, eroded mountain, forest, clouds, smoke, parachute, synthesised sound
 - film, chase, helmet and orbit cameras
 
-**Known rough edges**
+</details>
+
+### Known rough edges
+
 - measured on one computer only, an Apple M5, in Chrome: the low level is made for weaker computers but has not run on one yet
 - on low, a wing can touch rock up to a metre from where it is drawn
 - the slope right under the jump still looks rounded from close by, and so do the big boulders in the meadow
@@ -238,8 +336,9 @@ The snow is not in the photographs, which were taken in summer. A small ledge wa
 - tree crowns, bushes, houses and fences do not stop you
 - the closeness effects fade out above about eight metres
 
-**Next**
-- a public demo, tried in more browsers and on weaker computers
+### Next
+
+- a try on real phones and on weaker computers
 - water that looks deep from close by
 - houses, fences and water that you can touch
 
